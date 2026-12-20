@@ -86,14 +86,34 @@ def save_plan(plan):
     os.replace(tmp, PLAN_PATH)
 
 
+def _is_freellmapi_online():
+    for port in (3001, 31415):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def _default_chat_model():
     try:
-        m = (studio_tools.load_settings().get("defaultModel") or "").strip()
+        cfg = studio_tools.load_settings()
+        m = (cfg.get("defaultModel") or "").strip()
+        has_gemini = any((cfg.get(k) or "").strip() for k in ("geminiApiKey", "geminiApiKey2", "geminiApiKey3"))
         if m:
-            return m
+            if m.startswith("gemini-api/") and has_gemini:
+                return m
+            if m.startswith("freellmapi/") and _is_freellmapi_online():
+                return m
+            if not m.startswith("gemini-api/") and not m.startswith("freellmapi/"):
+                return m
+        avail = list_planner_models()
+        if avail:
+            return avail[0]
     except Exception:
         pass
-    return "gemini-api/gemini-3.5-flash"
+    return ""
 
 
 def load_chats():
@@ -374,21 +394,27 @@ def discover_local_models():
 
 
 def list_planner_models():
-    models = [
-        "gemini-api/gemini-3.5-flash",
-        "gemini-api/gemini-3.1-pro-preview",
-        "gemini-api/gemini-3.5-flash-lite",
-        "freellmapi/claude-opus-4-5",
-        "freellmapi/claude-sonnet-4-5",
-        "freellmapi/claude-haiku-4-5",
-        "freellmapi/nemotron-3-ultra-550b",
-        "freellmapi/qwen3.5-397b",
-        "freellmapi/gpt-oss-120b",
-        "freellmapi/agnes-3.0-flash",
-        "freellmapi/fusion",
-        "freellmapi/auto",
-    ]
     cfg = studio_tools.load_settings()
+    models = []
+    has_gemini = any((cfg.get(k) or "").strip() for k in ("geminiApiKey", "geminiApiKey2", "geminiApiKey3"))
+    if has_gemini:
+        models.extend([
+            "gemini-api/gemini-3.5-flash",
+            "gemini-api/gemini-3.1-pro-preview",
+            "gemini-api/gemini-3.5-flash-lite",
+        ])
+    if _is_freellmapi_online():
+        models.extend([
+            "freellmapi/claude-opus-4-5",
+            "freellmapi/claude-sonnet-4-5",
+            "freellmapi/claude-haiku-4-5",
+            "freellmapi/nemotron-3-ultra-550b",
+            "freellmapi/qwen3.5-397b",
+            "freellmapi/gpt-oss-120b",
+            "freellmapi/agnes-3.0-flash",
+            "freellmapi/fusion",
+            "freellmapi/auto",
+        ])
     loc = discover_local_models()
     for lm in loc.get("models", []):
         if lm["id"] not in models:
@@ -416,7 +442,6 @@ def list_planner_models():
                 full_id = f"provider/{pid}/{mid}"
                 if full_id not in models:
                     models.append(full_id)
-    models.append("freellmapi/auto")
     try:
         for pm in peer_mesh.get_peer_model_entries():
             if pm["id"] not in models:
@@ -1027,13 +1052,22 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
     cfg = studio_tools.load_settings()
     if preferred_model and preferred_model.startswith("peer/"):
         txt = peer_mesh.call_peer_model(preferred_model, messages, temperature=temperature, max_tokens=max_tokens)
-        return txt, preferred_model, False, None, [], None
+        return txt, preferred_model, [], False, None, [], None
     if preferred_model and (preferred_model.startswith("local/") or preferred_model.startswith("freellmapi/") or preferred_model.startswith("gemini-api/") or preferred_model.startswith("custom/") or preferred_model.startswith("provider/")):
         g_endpoints = []
         f_resolved = _resolve_freellmapi_url(cfg)
         _append_model_endpoint(g_endpoints, preferred_model, base_url, key, cfg, f_resolved)
-        if bool(cfg.get("fallbackEnabled", True)) and cfg.get("fallbackModel"):
-            _append_model_endpoint(g_endpoints, cfg.get("fallbackModel"), base_url, key, cfg, f_resolved)
+        fb_m = (cfg.get("fallbackModel") or "").strip()
+        if bool(cfg.get("fallbackEnabled", True)) and fb_m and fb_m != preferred_model:
+            if not fb_m.startswith("freellmapi/") or _is_freellmapi_online():
+                _append_model_endpoint(g_endpoints, fb_m, base_url, key, cfg, f_resolved)
+        last_user_txt = ""
+        for _m in reversed(messages):
+            if _m.get("role") == "user":
+                last_user_txt = str(_m.get("content") or "").lower()
+                break
+        _tool_hints = ("dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses", "sayfa", "oluştur", "yaz ", "sil ", "ara ", "aç ", "kapat", "kur ", "indir", "plan", "görev", "kod", "listele", "oku")
+        _wants_tools = any(h in last_user_txt for h in _tool_hints)
         last_gerr = None
         now_ts_g = time.time()
         skip_g_prefix = None
@@ -1044,16 +1078,19 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                 continue
             work_msgs = [dict(m) for m in messages]
             tools_used, trello_changed, created_page_id, generated_images, approval_card = [], False, None, [], None
+            use_tools = (not g_lbl.startswith("local/")) or _wants_tools
             try:
                 for _ in range(max_rounds):
-                    body = json.dumps({
+                    payload_obj = {
                         "model": g_mdl,
                         "messages": work_msgs,
-                        "tools": studio_tools.STUDIO_TOOL_SCHEMAS,
-                        "tool_choice": "auto",
                         "temperature": temperature,
-                        "max_tokens": max_tokens,
-                    }).encode("utf-8")
+                        "max_tokens": (min(max_tokens, 600) if g_lbl.startswith("local/") and not use_tools else max_tokens),
+                    }
+                    if use_tools:
+                        payload_obj["tools"] = studio_tools.STUDIO_TOOL_SCHEMAS
+                        payload_obj["tool_choice"] = "auto"
+                    body = json.dumps(payload_obj).encode("utf-8")
                     hdrs = {"Content-Type": "application/json", "Connection": "close"}
                     if g_key:
                         hdrs["Authorization"] = f"Bearer {g_key}"
@@ -1110,6 +1147,8 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         continue
                     raise RuntimeError(f"Model hatası ({g_lbl}): {exc}")
                 continue
+        if last_gerr is not None:
+            raise RuntimeError(f"Model hatası ({preferred_model}): {last_gerr}")
         txt, lbl = call_planner_llm(messages, temperature=temperature, max_tokens=max_tokens, preferred_model=preferred_model)
         return txt, lbl, [], False, None, [], None
     if not (base_url and key):

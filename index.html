@@ -3590,9 +3590,11 @@
       const famList = [...baseFams, ...provFams, ...customFams, ...peerFams];
 
       let rowsHtml = `<div class="model-menu-hdr">Model</div>`;
+      let shownCount = 0;
       famList.forEach(fam => {
         const availVars = fam.variants.filter(v => availableModels.includes(v.id) && !hiddenSet.has(v.id));
         if (!availVars.length) return;
+        shownCount++;
         if (fam.dividerBefore) rowsHtml += `<div class="model-div"></div>`;
 
         const isFamActive = activeMeta.fam.key === fam.key;
@@ -3637,12 +3639,16 @@
         `;
       });
 
+      if (!shownCount) {
+        rowsHtml += `<div style="padding:14px 12px;font-size:12px;color:var(--muted);line-height:1.45">Henüz bağlı model yok.<br>Ayarlar → API & Sağlayıcılar veya Yerel AI ekle.</div>`;
+      }
+
       rowsHtml += `
         <div class="model-div"></div>
         <div class="model-menu-foot">
           <div>
-            <div class="model-foot-title">Google AI Studio • FreeLLMAPI</div>
-            <div class="model-foot-sub">${(studioSettings.geminiApiKey || studioSettings.geminiApiKey2) ? 'Resmi Gemini API aktif' : 'Ayarlar’dan Gemini API Key ekle'}</div>
+            <div class="model-foot-title">Bağlı Modeller (${shownCount})</div>
+            <div class="model-foot-sub">Yalnızca bağlı API ve yerel modeller listelenir</div>
           </div>
           <button class="model-foot-btn" onclick="refreshStudioModels(event);fetchUsageData(true)">Yenile</button>
         </div>
@@ -5127,9 +5133,13 @@
           id: 'freellmapi',
           name: 'FreeLLMAPI (:3001)',
           icon: 'fallback',
-          connected: !!furl,
-          summary: `${furl.replace(/\/chat\/completions$/, '')}${(studioSettings.freellmApiKey || '').trim() ? ' · Key kayıtlı' : ''}`,
-          badge: { cls: 'ok', text: 'Hazır' },
+          connected: !!(usageData?.freellm?.online || localServicesState?.freellmapi?.running),
+          summary: (usageData?.freellm?.online || localServicesState?.freellmapi?.running)
+            ? `${furl.replace(/\/chat\/completions$/, '')}${(studioSettings.freellmApiKey || '').trim() ? ' · Key kayıtlı' : ''}`
+            : 'Yerel FreeLLMAPI sunucusu çalışmıyor',
+          badge: (usageData?.freellm?.online || localServicesState?.freellmapi?.running)
+            ? { cls: 'ok', text: 'Çalışıyor' }
+            : { cls: 'muted', text: 'Kapalı' },
           models: [
             { id: 'freellmapi/auto', name: 'Auto (Akıllı Seçim)' },
             { id: 'freellmapi/claude-opus-4-5', name: 'Claude Opus 4.5' },
