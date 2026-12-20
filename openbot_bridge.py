@@ -129,17 +129,17 @@ def _default_chat_model():
 def load_chats():
     def_model = _default_chat_model()
     if not os.path.exists(CHAT_PATH):
-        return {"tabs": [{"id": "tab-1", "title": "Sohbet 1", "messages": [], "model": def_model}]}
+        return {"tabs": [{"id": "tab-1", "title": "Sohbet", "messages": [], "model": def_model}]}
     try:
         with open(CHAT_PATH, "r", encoding="utf-8-sig") as f:
             data = json.load(f)
             if isinstance(data, list):
-                return {"tabs": [{"id": "tab-1", "title": "Sohbet 1", "messages": data, "model": def_model}]}
+                return {"tabs": [{"id": "tab-1", "title": "Sohbet", "messages": data, "model": def_model}]}
             if isinstance(data, dict) and isinstance(data.get("tabs"), list) and data["tabs"]:
                 return data
     except Exception:
         pass
-    return {"tabs": [{"id": "tab-1", "title": "Sohbet 1", "messages": [], "model": def_model}]}
+    return {"tabs": [{"id": "tab-1", "title": "Sohbet", "messages": [], "model": def_model}]}
 
 
 def save_chats(store):
@@ -214,7 +214,7 @@ def save_chat(messages, tab_id="tab-1", model_used=None, project=None):
             found = True
             break
     if not found:
-        store["tabs"].append({"id": tab_id, "title": f"Sohbet {len(store['tabs'])+1}", "messages": messages, "model": model_used or _default_chat_model(), "project": project or "Genel Stüdyo"})
+        store["tabs"].append({"id": tab_id, "title": "Sohbet", "messages": messages, "model": model_used or _default_chat_model(), "project": project or "Genel Stüdyo"})
     save_chats(store)
 
 

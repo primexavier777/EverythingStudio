@@ -902,7 +902,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 store = openbot_bridge.load_chats()
                 if action == "new":
                     nid = f"tab-{int(time.time()*1000)}"
-                    store["tabs"].append({"id": nid, "title": f"Sohbet {len(store['tabs'])+1}", "messages": [], "model": openbot_bridge._default_chat_model()})
+                    store["tabs"].append({"id": nid, "title": "Sohbet", "messages": [], "model": openbot_bridge._default_chat_model()})
                     openbot_bridge.save_chats(store)
                     self.send_json({"ok": True, "tabs": store["tabs"], "activeTab": nid})
                 elif action == "set_model":
