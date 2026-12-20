@@ -1,10 +1,14 @@
+import os
+import sys
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+
 import json
 from paths import BASE_DIR, DASHBOARD_DIR, HOME
 import mimetypes
-import os
 import socket
 import subprocess
-import sys
 import threading
 import time
 from datetime import datetime

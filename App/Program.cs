@@ -478,10 +478,30 @@ static class Program
         catch { return false; }
     }
 
+    private static void EnsureBundledPth(string pyDir)
+    {
+        try
+        {
+            var pthFile = Path.Combine(pyDir, "python312._pth");
+            if (!File.Exists(pthFile)) return;
+            var lines = File.ReadAllLines(pthFile).Select(l => l.Trim()).ToList();
+            bool changed = false;
+            if (!lines.Contains("..")) { lines.Add(".."); changed = true; }
+            if (!lines.Contains(DashboardDir, StringComparer.OrdinalIgnoreCase)) { lines.Add(DashboardDir); changed = true; }
+            if (changed) File.WriteAllLines(pthFile, lines);
+        }
+        catch { }
+    }
+
     private static string? ResolvePythonExe()
     {
-        var bundled = Path.Combine(DashboardDir, ".python", "python.exe");
-        if (File.Exists(bundled)) return bundled;
+        var bundledDir = Path.Combine(DashboardDir, ".python");
+        var bundled = Path.Combine(bundledDir, "python.exe");
+        if (File.Exists(bundled))
+        {
+            EnsureBundledPth(bundledDir);
+            return bundled;
+        }
 
         var candidates = new List<string>();
         foreach (var cmd in new[] { "python", "python3" })
@@ -560,20 +580,21 @@ static class Program
             var pyDir = Path.Combine(DashboardDir, ".python");
             Directory.CreateDirectory(pyDir);
             var zipPath = Path.Combine(Path.GetTempPath(), "es_python_embed.zip");
-            using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) })
+            var dlTask = Task.Run(async () =>
             {
-                var bytes = http.GetByteArrayAsync("https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip").GetAwaiter().GetResult();
-                File.WriteAllBytes(zipPath, bytes);
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+                var bytes = await http.GetByteArrayAsync("https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip");
+                await File.WriteAllBytesAsync(zipPath, bytes);
+            });
+            while (!dlTask.IsCompleted)
+            {
+                Application.DoEvents();
+                Thread.Sleep(40);
             }
+            dlTask.GetAwaiter().GetResult();
             ZipFile.ExtractToDirectory(zipPath, pyDir, overwriteFiles: true);
             try { File.Delete(zipPath); } catch { }
-            var pthFile = Path.Combine(pyDir, "python312._pth");
-            if (File.Exists(pthFile))
-            {
-                var pth = File.ReadAllText(pthFile);
-                if (!pth.Contains("\n.") && !pth.StartsWith("."))
-                    File.AppendAllText(pthFile, Environment.NewLine + "." + Environment.NewLine + DashboardDir + Environment.NewLine);
-            }
+            EnsureBundledPth(pyDir);
             if (File.Exists(bundled)) return bundled;
         }
         catch (Exception ex)
@@ -606,7 +627,8 @@ static class Program
                 WorkingDirectory = DashboardDir,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
-                UseShellExecute = false
+                UseShellExecute = false,
+                RedirectStandardError = true
             });
         }
         else
@@ -615,7 +637,7 @@ static class Program
             if (!File.Exists(script))
             {
                 MessageBox.Show(
-                    "server.py bulunamadı!\n\nEverythingStudio.exe tek başına çalışmaz; Dashboard klasöründeki tüm dosyalarla birlikte çalıştırılmalıdır.",
+                    "server.py bulunamadı!\n\nEverythingStudio.exe tek başına çalışmaz; core klasöründeki dosyalarla birlikte çalıştırılmalıdır.",
                     "Everything Studio",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
@@ -633,7 +655,21 @@ static class Program
         for (int i = 0; i < 60; i++)
         {
             if (IsPortOpen(4173)) return;
+            if (_serverProc != null && _serverProc.HasExited) break;
             Thread.Sleep(100);
+        }
+        if (!IsPortOpen(4173) && _serverProc != null && _serverProc.HasExited)
+        {
+            string err = "";
+            try { err = _serverProc.StandardError.ReadToEnd().Trim(); } catch { }
+            if (!string.IsNullOrEmpty(err))
+            {
+                MessageBox.Show(
+                    $"Yerel sunucu başlatılamadı (kod {_serverProc.ExitCode}):\n\n{err}",
+                    "Everything Studio",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
     }
 }
