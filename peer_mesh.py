@@ -76,16 +76,30 @@ def start_peer_listener():
             cfg = self._auth()
             if not cfg:
                 return self._send({"ok": False, "error": "Unauthorized"}, 401)
-            self._send({"ok": True, "name": cfg.get("peerDisplayName") or _default_name(), "models": get_shared_local_models(cfg)})
+            self._send({
+                "ok": True,
+                "name": cfg.get("peerDisplayName") or _default_name(),
+                "teamName": cfg.get("teamName") or "",
+                "models": get_shared_local_models(cfg),
+                "roster": build_public_roster(cfg),
+            })
 
         def do_POST(self):
-            if self.path.split("?")[0] != "/api/peer/chat":
+            route = self.path.split("?")[0]
+            if route not in ("/api/peer/chat", "/api/peer/join", "/api/peer/leave"):
                 return self._send({"ok": False, "error": "Not found"}, 404)
             if not self._auth():
                 return self._send({"ok": False, "error": "Unauthorized"}, 401)
             try:
-                ln = min(int(self.headers.get("Content-Length") or 0), 2_000_000)
+                raw_ln = int(self.headers.get("Content-Length") or 0)
+                ln = max(0, min(raw_ln, 2_000_000))
                 body = json.loads(self.rfile.read(ln).decode("utf-8") or "{}")
+                if not isinstance(body, dict):
+                    return self._send({"ok": False, "error": "Geçersiz istek gövdesi."}, 400)
+                if route == "/api/peer/join":
+                    return self._send(handle_incoming_peer_join(body))
+                if route == "/api/peer/leave":
+                    return self._send(handle_incoming_peer_leave(body))
                 self._send(handle_incoming_peer_chat(body))
             except Exception as exc:
                 self._send({"ok": False, "error": str(exc)}, 502)
@@ -1084,8 +1098,14 @@ def handle_incoming_peer_chat(body):
     shares = cfg.get("peerShareServices") or {}
     model_id = (body.get("model") or "").strip()
     messages = body.get("messages") or []
-    temperature = float(body.get("temperature", 0.35))
-    max_tokens = int(body.get("max_tokens", 2000))
+    try:
+        temperature = max(0.0, min(float(body.get("temperature", 0.35)), 2.0))
+    except (TypeError, ValueError):
+        temperature = 0.35
+    try:
+        max_tokens = max(1, min(int(body.get("max_tokens", 2000)), 4096))
+    except (TypeError, ValueError):
+        max_tokens = 2000
 
     if "/" in model_id:
         prov, raw_model = model_id.split("/", 1)
@@ -1124,7 +1144,20 @@ def handle_incoming_peer_chat(body):
     else:
         return {"ok": False, "error": f"Desteklenmeyen paylaşım sağlayıcısı: {prov}"}
 
-    safe_messages = [{"role": "system", "content": PEER_CHAT_SECURITY_GUARD}] + list(messages)
+    filtered_msgs = []
+    for m in (messages if isinstance(messages, list) else [])[-40:]:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").lower()
+        if role not in ("user", "assistant"):
+            # Block incoming system/tool role overrides (prompt injection hardening)
+            continue
+        content = m.get("content")
+        if isinstance(content, str) and content.strip():
+            filtered_msgs.append({"role": role, "content": content[:24000]})
+    if not filtered_msgs:
+        return {"ok": False, "error": "Geçerli mesaj bulunamadı."}
+    safe_messages = [{"role": "system", "content": PEER_CHAT_SECURITY_GUARD}] + filtered_msgs
     req_body = {
         "model": raw_model,
         "messages": safe_messages,
