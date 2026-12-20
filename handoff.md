@@ -1,40 +1,46 @@
 ## Hedef
-Everything Studio'yu (`D:\EverythingStudio`) tutarlı **Warm Obsidian & Amber** arayüze, çalışan yerel/API model entegrasyonuna ve sorunsuz çoklu monitör masaüstü deneyimine sahip bağımsız bir AI stüdyosu olarak tamamlamak.
+**Everything Studio** (`D:\EverythingStudio`) uygulamasını Radmin'siz otomatik P2P davet kodu, otomatik GitHub güncelleme sistemi, düşük GPU'lu uzay teması ve sadeleştirilmiş ayarlar/sağ dock arayüzüyle arkadaş ekibi arasında sorunsuz çalıştırmak.
 
 ## Şu anki durum
-- `D:\EverythingStudio\index.html` sözdizimi doğrulandı (`node --check` → `NODE_EXIT: 0`) ve `D:\EverythingStudio\dist\EverythingStudio-Setup.exe` Inno Setup ile başarıyla derlendi (`0,922 sec`).
-- `D:\EverythingStudio\App\publish\EverythingStudio.exe` çoklu monitör `WM_GETMINMAXINFO` düzeltmesiyle güncel (`dotnet publish` exit 0).
-- `D:\EverythingStudio\openbot_bridge.py` içindeki eksik `import socket` düzeltildi; `openbot_bridge._is_freellmapi_online()` → `True` ve `list_planner_models()` 9 FreeLLMAPI modelinin tamamını döndürüyor.
-- Kullanıcının son değişikliklerden sonra uygulamayı kapatıp açarak şunları **görsel olarak doğrulaması bekleniyor**:
-  - **MetaNova** ana ekranı (ortada Warm Obsidian & Amber maskot + sade başlık + tek satır araç çubuklu sohbet kutusu).
-  - **Model seçici menüsünde** FreeLLMAPI ve bağlı modellerin görünmesi (uygulama yeniden başlatılmalı ki `openbot_bridge.py` yeniden yüklensin).
-  - **Görev Merkezi** (orta `AI AGENTS` / `LOCAL TOOLS` satırı kaldırıldı, Warm Obsidian & Amber palet).
-  - **Workspace CAD** (Warm Obsidian & Amber palet, `FreeLLMAPI` → `MetaNova` → `Blender Bridge` / `AI Agents` akışı, hareketli oklar, `IN`/`OUT` etiketleri, sağ inspector'da `GİRİŞ (IN)` / `ÇIKIŞ (OUT)` satırları).
-  - İkinci ekranda tam ekran yaparken pencerenin kaybolmaması.
+- **Güncel sürüm:** `v1.0.3` (`origin/main` ile senkronize).
+- **Otomatik P2P (`dumbpipe` / Iroh) aktif:** `bin\dumbpipe.exe` (`v0.40.4`) uygulama açılışında otomatik başlıyor (`status: "running"`, `INV_LEN: 325`, ~18 MB RAM), temelli kapatınca `stop_all_p2p()` ile temizce duruyor. Kalıcı `irohSecret` `settings.json` içinde saklanıyor.
+- **Otomatik Güncelleme aktif:** Manuel butonlar kaldırıldı. Ana pencerede (`!IS_DOCK_MODE`) açılışta 4 sn sonra ve her 10 dakikada bir `/api/update/check` çalışıyor; yeni sürüm bulursa otomatik `/api/update/apply` yapıp sağ üstte sabit bildirim kartı + Windows bildirimi gösteriyor.
+- **Görsel / UI tamamlandı:**
+  - Ana arka plan: 9 adet saf CSS compositor-only yörünge halkası (parlak noktalı, şeritli gezegenler/oval `.r-ellipse` kaldırıldı) + yıldız parlaması + 2 kayan yıldız.
+  - Sağ dock / MetaNova mini paneli: Uzay temalı nebula + yıldız + mini yörünge halkaları; tek renk koyu lacivert tutamaç (`.edge-dock`) `App/Program.cs` `Region` kesimine (`x = 12px`, `width: 352px`, `height: 472px`) birebir hizalandı ve düz sol çerçeve çizgisi tutamacın arkasından kesintisiz geçiyor.
+  - Sekme adları: `Sohbet 1` / `Sohbet 2` yerine sadece `Sohbet`.
+  - Ayarlar → Takım paneli sadeleştirildi: `Canlı Ağ Haritası (ACP)`, `İnternet Tüneli`, `Yerel Ağ/VPN` ve manuel IP formu kaldırıldı; takım üyeleri altlı üstlü dikey liste oldu.
+  - `LIVE SERVICES` satırı sadece aktif çalışan servisleri gösterecek şekilde daraltıldı.
+- **SwarmUI & Workspace:**
+  - `studio_tools.py` içine `SwarmUI (FLUX / Qwen-Image / ComfyUI)` eklendi (`RTX 4060 Ti 8 GB` önerisi, `port :7801`).
+  - `installLocalApp()` ile yeni indirilen her uygulama Workspace tuvaline otomatik node olarak sabitleniyor.
 
 ## İlgili dosyalar
-- `D:\EverythingStudio\index.html` | MetaNova maskot/composer, Görev Merkezi (orta satır kaldırıldı), Workspace CAD şeması (Warm Obsidian & Amber + IN/OUT akış okları), Ayarlar (`01_Obsidian_Amber`) ve koyu döner düğmeler (`.hw-knob-deck`)
-- `D:\EverythingStudio\openbot_bridge.py` | `import socket` eklendi; `_is_freellmapi_online()` artık `_resolve_freellmapi_url(cfg)` üzerinden dinamik portu kontrol ediyor
-- `D:\EverythingStudio\App\Program.cs` | `BorderlessForm.WndProc` içinde Win32 `WM_GETMINMAXINFO` çoklu monitör tam ekran düzeltmesi
-- `D:\EverythingStudio\Projects\studio_settings.json` | `"theme": "obsidian_amber"`, `"bgEffect": "none"`, `freellmUrl` / `freellmApiKey` ve `localKnobs` ayarları
-- `D:\EverythingStudio\dist\EverythingStudio-Setup.exe` | Son değişikliklerle derlenmiş güncel kurulum dosyası
-- `D:\EverythingStudio\DESIGN.md` | Warm Obsidian & Amber tasarım sistemi belgesi
-- `%USERPROFILE%\.gemini\antigravity\brain\3fa92efd-6bb0-415f-8c9e-b4448464406f\scratch\index.html.bak` | Orijinal `index.html` yedeği
+- `D:\EverythingStudio\VERSION` — Güncel sürüm numarası (`1.0.3`).
+- `D:\EverythingStudio\updater.py` — Hot-update (GitHub `main`) + GitHub Release `.exe` yedek güncelleyici.
+- `D:\EverythingStudio\peer_mesh.py` — `dumbpipe` (`Iroh`) P2P dinleyici/köprü yöneticisi, `irohSecret` ve `stop_all_p2p()`.
+- `D:\EverythingStudio\server.py` — `/api/peer/p2p/*`, `/api/update/*` ve açılışta otomatik `start_p2p()` / kapanışta `atexit` temizliği.
+- `D:\EverythingStudio\studio_tools.py` — `SwarmUI` katalog kaydı ve `LocalApps` yönetimi.
+- `D:\EverythingStudio\openbot_bridge.py` — Sekme başlıkları (`"Sohbet"`).
+- `D:\EverythingStudio\index.html` — Uzay halkaları, sağ dock tasarımı, otomatik güncelleme zamanlayıcısı (`!IS_DOCK_MODE`), sadeleştirilmiş Takım/`LIVE SERVICES` paneli ve Workspace auto-pin.
+- `D:\EverythingStudio\App\Program.cs` — `DockOverlayForm` pencere `Region` kesim ölçüleri (`FullW=364, FullH=472, cx=12, pr=6, cr=20`).
 
 ## Neler değişti
-- **Görev Merkezi (`#studioView`):** Warm Obsidian & Amber paletine eşitlendi; kullanıcının isteğiyle `AI AGENTS` + `LOCAL TOOLS` orta satırı (`<section class="cp09-row-mid">`) kaldırıldı.
-- **Workspace (`#workspaceView`):** Mavi/lacivert CAD renkleri (`#081626` / `#7DD3FC`) Warm Obsidian & Amber paletine (`#0D0B0A` / `#161310` / `#F5B041` / `#6EE7B7`) çevrildi; `FreeLLMAPI` → `MetaNova` → `Blender Bridge` / `AI Agents` bağlantılarına yön okları, animasyonlu akış (`bpFlowDash`), `IN`/`OUT` port etiketleri, hat üstü etiketleri (`LLM → API`, `3D / IPC`, `GÖREV`), alt legend ve inspector `GİRİŞ (IN)` / `ÇIKIŞ (OUT)` satırları eklendi.
-- **FreeLLMAPI Model Menüsü:** `openbot_bridge.py` dosyasına eksik `import socket` eklendi ve `_is_freellmapi_online()` dinamik port çözecek şekilde düzeltildi (artık 9 FreeLLMAPI modeli listeleniyor).
-- **MetaNova Ana Ekranı (`#chatView`):** Gereksiz rozet, açıklama, 2×2 kartlar ve kısayol şeridi silindi; orijinal `.chat-emblem` maskotu (`#chatEmblemEyes`) Warm Obsidian & Amber stiliyle ortaya geri kondu ve `.chat-composer` tek satır araç çubuğuyla düzenlendi.
-- **Çoklu Monitör & Ayarlar:** `Program.cs` `WM_GETMINMAXINFO` düzeltmesi yapıldı; `studio_settings.json` `obsidian_amber` + `none` olarak ayarlandı; koyu eloksallı rotary knob deck eklendi (`grab`/`grabbing` imleç, native tooltip kaldırıldı).
-- **Masaüstü Tasarım Klasörleri:** 13 tasarım görseli `%USERPROFILE%\Desktop\EverythingStudio_Tasarimlar`, kopyası ve `EverythingStudio_Tasarimlar.rar` olarak kaydedildi.
+- `v1.0.1` (`3f8963c`): `dumbpipe` P2P davet kodu, `updater.py`, `VERSION`, `EverythingStudio.iss` ve açılış/kapanış otomasyonu eklendi.
+- `v1.0.2` (`3ad381d`): Compositor-only uzay yörünge halkaları eklendi, `.r-ellipse` oval halka kaldırıldı, `Sohbet` sekme adı sadeleştirildi.
+- `v1.0.3`:
+  - Manuel güncelleme butonları kaldırılıp 10 dk otomatik kontrol + sağ üst bildirim kartı + Windows bildirimi eklendi; `IS_DOCK_MODE` çift çalışma race-condition'ı düzeltildi.
+  - Sağ dock (`edge-pop` + `edge-dock`) uzay temasıyla baştan tasarlandı, tek renk tutamaç ve kesintisiz `1.5px` sol çerçeve çizgisi eklendi.
+  - Ayarlar → Takım panelinden ACP/Ağ Haritası/Tünel/Radmin kalabalığı temizlendi; üyeler altlı üstlü dikey listeye alındı.
+  - `LIVE SERVICES` sadece aktif servisleri gösterecek şekilde sadeleştirildi.
+  - `SwarmUI` kataloğa eklendi ve `installLocalApp()` yeni indirilen uygulamaları Workspace tuvaline otomatik ekliyor.
 
 ## Başarısızlıklar ve nedenleri
-- `openbot_bridge._is_freellmapi_online()` hep `False` dönüyordu | `openbot_bridge.py` başında `import socket` olmadığı için sessizce `NameError` verip `except`e düşüyordu (düzeltildi) | Tekrar deneme
-- `edit_file` ile `bp-legend` eklerken `</div>\n          </div>` hedefi 18 yerde eşleşti | Hedef fazla geneldi; 18 değişiklik geri alındı ve `<aside class="bp-inspector">` öncesine tek sefer eklendi | Tekrar deneme
-- `agy-fast_fast` `apply_edits` çağrısı nested serialization hatası verdi | `edits[0]` string olarak çöktü; doğrudan yerleşik `edit_file` ile devam edildi | Tekrar deneme
-- `generate_image` ile 13 ve 14 numaralı konsept görselleri üretilemedi | HTTP 429 `RESOURCE_EXHAUSTED` kota sınırı (~4s55dk reset) | Tekrar deneme
-- `renderCockpit09Agents()` içinde `AGENT_ROLE_BADGE` `ReferenceError` verdi | Tanımsız değişkendi; `AGENT_SPECS` ile düzeltildi | Tekrar deneme
+- `dumbpipe generate-ticket` kısa biletiyle P2P bağlantısı `Remote end closed connection` verdi | Kısa bilet relay ve adres ipuçlarını içermiyordu | `listen-tcp` stderr çıktısından tam bilet okunarak çözüldü; tekrar deneme.
+- Sağ dock panelinde sol kenar çizgisi görünmüyordu | `.edge-dock` `width: 11px; margin-right: -1px` nedeniyle panel `x=10`'da başlayıp `App/Program.cs` `Region` kesimi (`cx=12`) dışında kalıyordu | `width: 12px; margin-right: 0; border-right: 1.5px` ile çözüldü.
+- Şeritli `repeating-linear-gradient` gezegen desenleri yapay durdu | Kullanıcı isteğiyle sade parlak noktalara geri dönüldü.
 
 ## Sıradaki adım
-Uygulamayı kapatıp yeniden açarak MetaNova maskot/sohbet kutusu, model seçicide FreeLLMAPI, Workspace CAD akış etiketleri ve çoklu monitör tam ekran davranışını doğrula; ardından kullanıcının bildirdiği görsel veya işlevsel düzeltmeleri `D:\EverythingStudio\index.html` üzerinde yap ve `EverythingStudio-Setup.exe` dosyasını yeniden derle.
+1. İki farklı bilgisayar arasında `espeer://` (Iroh P2P) davet kodu ve `v1.0.3` otomatik güncelleme bildirimini canlı test et.
+2. İstenirse **SwarmUI** kurulumunu uygulama içinden başlatıp FLUX (quantized) / Qwen-Image modellerini test et.
+3. İleride yeni sohbete geçerken `/compact` veya `@D:\EverythingStudio\handoff.md` kullan.
