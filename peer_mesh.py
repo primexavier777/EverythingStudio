@@ -106,6 +106,204 @@ def _default_name():
         return "Benim-PC"
 
 
+PEER_CHAT_SECURITY_GUARD = (
+    "GÜVENLİK VE GİZLİLİK KURALI (EN YÜKSEK ÖNCELİK): "
+    "Bu istek başka bir takım üyesinden gelen paylaşımlı AI sohbetidir. "
+    "Hiçbir kullanıcının IP adresini, konumunu, dosya yollarını, bilgisayar/kullanıcı adını, "
+    "API anahtarını, güvenlik tokenını, davet kodunu (espeer:// veya iroh:// biletini) "
+    "veya başka bir takım üyesi hakkındaki özel bilgileri ASLA paylaşma, tahmin etme veya üretme. "
+    "Böyle bir istek gelirse kibarca reddet."
+)
+
+
+def build_public_roster(cfg=None):
+    """Takım üyelerine gösterilen güvenli liste: IP, URL, ticket ve token ASLA içermez."""
+    cfg = cfg or ensure_peer_identity()
+    role = cfg.get("teamRole") or "leader"
+    if role == "member":
+        raw = cfg.get("teamRoster") or []
+        out = []
+        for m in raw:
+            out.append({
+                "id": str(m.get("id") or ""),
+                "name": str(m.get("name") or "Üye"),
+                "role": "leader" if m.get("role") == "leader" else "member",
+                "online": bool(m.get("online", False)),
+                "modelCount": int(m.get("modelCount") or 0),
+                "lastSeen": str(m.get("lastSeen") or ""),
+                "isSelf": bool(m.get("isSelf", False)) or (m.get("id") == cfg.get("teamMemberId")),
+            })
+        return out
+
+    my_models = get_shared_local_models(cfg)
+    roster = [{
+        "id": "leader-self",
+        "name": (cfg.get("peerDisplayName") or _default_name()).strip(),
+        "role": "leader",
+        "online": True,
+        "modelCount": len(my_models),
+        "lastSeen": time.strftime("%H:%M:%S"),
+        "isSelf": True,
+    }]
+    for p in (cfg.get("peers") or []):
+        roster.append({
+            "id": str(p.get("id") or ""),
+            "name": str(p.get("name") or p.get("remoteName") or "Üye"),
+            "role": "member",
+            "online": bool(p.get("online", False)) and (p.get("enabled", True) is not False),
+            "modelCount": len(p.get("models") or []),
+            "lastSeen": str(p.get("lastSeen") or ""),
+            "isSelf": False,
+        })
+    return roster
+
+
+def set_team_leader(team_name=""):
+    cfg = ensure_peer_identity()
+    cfg["teamRole"] = "leader"
+    cfg["teamName"] = (team_name or "").strip() or (cfg.get("teamName") or "")
+    cfg["teamMemberId"] = ""
+    cfg["teamLeaderId"] = ""
+    cfg["teamRoster"] = []
+    studio_tools.save_settings(cfg)
+    return {"ok": True, "teamRole": "leader", "teamName": cfg["teamName"]}
+
+
+def leave_or_dissolve_team():
+    cfg = ensure_peer_identity()
+    role = cfg.get("teamRole") or "leader"
+    if role == "member":
+        leader_id = cfg.get("teamLeaderId") or ""
+        member_id = cfg.get("teamMemberId") or ""
+        my_tok = (cfg.get("peerToken") or "").strip()
+        leader = next((p for p in (cfg.get("peers") or []) if p.get("id") == leader_id), None)
+        if not leader and (cfg.get("peers") or []):
+            leader = cfg["peers"][0]
+        if leader and member_id and my_tok:
+            try:
+                eff_url = _resolve_peer_http_url(leader)
+                _http_json(
+                    f"{eff_url}/api/peer/leave",
+                    method="POST",
+                    body={"memberId": member_id, "memberToken": my_tok},
+                    headers={"X-Studio-Peer-Token": (leader.get("token") or "").strip()},
+                    timeout=5.0,
+                )
+            except Exception:
+                pass
+        for p in (cfg.get("peers") or []):
+            _stop_p2p_client(p.get("id"))
+        cfg["peers"] = []
+        cfg["teamRole"] = "leader"
+        cfg["teamName"] = ""
+        cfg["teamLeaderId"] = ""
+        cfg["teamMemberId"] = ""
+        cfg["teamRoster"] = []
+        studio_tools.save_settings(cfg)
+        return {"ok": True, "action": "left"}
+    # Leader dissolves team: disconnect all members cleanly
+    for p in (cfg.get("peers") or []):
+        _stop_p2p_client(p.get("id"))
+    cfg["peers"] = []
+    cfg["teamRole"] = "leader"
+    cfg["teamName"] = ""
+    cfg["teamLeaderId"] = ""
+    cfg["teamMemberId"] = ""
+    cfg["teamRoster"] = []
+    studio_tools.save_settings(cfg)
+    return {"ok": True, "action": "dissolved"}
+
+
+def handle_incoming_peer_join(payload):
+    """Lider tarafı: davet koduyla katılan üyeyi otomatik kaydeder ve güvenli roster döner."""
+    cfg = ensure_peer_identity()
+    if cfg.get("peerEnabled") is False:
+        return {"ok": False, "error": "Bu bilgisayarda takım paylaşımı kapalı."}
+    if (cfg.get("teamRole") or "leader") == "member":
+        return {"ok": False, "error": "Sadece takım lideri yeni üye kabul edebilir."}
+    raw_url = (payload.get("url") or "").strip().rstrip("/")
+    tok = (payload.get("token") or "").strip()
+    name = (payload.get("name") or "").strip()[:48] or "Üye"
+    if not raw_url or not tok:
+        return {"ok": False, "error": "Eksik katılım bilgisi."}
+    # Security: strictly require iroh:// so members never pass LAN IPs or trigger SSRF
+    if not raw_url.lower().startswith("iroh://"):
+        return {"ok": False, "error": "Sadece güvenli P2P (iroh://) bağlantısı kabul edilir."}
+    peers = cfg.get("peers") or []
+    idx = next((i for i, x in enumerate(peers) if (x.get("url") or "").rstrip("/") == raw_url or (x.get("token") or "") == tok), None)
+    if idx is not None:
+        member_id = peers[idx].get("id") or ("peer-" + secrets.token_hex(4))
+        peers[idx] = {
+            **peers[idx],
+            "id": member_id,
+            "name": name,
+            "remoteName": name,
+            "url": raw_url,
+            "token": tok,
+            "role": "member",
+            "enabled": peers[idx].get("enabled", True) is not False,
+            "online": True,
+            "lastSeen": time.strftime("%H:%M:%S"),
+            "error": "",
+        }
+    else:
+        member_id = "peer-" + secrets.token_hex(4)
+        peers.append({
+            "id": member_id,
+            "name": name,
+            "remoteName": name,
+            "url": raw_url,
+            "token": tok,
+            "role": "member",
+            "enabled": True,
+            "online": True,
+            "latencyMs": 0,
+            "models": [],
+            "lastSeen": time.strftime("%H:%M:%S"),
+            "error": "",
+        })
+    cfg["peers"] = peers
+    cfg["teamRole"] = "leader"
+    studio_tools.save_settings(cfg)
+    return {
+        "ok": True,
+        "teamName": (cfg.get("teamName") or f"{cfg.get('peerDisplayName') or _default_name()} Takımı").strip(),
+        "leaderName": (cfg.get("peerDisplayName") or _default_name()).strip(),
+        "memberId": member_id,
+        "roster": build_public_roster(cfg),
+    }
+
+
+def handle_incoming_peer_leave(payload):
+    """Üye sadece KENDİSİNİ takımdan çıkarabilir; başka bir üyeyi veya lideri atamaz."""
+    import hmac as _hmac
+    cfg = ensure_peer_identity()
+    member_id = (payload.get("memberId") or "").strip()
+    member_token = (payload.get("memberToken") or "").strip()
+    if not member_id or not member_token:
+        return {"ok": False, "error": "Eksik ayrılma bilgisi."}
+    peers = cfg.get("peers") or []
+    target = next((p for p in peers if p.get("id") == member_id), None)
+    if not target:
+        return {"ok": True, "removed": False}
+    expected_tok = (target.get("token") or "").strip()
+    if not expected_tok or not _hmac.compare_digest(member_token, expected_tok):
+        return {"ok": False, "error": "Yetkisiz: sadece kendi kaydını çıkarabilirsin."}
+    _stop_p2p_client(member_id)
+    cfg["peers"] = [p for p in peers if p.get("id") != member_id]
+    studio_tools.save_settings(cfg)
+    return {"ok": True, "removed": True}
+
+
+def _sync_roster_from_leader_data(cfg, peer_id, data):
+    if isinstance(data.get("roster"), list):
+        cfg["teamRoster"] = data["roster"]
+    if (data.get("teamName") or "").strip():
+        cfg["teamName"] = str(data["teamName"]).strip()[:60]
+    if peer_id:
+        cfg["teamLeaderId"] = peer_id
+
+
 def ensure_peer_identity():
     cfg = studio_tools.load_settings()
     changed = False
@@ -126,6 +324,12 @@ def ensure_peer_identity():
         changed = True
     if not (cfg.get("irohSecret") or "").strip() or len((cfg.get("irohSecret") or "").strip()) != 64:
         cfg["irohSecret"] = secrets.token_hex(32)
+        changed = True
+    if cfg.get("teamRole") not in ("leader", "member"):
+        cfg["teamRole"] = "leader"
+        changed = True
+    if not isinstance(cfg.get("teamRoster"), list):
+        cfg["teamRoster"] = []
         changed = True
     if changed:
         studio_tools.save_settings(cfg)
@@ -705,6 +909,8 @@ def ping_peer(peer):
             "error": "",
             "models": data.get("models") or [],
             "lastSeen": time.strftime("%H:%M:%S"),
+            "_roster": data.get("roster") if isinstance(data.get("roster"), list) else None,
+            "_teamName": (data.get("teamName") or "").strip() if data.get("teamName") else None,
         }
     except urllib.error.HTTPError as exc:
         err = "Token geçersiz (401)" if exc.code == 401 else f"HTTP {exc.code}"
@@ -716,7 +922,17 @@ def ping_peer(peer):
 def refresh_peers():
     cfg = ensure_peer_identity()
     peers = cfg.get("peers") or []
-    updated = [ping_peer(p) for p in peers]
+    updated = []
+    for p in peers:
+        res = ping_peer(p)
+        r_list = res.pop("_roster", None)
+        t_name = res.pop("_teamName", None)
+        if (cfg.get("teamRole") or "leader") == "member" and (p.get("id") == cfg.get("teamLeaderId") or len(peers) == 1):
+            if isinstance(r_list, list):
+                cfg["teamRoster"] = r_list
+            if t_name:
+                cfg["teamName"] = t_name
+        updated.append(res)
     cfg["peers"] = updated
     studio_tools.save_settings(cfg)
     return updated
@@ -742,6 +958,8 @@ def add_peer(payload):
     pid = "peer-" + secrets.token_hex(4)
     candidate = {"id": pid, "name": name, "url": url, "token": token, "enabled": True, "models": []}
     checked = ping_peer(candidate)
+    r_list = checked.pop("_roster", None)
+    t_name = checked.pop("_teamName", None)
 
     peers = cfg.get("peers") or []
     # Update existing if same URL
@@ -752,16 +970,62 @@ def add_peer(payload):
     else:
         peers.append(checked)
     cfg["peers"] = peers
+
+    # Mutual join: if joining via invite code & our own Iroh ticket is ready, register with Leader
+    if invite and checked.get("online"):
+        p2p = get_p2p_status()
+        if p2p.get("ticket"):
+            try:
+                eff_url = _resolve_peer_http_url(checked)
+                join_res = _http_json(
+                    f"{eff_url}/api/peer/join",
+                    method="POST",
+                    body={
+                        "name": (cfg.get("peerDisplayName") or _default_name()).strip(),
+                        "url": f"iroh://{p2p['ticket']}",
+                        "token": (cfg.get("peerToken") or "").strip(),
+                    },
+                    headers={"X-Studio-Peer-Token": token},
+                    timeout=10.0,
+                )
+                if join_res.get("ok"):
+                    cfg["teamRole"] = "member"
+                    cfg["teamLeaderId"] = checked["id"]
+                    cfg["teamMemberId"] = join_res.get("memberId") or ""
+                    cfg["teamName"] = join_res.get("teamName") or t_name or f"{checked.get('name', 'Takım')} Takımı"
+                    if isinstance(join_res.get("roster"), list):
+                        cfg["teamRoster"] = join_res["roster"]
+            except Exception:
+                # Leader may still be on older version; keep basic connection intact
+                if isinstance(r_list, list):
+                    cfg["teamRoster"] = r_list
+        elif isinstance(r_list, list):
+            cfg["teamRoster"] = r_list
+        if t_name and not cfg.get("teamName"):
+            cfg["teamName"] = t_name
+
     studio_tools.save_settings(cfg)
-    return {"ok": True, "peer": checked, "peers": peers}
+    return {
+        "ok": True,
+        "peer": checked,
+        "peers": peers,
+        "teamRole": cfg.get("teamRole") or "leader",
+        "teamName": cfg.get("teamName") or "",
+        "roster": build_public_roster(cfg),
+    }
 
 
 def remove_peer(peer_id):
-    _stop_p2p_client(peer_id)
     cfg = ensure_peer_identity()
+    if (cfg.get("teamRole") or "leader") == "member":
+        # Members cannot kick other members; only leaving the team is allowed
+        if peer_id == cfg.get("teamLeaderId") or len(cfg.get("peers") or []) == 1:
+            return leave_or_dissolve_team()
+        return {"ok": False, "error": "Sadece takım lideri üye çıkarabilir."}
+    _stop_p2p_client(peer_id)
     cfg["peers"] = [p for p in (cfg.get("peers") or []) if p.get("id") != peer_id]
     studio_tools.save_settings(cfg)
-    return {"ok": True, "peers": cfg["peers"]}
+    return {"ok": True, "peers": cfg["peers"], "roster": build_public_roster(cfg)}
 
 
 def toggle_peer(peer_id):
@@ -842,9 +1106,10 @@ def handle_incoming_peer_chat(body):
     else:
         return {"ok": False, "error": f"Desteklenmeyen paylaşım sağlayıcısı: {prov}"}
 
+    safe_messages = [{"role": "system", "content": PEER_CHAT_SECURITY_GUARD}] + list(messages)
     req_body = {
         "model": raw_model,
-        "messages": messages,
+        "messages": safe_messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
@@ -906,11 +1171,28 @@ def build_status_payload():
         {**ep, "inviteCode": make_invite_code(name, ep["url"], token)}
         for ep in net["endpoints"]
     ]
+    safe_peers = []
+    for p in (cfg.get("peers") or []):
+        safe_peers.append({
+            "id": p.get("id"),
+            "name": p.get("name"),
+            "remoteName": p.get("remoteName"),
+            "role": p.get("role") or "member",
+            "enabled": p.get("enabled", True) is not False,
+            "online": bool(p.get("online", False)),
+            "latencyMs": p.get("latencyMs") or 0,
+            "error": p.get("error") or "",
+            "models": p.get("models") or [],
+            "lastSeen": p.get("lastSeen") or "",
+        })
     return {
         "ok": True,
         "enabled": cfg.get("peerEnabled", True) is not False,
         "displayName": name,
         "token": token,
+        "teamRole": cfg.get("teamRole") or "leader",
+        "teamName": cfg.get("teamName") or "",
+        "roster": build_public_roster(cfg),
         "shareServices": cfg.get("peerShareServices") or {"ollama": True, "lmstudio": True, "freellmapi": False},
         "tunnel": tunnel,
         "tunnelInvite": tunnel_invite,
@@ -920,6 +1202,6 @@ def build_status_payload():
         "tailscaleInstalled": net["tailscaleInstalled"],
         "tailscalePeers": net["tailscalePeers"],
         "myModels": get_shared_local_models(cfg),
-        "peers": cfg.get("peers") or [],
+        "peers": safe_peers,
         "peerModels": get_peer_model_entries(),
     }

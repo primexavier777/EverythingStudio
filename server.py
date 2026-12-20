@@ -515,7 +515,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self.send_json({
                         "ok": True,
                         "name": cfg_p.get("peerDisplayName") or socket.gethostname(),
+                        "teamName": cfg_p.get("teamName") or "",
                         "models": peer_mesh.get_shared_local_models(cfg_p),
+                        "roster": peer_mesh.build_public_roster(cfg_p),
                     })
             elif path == "/api/trello":
                 if os.path.isfile(TRELLO_BOARDS_PATH):
@@ -803,6 +805,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/peer/remove":
                 body = json.loads(self.read_body() or "{}")
                 self.send_json(peer_mesh.remove_peer(body.get("id", "")))
+            elif path == "/api/peer/team/create":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(peer_mesh.set_team_leader(body.get("name", "")))
+            elif path == "/api/peer/team/dissolve":
+                self.send_json(peer_mesh.leave_or_dissolve_team())
+            elif path == "/api/peer/join":
+                cfg_p = peer_mesh.ensure_peer_identity()
+                tok = (self.headers.get("X-Studio-Peer-Token") or "").strip()
+                expected = (cfg_p.get("peerToken") or "").strip()
+                if not expected or not tok or not hmac.compare_digest(tok, expected):
+                    self.send_json({"ok": False, "error": "Unauthorized"}, 401)
+                else:
+                    body = json.loads(self.read_body() or "{}")
+                    self.send_json(peer_mesh.handle_incoming_peer_join(body))
+            elif path == "/api/peer/leave":
+                cfg_p = peer_mesh.ensure_peer_identity()
+                tok = (self.headers.get("X-Studio-Peer-Token") or "").strip()
+                expected = (cfg_p.get("peerToken") or "").strip()
+                if not expected or not tok or not hmac.compare_digest(tok, expected):
+                    self.send_json({"ok": False, "error": "Unauthorized"}, 401)
+                else:
+                    body = json.loads(self.read_body() or "{}")
+                    self.send_json(peer_mesh.handle_incoming_peer_leave(body))
             elif path == "/api/peer/toggle":
                 body = json.loads(self.read_body() or "{}")
                 self.send_json(peer_mesh.toggle_peer(body.get("id", "")))

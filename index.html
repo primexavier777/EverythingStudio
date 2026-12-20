@@ -12325,9 +12325,12 @@
         await studioAlert(d?.error || 'Arkadaş eklenemedi.', 'Bağlantı Hatası');
         return;
       }
-      if (!_getStudioTeam()) {
+      if (d.teamRole === 'member') {
+        const tLabel = d.teamName || `${d.peer?.name || d.peer?.remoteName || name || 'Arkadaş'} Takımı`;
+        localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name: tLabel, joined: true, role: 'member', createdAt: Date.now() }));
+      } else if (!_getStudioTeam()) {
         const peerLabel = d.peer?.name || d.peer?.remoteName || name || 'Arkadaş';
-        localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name: `${peerLabel} Takımı`, joined: true, createdAt: Date.now() }));
+        localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name: d.teamName || `${peerLabel} Takımı`, joined: true, createdAt: Date.now() }));
       }
       ['peerInviteInput', 'peerManualUrl', 'peerManualToken', 'peerManualName'].forEach(id => {
         const el = document.getElementById(id);
@@ -12396,16 +12399,28 @@
     function _getStudioTeam() {
       try { return JSON.parse(localStorage.getItem(TEAM_STORE_KEY) || 'null'); } catch { return null; }
     }
-    function createStudioTeam() {
+    async function createStudioTeam() {
       const inp = document.getElementById('teamNameInp');
       const name = (inp?.value || '').trim();
       if (!name) { inp?.focus(); return; }
-      localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name, createdAt: Date.now() }));
-      renderSettings();
+      localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name, role: 'leader', createdAt: Date.now() }));
+      try {
+        await fetch('/api/peer/team/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
+      } catch {}
+      await loadPeerMeshStatus(false);
     }
-    function dissolveStudioTeam() {
+    async function dissolveStudioTeam() {
+      const isMember = peerMeshState?.teamRole === 'member';
+      const ok = await studioConfirm(
+        isMember ? 'Takımdan ayrılmak istediğine emin misin?' : 'Takımı dağıtıp tüm üyelerin bağlantısını kesmek istediğine emin misin?',
+        isMember ? 'Takımdan Ayrıl' : 'Takımı Dağıt'
+      );
+      if (!ok) return;
+      try {
+        await fetch('/api/peer/team/dissolve', { method: 'POST', body: '{}' });
+      } catch {}
       localStorage.removeItem(TEAM_STORE_KEY);
-      renderSettings();
+      await loadPeerMeshStatus(false);
     }
 
     function renderPeerMeshPanel() {
@@ -12422,8 +12437,10 @@
       const eps = st.endpoints || [];
       const tsPeers = st.tailscalePeers || [];
       const team = _getStudioTeam();
-      const teamMemberCount = peers.length + 1;
-      const teamTitle = team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'Arkadaş') + ' Takımı';
+      const isMember = st.teamRole === 'member';
+      const roster = Array.isArray(st.roster) ? st.roster : [];
+      const teamMemberCount = isMember && roster.length ? roster.length : (peers.length + 1);
+      const teamTitle = st.teamName || (team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'Arkadaş') + ' Takımı');
       const p2pBadge = p2p.status === 'running'
         ? `<span class="lapp-chip" style="color:#6EE7B7;border-color:rgba(52,211,153,0.45)">● P2P Açık</span>`
         : (p2p.status === 'downloading' || p2p.status === 'starting')
@@ -12469,7 +12486,7 @@
               <span style="font-size:11.5px;color:#94A3B8">${myModels.length} yerel model paylaşımda</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px">
-              <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;color:#FDA4AF;border-color:rgba(251,113,133,0.32)" onclick="dissolveStudioTeam()">Takımı Dağıt</button>
+              <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;color:#FDA4AF;border-color:rgba(251,113,133,0.32)" onclick="dissolveStudioTeam()">${isMember ? 'Takımdan Ayrıl' : 'Takımı Dağıt'}</button>
               <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="AI Paylaşımını Aç/Kapat"></button>
             </div>
           </div>
@@ -12534,6 +12551,16 @@
               <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="refreshPeersList(this)">↻ Yenile</button>
             </div>
             <div style="display:flex;flex-direction:column;gap:6px">
+              ${isMember && roster.length ? roster.map(m => `
+                <div style="padding:10px 12px;border-radius:10px;border:1px solid ${m.isSelf ? 'rgba(56,189,248,0.28)' : 'rgba(148,163,255,0.14)'};background:${m.isSelf ? 'rgba(56,189,248,0.06)' : 'rgba(4,8,20,0.52)'};display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                    <span style="width:8px;height:8px;border-radius:50%;background:${m.online ? '#34D399' : '#F43F5E'};flex-shrink:0"></span>
+                    <strong style="font-size:12.5px;color:#F1F5F9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name || 'Üye')}</strong>
+                    <span class="lapp-chip" style="${m.role === 'leader' ? 'color:#7DD3FC;border-color:rgba(56,189,248,0.40)' : ''}">${m.role === 'leader' ? 'Lider' : 'Üye'}${m.isSelf ? ' · Sen' : ''}</span>
+                  </div>
+                  <span style="font-size:11px;color:${m.online ? '#6EE7B7' : '#64748B'};white-space:nowrap">${m.online ? `${m.modelCount || 0} model` : 'Çevrimdışı'}</span>
+                </div>
+              `).join('') : `
               <div style="padding:10px 12px;border-radius:10px;border:1px solid rgba(56,189,248,0.28);background:rgba(56,189,248,0.06);display:flex;align-items:center;justify-content:space-between;gap:8px">
                 <div style="display:flex;align-items:center;gap:8px;min-width:0">
                   <span style="width:8px;height:8px;border-radius:50%;background:#34D399;flex-shrink:0"></span>
@@ -12560,6 +12587,7 @@
                   </div>
                 </div>
               `).join('') : `<div style="font-size:11.5px;color:#64748B;padding:4px 2px">Henüz başka takım üyesi yok. Yukarıdan davet kodu ekleyebilirsin.</div>`}
+              `}
             </div>
           </div>
         </div>
