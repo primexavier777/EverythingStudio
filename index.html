@@ -6410,6 +6410,67 @@
             `).join('') : `<div style="font-size:12px;color:var(--muted)">Henüz bağlı arkadaş yok. Yukarıdan davet kodu yapıştırarak bağlanabilirsin.</div>`}
           </div>
 
+          <div style="padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.025);display:flex;flex-direction:column;gap:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between">
+              <div style="font-size:13.5px;font-weight:700;color:var(--text)">🗺️ Canlı Ağ &amp; Servis Haritası (Homelab Diyagramı)</div>
+              <span class="lapp-chip" style="color:var(--emerald);border-color:color-mix(in srgb,var(--emerald) 35%,transparent)">Port :4173 / :4174</span>
+            </div>
+            ${(() => {
+              const localMods = Array.isArray(localDetectedModels) ? localDetectedModels : [];
+              const selfName = st.displayName || 'Bu Bilgisayar';
+              const nodes = [
+                { id: 'self', label: selfName, sub: `:${4173} · ${localMods.length || myModels.length} yerel model`, online: true, isSelf: true },
+                ...peers.map((p, idx) => ({
+                  id: p.id || ('p' + idx),
+                  label: p.name || p.remoteName || 'Arkadaş',
+                  sub: p.online ? `${p.latencyMs || 0} ms · ${(p.models || []).length} model` : 'Çevrimdışı',
+                  online: Boolean(p.online),
+                  isSelf: false
+                }))
+              ];
+              const w = 620, h = Math.max(130, nodes.length > 1 ? 170 : 120);
+              const cx = 135, cy = Math.round(h / 2);
+              const peersOnly = nodes.slice(1);
+              const edgesSvg = peersOnly.map((nd, i) => {
+                const ny = peersOnly.length === 1 ? cy : Math.round(28 + (i * (h - 56)) / Math.max(1, peersOnly.length - 1));
+                const col = nd.online ? '#34D399' : '#F43F5E';
+                const dash = nd.online ? '' : 'stroke-dasharray="4 4"';
+                return `<line x1="${cx + 85}" y1="${cy}" x2="385" y2="${ny}" stroke="${col}" stroke-opacity="0.65" stroke-width="2" ${dash}/>`;
+              }).join('');
+              const peerBoxes = peersOnly.map((nd, i) => {
+                const ny = peersOnly.length === 1 ? cy : Math.round(28 + (i * (h - 56)) / Math.max(1, peersOnly.length - 1));
+                const col = nd.online ? '#34D399' : '#F43F5E';
+                return `
+                  <g transform="translate(385, ${ny - 22})">
+                    <rect width="215" height="44" rx="10" fill="rgba(17,24,39,0.9)" stroke="${col}" stroke-opacity="0.65" stroke-width="1.4"/>
+                    <circle cx="14" cy="15" r="4.5" fill="${col}"/>
+                    <text x="26" y="19" fill="#F5F2ED" font-size="12" font-weight="700" font-family="sans-serif">${esc(nd.label.slice(0, 22))}</text>
+                    <text x="14" y="34" fill="#9CA3AF" font-size="10.5" font-family="sans-serif">${esc(nd.sub)}</text>
+                  </g>`;
+              }).join('');
+              const emptyRight = peersOnly.length ? '' : `
+                <g transform="translate(385, ${cy - 22})">
+                  <rect width="215" height="44" rx="10" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.16)" stroke-dasharray="4 3"/>
+                  <text x="16" y="20" fill="#9CA3AF" font-size="11.5" font-family="sans-serif">Henüz bağlı peer yok</text>
+                  <text x="16" y="34" fill="#6B7280" font-size="10" font-family="sans-serif">Davet kodu ekleyince burada görünür</text>
+                </g>
+                <line x1="${cx + 85}" y1="${cy}" x2="385" y2="${cy}" stroke="rgba(255,255,255,0.18)" stroke-dasharray="4 4" stroke-width="1.5"/>`;
+              return `
+                <div style="overflow-x:auto;border-radius:10px;background:rgba(0,0,0,0.28);border:1px solid rgba(255,255,255,0.06);padding:8px">
+                  <svg viewBox="0 0 ${w} ${h}" style="width:100%;max-width:640px;height:auto;display:block;margin:0 auto">
+                    ${edgesSvg}
+                    <g transform="translate(${cx - 115}, ${cy - 24})">
+                      <rect width="200" height="48" rx="11" fill="rgba(245,158,11,0.12)" stroke="#F59E0B" stroke-width="1.6"/>
+                      <circle cx="14" cy="16" r="4.5" fill="#34D399"/>
+                      <text x="26" y="20" fill="#F5F2ED" font-size="12.5" font-weight="700" font-family="sans-serif">${esc(selfName.slice(0, 20))}</text>
+                      <text x="14" y="36" fill="#FCD34D" font-size="10.5" font-family="sans-serif">${esc(nodes[0].sub)}</text>
+                    </g>
+                    ${peerBoxes}${emptyRight}
+                  </svg>
+                </div>`;
+            })()}
+          </div>
+
           <div style="padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.025);display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
               <div style="font-size:13.5px;font-weight:700;color:var(--text)">4. Happier / Mobil &amp; Uzaktan Erişim (ACP Köprüsü)</div>
