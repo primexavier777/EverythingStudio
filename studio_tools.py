@@ -1150,6 +1150,47 @@ STUDIO_TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "prism_download",
+            "description": "Prism Download Manager (prism-native-host) üzerinden büyük dosyaları/modelleri kuyruğa ekler, listeler, duraklatır veya hız limiti koyar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["add", "list", "pause", "limit", "status"],
+                        "description": "Yapılacak işlem",
+                    },
+                    "url": {"type": "string", "description": "İndirilecek URL veya magnet bağlantısı (add için)"},
+                    "wait": {"type": "boolean", "description": "İndirme bitene kadar bekle (add için)"},
+                    "limit": {"type": "string", "description": "Hız limiti (örn: 5M, 500K; limit için)"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "git_worktree",
+            "description": "Orca tarzı izole git worktree dalları oluşturur, listeler, diff alır veya temizler (paralel kodlama görevlerini birbirinden izole etmek için).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["create", "list", "diff", "remove"],
+                        "description": "Worktree işlemi",
+                    },
+                    "name": {"type": "string", "description": "Worktree/dal kısa adı (örn: task-ui)"},
+                    "repo_path": {"type": "string", "description": "Git repo yolu (varsayılan: EverythingStudio kökü)"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
 ]
 
 LOCAL_APPS_DIR = os.path.join(BASE_DIR, r"LocalApps")
@@ -1377,6 +1418,25 @@ LOCAL_APP_CATALOG = [
         "installType": "winget",
         "wingetId": "GodotEngine.GodotEngine",
         "whichCmd": "godot",
+    },
+    {
+        "id": "prism",
+        "name": "Prism Download Manager",
+        "category": "llm",
+        "categoryLabel": "Araç & İndirme",
+        "icon": "⬇️",
+        "badge": "AI / MCP",
+        "desc": "AI ajanlarının büyük model ve asset dosyalarını kuyruğa ekleyip yönetebildiği (CLI + MCP destekli) açık kaynaklı indirme yöneticisi.",
+        "requirements": "Windows · CLI & MCP (v1.3.0+)",
+        "chips": ["MCP", "CLI", "Açık Kaynak"],
+        "port": 0,
+        "repoUrl": "https://github.com/FortoGraphy/prism-download-manager/releases",
+        "installType": "manual",
+        "whichCmd": "prism-native-host",
+        "exePaths": [
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Prism", "prism-native-host.exe"),
+            os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Prism Download Manager", "prism-native-host.exe"),
+        ],
     },
 ]
 
@@ -1668,6 +1728,98 @@ def tool_install_local_app(app_id, action="install"):
     return start_local_app_install(app_id)
 
 
+def _find_prism_cli():
+    found = shutil.which("prism-native-host")
+    if found:
+        return found
+    for cand in (
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Prism", "prism-native-host.exe"),
+        os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Prism Download Manager", "prism-native-host.exe"),
+    ):
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
+
+
+def tool_prism_download(action="status", url="", wait=False, limit=""):
+    action = (action or "status").strip().lower()
+    cli = _find_prism_cli()
+    if not cli:
+        return {
+            "ok": False,
+            "installed": False,
+            "error": "Prism Download Manager (prism-native-host) kurulu değil. Ayarlar → Ücretsiz Local Araçlar veya GitHub Releases üzerinden v1.3.0+ kurup Ayarlar › MCP & CLI'yi açın.",
+            "installUrl": "https://github.com/FortoGraphy/prism-download-manager/releases",
+        }
+    if action == "status":
+        cmd = [cli, "list", "--json"]
+    elif action == "list":
+        cmd = [cli, "list", "--json"]
+    elif action == "add":
+        if not (url or "").strip():
+            return {"ok": False, "error": "url parametresi gerekli."}
+        cmd = [cli, "add", url.strip()]
+        if wait:
+            cmd.append("--wait")
+    elif action == "pause":
+        cmd = [cli, "pause", "--all"]
+    elif action == "limit":
+        if not (limit or "").strip():
+            return {"ok": False, "error": "limit parametresi gerekli (örn: 5M)."}
+        cmd = [cli, "limit", limit.strip()]
+    else:
+        return {"ok": False, "error": f"Geçersiz prism_download işlemi: {action}"}
+
+    cp = subprocess.run(cmd, capture_output=True, text=True, timeout=60 if wait else 12, creationflags=0x08000000)
+    out = (cp.stdout or "").strip()
+    err = (cp.stderr or "").strip()
+    parsed = None
+    if out:
+        try:
+            parsed = json.loads(out)
+        except Exception:
+            parsed = None
+    return {
+        "ok": cp.returncode == 0,
+        "installed": True,
+        "exitCode": cp.returncode,
+        "data": parsed if parsed is not None else out,
+        "stderr": err,
+    }
+
+
+def tool_git_worktree(action="list", name="", repo_path=""):
+    action = (action or "list").strip().lower()
+    repo = os.path.abspath(repo_path.strip()) if (repo_path or "").strip() else BASE_DIR
+    if not os.path.isdir(os.path.join(repo, ".git")):
+        return {"ok": False, "error": f"Git deposu bulunamadı: {repo}"}
+    wt_root = os.path.join(repo, ".worktrees")
+    safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "-", (name or "").strip()).strip("-")
+    if action == "list":
+        cp = subprocess.run(["git", "-C", repo, "worktree", "list", "--porcelain"], capture_output=True, text=True, timeout=10, creationflags=0x08000000)
+        return {"ok": cp.returncode == 0, "output": (cp.stdout or "").strip(), "stderr": (cp.stderr or "").strip()}
+    if not safe_name:
+        return {"ok": False, "error": "Geçerli bir worktree adı (name) gerekli."}
+    wt_dir = os.path.join(wt_root, safe_name)
+    branch = f"studio-wt/{safe_name}"
+    if action == "create":
+        os.makedirs(wt_root, exist_ok=True)
+        if os.path.isdir(wt_dir):
+            return {"ok": True, "path": wt_dir, "branch": branch, "alreadyExists": True}
+        cp = subprocess.run(["git", "-C", repo, "worktree", "add", "-b", branch, wt_dir], capture_output=True, text=True, timeout=15, creationflags=0x08000000)
+        return {"ok": cp.returncode == 0, "path": wt_dir, "branch": branch, "output": (cp.stdout or "").strip(), "stderr": (cp.stderr or "").strip()}
+    if action == "diff":
+        if not os.path.isdir(wt_dir):
+            return {"ok": False, "error": f"Worktree bulunamadı: {wt_dir}"}
+        cp = subprocess.run(["git", "-C", wt_dir, "status", "--short"], capture_output=True, text=True, timeout=10, creationflags=0x08000000)
+        cp2 = subprocess.run(["git", "-C", wt_dir, "diff", "--stat"], capture_output=True, text=True, timeout=10, creationflags=0x08000000)
+        return {"ok": True, "path": wt_dir, "status": (cp.stdout or "").strip(), "diffStat": (cp2.stdout or "").strip()}
+    if action == "remove":
+        cp = subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", wt_dir], capture_output=True, text=True, timeout=15, creationflags=0x08000000)
+        return {"ok": cp.returncode == 0, "removed": wt_dir, "stderr": (cp.stderr or "").strip()}
+    return {"ok": False, "error": f"Geçersiz worktree işlemi: {action}"}
+
+
 def execute_tool(name, args):
     args = args or {}
     try:
@@ -1720,6 +1872,10 @@ def execute_tool(name, args):
             return tool_submit_for_approval(args["title"], args.get("summary", ""), args.get("phases", []), args.get("images"), args.get("project"))
         if name == "install_local_app":
             return tool_install_local_app(args["app_id"], args.get("action", "install"))
+        if name == "prism_download":
+            return tool_prism_download(args.get("action", "status"), args.get("url", ""), bool(args.get("wait", False)), args.get("limit", ""))
+        if name == "git_worktree":
+            return tool_git_worktree(args.get("action", "list"), args.get("name", ""), args.get("repo_path", ""))
         return {"ok": False, "error": f"Bilinmeyen araç: {name}"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}

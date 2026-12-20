@@ -6409,6 +6409,20 @@
               </div>
             `).join('') : `<div style="font-size:12px;color:var(--muted)">Henüz bağlı arkadaş yok. Yukarıdan davet kodu yapıştırarak bağlanabilirsin.</div>`}
           </div>
+
+          <div style="padding:14px;border-radius:14px;border:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.025);display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div style="font-size:13.5px;font-weight:700;color:var(--text)">4. Happier / Mobil &amp; Uzaktan Erişim (ACP Köprüsü)</div>
+              <span class="lapp-chip" style="color:var(--cyan);border-color:color-mix(in srgb,var(--cyan) 35%,transparent)">happier-dev/happier uyumlu</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.45">
+              Everything Studio'yu telefon veya başka cihazdan uçtan uca şifreli yönetmek için Happier uygulamasında <strong>Ayarlar → Custom ACP Agent</strong> kısmına şu komutu ekleyebilirsin:
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <code id="acpBridgeCmd" style="flex:1;min-width:220px;padding:7px 10px;border-radius:8px;background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.08);font-size:11.5px;color:var(--text);user-select:all">python acp_bridge.py</code>
+              <button type="button" class="btn-ghost" style="padding:6px 11px;font-size:11.5px" onclick="navigator.clipboard?.writeText(document.getElementById('acpBridgeCmd')?.textContent || 'python acp_bridge.py');if(typeof showToast==='function')showToast('ACP komutu kopyalandı')">📋 Kopyala</button>
+            </div>
+          </div>
         </div>
       `;
     }

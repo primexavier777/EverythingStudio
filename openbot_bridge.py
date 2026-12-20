@@ -1684,6 +1684,9 @@ def cmd_run():
 
 
 def _cmd_run_locked():
+    import concurrent.futures
+    import threading
+
     plan = load_plan()
     if not plan or plan.get("status") not in ("approved", "running"):
         return {"ok": False, "error": "Onaylanmış aktif plan yok."}
@@ -1692,137 +1695,136 @@ def _cmd_run_locked():
     save_plan(plan)
 
     agents = {a["name"]: a for a in read_openbot_agents()}
-    for ph in plan.get("phases", []):
-        for t in ph.get("tasks", []):
+    state_lock = threading.Lock()
+    cfg_top = studio_tools.load_settings()
+    max_workers = max(1, min(6, int(cfg_top.get("maxConcurrentAgents") or 2)))
+
+    def _run_phase_task(ph, t):
+        with state_lock:
             current = load_plan()
             if not current or current.get("id") != plan.get("id") or current.get("status") == "cancelled":
-                return {"ok": True, "stopped": True}
+                return "stopped"
             if t.get("status") == "done":
-                continue
-
+                return "skip"
             t["status"] = "running"
             t["updatedAt"] = now_str()
             save_plan(plan)
 
-            ag_low = (t.get("agent") or "").lower()
-            tk_low = f"{t.get('title', '')} {t.get('detail', '')}".lower()
-            managed_app = None
-            if "blender" in ag_low or "birleştir" in tk_low:
-                managed_app = "blender"
-            elif "3d" in ag_low or "konsept" in ag_low or "modly" in tk_low:
-                managed_app = "modly"
-            if managed_app:
+        ag_low = (t.get("agent") or "").lower()
+        tk_low = f"{t.get('title', '')} {t.get('detail', '')}".lower()
+        managed_app = None
+        if "blender" in ag_low or "birleştir" in tk_low:
+            managed_app = "blender"
+        elif "3d" in ag_low or "konsept" in ag_low or "modly" in tk_low:
+            managed_app = "modly"
+        if managed_app:
+            try:
+                st_app = studio_tools.tool_app_control("status", managed_app)
+                if not st_app.get("running"):
+                    studio_tools.tool_app_control("open", managed_app)
+            except Exception:
+                pass
+
+        ag_info = agents.get(t.get("agent"), {})
+        sys_prompt = (
+            f"Sen '{t.get('agent')}' rolündeki stüdyo AI ajanısın. "
+            f"Uzmanlık: {ag_info.get('title', '')}. {ag_info.get('description', '')}\n"
+            f"Proje: {plan.get('title', '')} ({plan.get('project', '')}).\n"
+            "KURAL: Çok kısa ve öz Türkçe yanıt ver (en fazla 4-6 kısa satır). "
+            "Asla chat'e uzun kod blokları, .bat komutları, markdown tabloları veya öğretici rehber yapıştırma; "
+            "sadece yapılan işi, varsa üretilen dosya yolunu ve sonucu yaz."
+        )
+        user_prompt = (
+            f"Faz: {ph.get('name', '')}\n"
+            f"Görev: {t.get('title', '')}\n"
+            f"Detay: {t.get('detail', '')}\n"
+            f"Genel Proje Özeti: {plan.get('summary', '')}"
+        )
+        try:
+            cfg_run = studio_tools.load_settings()
+            global_agent_model = (cfg_run.get("agentDefaultModel") or "freellmapi/auto").strip()
+            raw_ag_model = (ag_info.get("model") or "").strip()
+            chosen_agent_model = raw_ag_model if (raw_ag_model and raw_ag_model != "freellmapi/auto") else global_agent_model
+            is_research_task = ("araştır" in ag_low) or any(k in tk_low for k in ("araştır", "web", "referans", "moodboard", "rakip"))
+            is_blender_task = ("blender" in ag_low) or ("birleştir" in tk_low) or ("fbx" in tk_low)
+            if is_research_task:
+                res, _, _, _, _, _, _ = call_planner_agent_loop(
+                    [{"role": "system", "content": sys_prompt + "\nGerekirse `web_search`, `web_fetch`, `browser_inspect` ve `list_files` araçlarını kullan."}, {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=700,
+                    preferred_model=chosen_agent_model,
+                    max_rounds=6,
+                )
+            elif is_blender_task:
                 try:
-                    st_app = studio_tools.tool_app_control("status", managed_app)
-                    if not st_app.get("running"):
-                        studio_tools.tool_app_control("open", managed_app)
+                    st_b = studio_tools.tool_app_control("status", "blender")
+                    if not st_b.get("running"):
+                        studio_tools.tool_app_control("open", "blender")
+                        time.sleep(2.0)
                 except Exception:
                     pass
+                res, _, _, _, _, _, _ = call_planner_agent_loop(
+                    [
+                        {
+                            "role": "system",
+                            "content": sys_prompt
+                            + "\nGerektiğinde `app_control('status'/'open', 'blender')`, `list_files` ve `blender_execute` araçlarını kullanarak Blender 5.3+ içinde modeli gerçekten oluştur/birleştir, `D:\\AI Models\\` altına `.blend` ve `.fbx` export et. Kod bloğu veya kurulum rehberi yazma, sadece sonucu raporla.",
+                        },
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    temperature=0.25,
+                    max_tokens=900,
+                    preferred_model=chosen_agent_model,
+                    max_rounds=6,
+                )
+            elif chosen_agent_model == "freellmapi/auto":
+                res = call_freellm(
+                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=500,
+                )
+            else:
+                res, _ = call_planner_llm(
+                    [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=500,
+                    preferred_model=chosen_agent_model,
+                )
+            if isinstance(res, str) and len(res) > 900:
+                res = re.sub(r"```[\s\S]*?```", "[kod çıktısı kısaltıldı]", res).strip()
+                if len(res) > 900:
+                    res = res[:897].rstrip() + "..."
 
-            ag_info = agents.get(t.get("agent"), {})
-            sys_prompt = (
-                f"Sen '{t.get('agent')}' rolündeki stüdyo AI ajanısın. "
-                f"Uzmanlık: {ag_info.get('title', '')}. {ag_info.get('description', '')}\n"
-                f"Proje: {plan.get('title', '')} ({plan.get('project', '')}).\n"
-                "KURAL: Çok kısa ve öz Türkçe yanıt ver (en fazla 4-6 kısa satır). "
-                "Asla chat'e uzun kod blokları, .bat komutları, markdown tabloları veya öğretici rehber yapıştırma; "
-                "sadece yapılan işi, varsa üretilen dosya yolunu ve sonucu yaz."
-            )
-            user_prompt = (
-                f"Faz: {ph.get('name', '')}\n"
-                f"Görev: {t.get('title', '')}\n"
-                f"Detay: {t.get('detail', '')}\n"
-                f"Genel Proje Özeti: {plan.get('summary', '')}"
-            )
-            try:
-                cfg_run = studio_tools.load_settings()
-                global_agent_model = (cfg_run.get("agentDefaultModel") or "freellmapi/auto").strip()
-                raw_ag_model = (ag_info.get("model") or "").strip()
-                chosen_agent_model = raw_ag_model if (raw_ag_model and raw_ag_model != "freellmapi/auto") else global_agent_model
-                is_research_task = ("araştır" in ag_low) or any(k in tk_low for k in ("araştır", "web", "referans", "moodboard", "rakip"))
-                is_blender_task = ("blender" in ag_low) or ("birleştir" in tk_low) or ("fbx" in tk_low)
-                if is_research_task:
-                    res, _, _, _, _, _, _ = call_planner_agent_loop(
-                        [{"role": "system", "content": sys_prompt + "\nGerekirse `web_search`, `web_fetch`, `browser_inspect` ve `list_files` araçlarını kullan."}, {"role": "user", "content": user_prompt}],
-                        temperature=0.3,
-                        max_tokens=700,
-                        preferred_model=chosen_agent_model,
-                        max_rounds=6,
-                    )
-                elif is_blender_task:
+            rep_images = []
+            if cfg_run.get("auto3dRender", True) and ("3d" in ag_low or "blender" in ag_low or "konsept" in ag_low or any(k in tk_low for k in ("3d", "model", "render", "silah", "kılıç", "mesh", "asset"))):
+                proj_name = plan.get("project") or "Genel"
+                base_desc = f"{t.get('title', '')} — {t.get('detail', '')[:200]}"
+                is_blender_merge = ("blender" in ag_low) or ("birleştir" in tk_low) or ("merge" in tk_low)
+                if is_blender_merge:
+                    part_specs = [
+                        (f"{t.get('title', 'Model')} • Birleşik Final 3D", f"ASSEMBLED COMPLETE 3D STUDIO RENDER (both parts cleanly aligned and joined into one final game-ready weapon/asset, dark studio background, rim light): {base_desc}"),
+                    ]
+                else:
+                    part_specs = [
+                        (f"{t.get('title', 'Model')} • Parça 1 (Kabza / Ana Gövde)", f"ISOLATED PART 1 ONLY (handle, grip, guard, lower receiver/core chassis ONLY, clean separated silhouette, full 4/4 view, zero overlap): {base_desc}"),
+                        (f"{t.get('title', 'Model')} • Parça 2 (Namlu / Uç Modül)", f"ISOLATED PART 2 ONLY (blade, barrel, upper module/tip ONLY, clean separated silhouette, full 4/4 view, zero overlap): {base_desc}"),
+                    ]
+                for p_title, p_prompt in part_specs:
                     try:
-                        st_b = studio_tools.tool_app_control("status", "blender")
-                        if not st_b.get("running"):
-                            studio_tools.tool_app_control("open", "blender")
-                            time.sleep(2.0)
+                        img_res = studio_tools.tool_generate_image(
+                            p_prompt,
+                            title=p_title,
+                            mode="3d_render",
+                            project=proj_name,
+                        )
+                        if img_res.get("ok"):
+                            rep_images.append({"title": img_res.get("title"), "url": img_res.get("url"), "mode": "3d_render"})
                     except Exception:
                         pass
-                    res, _, _, _, _, _, _ = call_planner_agent_loop(
-                        [
-                            {
-                                "role": "system",
-                                "content": sys_prompt
-                                + "\nGerektiğinde `app_control('status'/'open', 'blender')`, `list_files` ve `blender_execute` araçlarını kullanarak Blender 5.3+ içinde modeli gerçekten oluştur/birleştir, `D:\\AI Models\\` altına `.blend` ve `.fbx` export et. Kod bloğu veya kurulum rehberi yazma, sadece sonucu raporla.",
-                            },
-                            {"role": "user", "content": user_prompt},
-                        ],
-                        temperature=0.25,
-                        max_tokens=900,
-                        preferred_model=chosen_agent_model,
-                        max_rounds=6,
-                    )
-                elif chosen_agent_model == "freellmapi/auto":
-                    res = call_freellm(
-                        [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
-                        temperature=0.3,
-                        max_tokens=500,
-                    )
-                else:
-                    res, _ = call_planner_llm(
-                        [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
-                        temperature=0.3,
-                        max_tokens=500,
-                        preferred_model=chosen_agent_model,
-                    )
-                if isinstance(res, str) and len(res) > 900:
-                    res = re.sub(r"```[\s\S]*?```", "[kod çıktısı kısaltıldı]", res).strip()
-                    if len(res) > 900:
-                        res = res[:897].rstrip() + "..."
+
+            with state_lock:
                 t["result"] = res
                 t["status"] = "done"
-
-                # Generate 2 split-part 4/4 studio images for zero geometry loss in Modly 3D
-                rep_images = []
-                cfg_run = studio_tools.load_settings()
-                ag_low = (t.get("agent") or "").lower()
-                tk_low = f"{t.get('title', '')} {t.get('detail', '')}".lower()
-                if cfg_run.get("auto3dRender", True) and ("3d" in ag_low or "blender" in ag_low or "konsept" in ag_low or any(k in tk_low for k in ("3d", "model", "render", "silah", "kılıç", "mesh", "asset"))):
-                    proj_name = plan.get("project") or "Genel"
-                    base_desc = f"{t.get('title', '')} — {t.get('detail', '')[:200]}"
-                    is_blender_merge = ("blender" in ag_low) or ("birleştir" in tk_low) or ("merge" in tk_low)
-                    if is_blender_merge:
-                        part_specs = [
-                            (f"{t.get('title', 'Model')} • Birleşik Final 3D", f"ASSEMBLED COMPLETE 3D STUDIO RENDER (both parts cleanly aligned and joined into one final game-ready weapon/asset, dark studio background, rim light): {base_desc}"),
-                        ]
-                    else:
-                        part_specs = [
-                            (f"{t.get('title', 'Model')} • Parça 1 (Kabza / Ana Gövde)", f"ISOLATED PART 1 ONLY (handle, grip, guard, lower receiver/core chassis ONLY, clean separated silhouette, full 4/4 view, zero overlap): {base_desc}"),
-                            (f"{t.get('title', 'Model')} • Parça 2 (Namlu / Uç Modül)", f"ISOLATED PART 2 ONLY (blade, barrel, upper module/tip ONLY, clean separated silhouette, full 4/4 view, zero overlap): {base_desc}"),
-                        ]
-                    for p_title, p_prompt in part_specs:
-                        try:
-                            img_res = studio_tools.tool_generate_image(
-                                p_prompt,
-                                title=p_title,
-                                mode="3d_render",
-                                project=proj_name,
-                            )
-                            if img_res.get("ok"):
-                                rep_images.append({"title": img_res.get("title"), "url": img_res.get("url"), "mode": "3d_render"})
-                        except Exception:
-                            pass
-
-                # Report directly back into Baş Yapımcı AI chat
                 source_tab = plan.get("sourceTabId") or "tab-1"
                 tab_hist = load_chat(source_tab)
                 rep_msg = {
@@ -1837,7 +1839,10 @@ def _cmd_run_locked():
                     rep_msg["images"] = rep_images
                 tab_hist.append(rep_msg)
                 save_chat(tab_hist, source_tab)
-            except Exception as exc:
+                t["updatedAt"] = now_str()
+                save_plan(plan)
+        except Exception as exc:
+            with state_lock:
                 t["result"] = f"Hata: {exc}"
                 t["status"] = "error"
                 source_tab = plan.get("sourceTabId") or "tab-1"
@@ -1851,16 +1856,33 @@ def _cmd_run_locked():
                     "ts": now_str(),
                 })
                 save_chat(tab_hist, source_tab)
-            t["updatedAt"] = now_str()
-            save_plan(plan)
+                t["updatedAt"] = now_str()
+                save_plan(plan)
+        finally:
             if managed_app:
                 try:
                     studio_tools.tool_app_control("close", managed_app)
                 except Exception:
                     pass
-            cd = max(0.0, float(studio_tools.load_settings().get("agentCooldownSec", 2.0)))
-            if cd > 0:
-                time.sleep(cd)  # FreeLLMAPI rate-limit koruması
+        cd = max(0.0, float(studio_tools.load_settings().get("agentCooldownSec", 2.0)))
+        if cd > 0:
+            time.sleep(cd)
+        return "done"
+
+    for ph in plan.get("phases", []):
+        pending = [t for t in ph.get("tasks", []) if t.get("status") != "done"]
+        if not pending:
+            continue
+        if max_workers == 1 or len(pending) == 1:
+            for t in pending:
+                if _run_phase_task(ph, t) == "stopped":
+                    return {"ok": True, "stopped": True}
+        else:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(pending))) as pool:
+                futs = [pool.submit(_run_phase_task, ph, t) for t in pending]
+                for f in concurrent.futures.as_completed(futs):
+                    if f.result() == "stopped":
+                        return {"ok": True, "stopped": True}
 
     plan["status"] = "completed"
     save_plan(plan)
