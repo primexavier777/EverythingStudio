@@ -16,7 +16,6 @@ RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 # Files updated directly via hot-update from GitHub main
 MANAGED_FILES = [
-    "VERSION",
     "index.html",
     "server.py",
     "peer_mesh.py",
@@ -161,6 +160,23 @@ def apply_update():
 
     if not updated_files:
         return {"ok": False, "error": "Hiçbir dosya indirilemedi: " + "; ".join(errors)}
+
+    # Update VERSION last and only when all managed files succeeded so a partial
+    # download never tricks future checks into thinking the app is up to date.
+    if not errors:
+        try:
+            ver_bytes = _http_get_bytes(f"{RAW_BASE}/VERSION", timeout=10)
+            if ver_bytes:
+                ver_dst = os.path.join(DASHBOARD_DIR, "VERSION")
+                if os.path.isfile(ver_dst):
+                    shutil.copy2(ver_dst, os.path.join(backup_dir, "VERSION"))
+                ver_tmp = ver_dst + ".upd"
+                with open(ver_tmp, "wb") as f:
+                    f.write(ver_bytes)
+                os.replace(ver_tmp, ver_dst)
+                updated_files.append("VERSION")
+        except Exception as exc:
+            errors.append(f"VERSION: {exc}")
 
     return {
         "ok": True,

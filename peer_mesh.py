@@ -631,7 +631,7 @@ def _stop_p2p_client(peer_id):
 
 def _resolve_peer_http_url(peer):
     raw_url = (peer.get("url") or "").strip().rstrip("/")
-    if not raw_url.startswith("iroh://"):
+    if not raw_url.lower().startswith("iroh://"):
         return raw_url
     ticket = raw_url[len("iroh://"):].strip()
     if not ticket:
@@ -647,14 +647,40 @@ def _resolve_peer_http_url(peer):
     proc = subprocess.Popen(
         [exe, "connect-tcp", "--addr", f"127.0.0.1:{port}", ticket],
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
+    err_lines = []
+    def _drain_stderr():
+        try:
+            for line in proc.stderr:
+                s = line.strip()
+                if s:
+                    err_lines.append(s)
+                    if len(err_lines) > 6:
+                        del err_lines[0]
+        except Exception:
+            pass
+    drain_t = threading.Thread(target=_drain_stderr, daemon=True)
+    drain_t.start()
     with _P2P_LOCK:
         _P2P_CLIENTS[peer_id] = {"proc": proc, "port": port, "ticket": ticket}
-    if not _wait_local_port(port, timeout=10.0):
-        raise RuntimeError("Yerel P2P köprüsü başlatılamadı (zaman aşımı).")
-    return f"http://127.0.0.1:{port}"
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            drain_t.join(timeout=0.5)
+            err_msg = " | ".join(err_lines)[-240:]
+            _stop_p2p_client(peer_id)
+            raise RuntimeError(err_msg or f"P2P köprüsü beklenmedik şekilde kapandı (kod: {proc.returncode}).")
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                return f"http://127.0.0.1:{port}"
+        except OSError:
+            time.sleep(0.1)
+    raise RuntimeError("Yerel P2P köprüsü başlatılamadı (zaman aşımı).")
 
 
 def ping_peer(peer):
@@ -708,7 +734,7 @@ def add_peer(payload):
         name = (payload.get("name") or "").strip() or "Arkadaş PC"
         url = (payload.get("url") or "").strip().rstrip("/")
         token = (payload.get("token") or "").strip()
-        if url and not url.startswith("http"):
+        if url and not url.lower().startswith(("http://", "https://", "iroh://")):
             url = f"http://{url}"
     if not url or not token:
         return {"ok": False, "error": "Davet kodu veya URL + Token gerekli."}
