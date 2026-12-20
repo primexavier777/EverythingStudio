@@ -2178,6 +2178,22 @@ LOCAL_APP_CATALOG = [
         "dirName": "sr-screener",
         "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\sr-screener\SKILL.md"),
     },
+    {
+        "id": "graphify-skill",
+        "name": "Graphify (Kod & Bilgi Grafiği)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🕸️",
+        "badge": "SKILL.md",
+        "desc": "Kod tabanı, doküman ve proje dosyalarını kalıcı bilgi grafiğine (`graphify-out/`) çevirir; ham dosya okumadan mimari ve ilişki sorgulatır.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Graph", "Token Tasarrufu"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "graphify",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\graphify\SKILL.md"),
+    },
 ]
 
 

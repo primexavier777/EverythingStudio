@@ -100,6 +100,24 @@ def load_project_memory(project, max_chars=2400):
     return ""
 
 
+def load_graphify_summary(project, max_chars=1400):
+    proj_name = (project or "").strip()
+    candidates = []
+    if proj_name and proj_name.lower() != "genel stüdyo":
+        candidates.append(os.path.join(BASE_DIR, "Projects", _safe_project_slug(proj_name), "graphify-out", "GRAPH_REPORT.md"))
+    candidates.append(os.path.join(BASE_DIR, "graphify-out", "GRAPH_REPORT.md"))
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    txt = f.read().strip()
+                if txt:
+                    return txt[:max_chars]
+            except Exception:
+                continue
+    return ""
+
+
 def save_project_memory(project, content, mode="append"):
     text = (content or "").strip()
     if not text:
@@ -1258,8 +1276,8 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
             "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
             "indir", "plan", "görev", "kod", "listele", "oku", "web", "internet", "kaynak",
-            "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural",
-            "/browse", "/browser", "/research", "/goal", "http://", "https://", "ajan", "agent", "ekip", "rol",
+            "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "graphify", "grafik", "mimari",
+            "/browse", "/browser", "/research", "/goal", "/graphify", "http://", "https://", "ajan", "agent", "ekip", "rol",
         )
         _wants_tools = any(h in last_user_txt for h in _tool_hints)
         last_gerr = None
@@ -1661,7 +1679,7 @@ def cmd_chat(payload):
 
     slash_cmd = ""
     slash_arg = user_msg
-    m_cmd = re.match(r"^/(browse|browser|goal|grill-me|compact)\b\s*(.*)$", user_msg, flags=re.IGNORECASE | re.DOTALL)
+    m_cmd = re.match(r"^/(browse|browser|goal|grill-me|compact|research|plan|debug|review|explain|prompt|3d|ui|handoff|test|graphify)\b\s*(.*)$", user_msg, flags=re.IGNORECASE | re.DOTALL)
     if m_cmd:
         raw_c = m_cmd.group(1).lower()
         slash_cmd = "browse" if raw_c == "browser" else raw_c
@@ -1698,6 +1716,7 @@ def cmd_chat(payload):
     agents = read_openbot_agents()
     agent_lines = _format_agent_routing_table(agents)
     project_memory = load_project_memory(project, max_chars=2400)
+    graphify_summary = load_graphify_summary(project, max_chars=1400)
     cfg = studio_tools.load_settings()
     ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
     mod_dir = cfg.get("modelsDir") or r"D:\AI Models"
@@ -1805,6 +1824,14 @@ def cmd_chat(payload):
         mode_rule = (
             "AKTİF MOD (/test — TEST & DOĞRULAMA): Uçtan uca test senaryoları, sınır durumlar ve doğrulama adımları üret.\n"
         )
+    elif slash_cmd == "graphify":
+        loop_rounds = 10
+        mode_rule = (
+            "AKTİF MOD (/graphify — KOD & BİLGİ GRAFİĞİ): Önce `graphify-out/GRAPH_REPORT.md` veya `graphify-out/graph.json` "
+            "var mı diye `list_files` / `read_file` ile kontrol et. Grafik varsa ham dosyaları tek tek taramak yerine "
+            "doğrudan grafikten özet/bağlantı çıkar (token tasarrufu). Grafik yoksa `run_command` ile kurulu `graphify` CLI'ı "
+            "kontrol edip oluşturmayı dene; kurulu değilse dürüstçe bildir.\n"
+        )
 
     sys_prompt = (
         "Sen **MetaNova**'sın — stüdyonun Baş Yapımcısı, Teknik Mimarı ve Tam Yetkili AI Asistanı. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş.\n"
@@ -1821,6 +1848,7 @@ def cmd_chat(payload):
         f"ÜRETİLEN MODELLER KLASÖRÜ: `{mod_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{mod_dir}\\MechForge`). Üretilen 3D modeller ve asset çıktıları oyuna göre buraya ayrışır.\n\n"
         f"GÖREV DAĞITABİLECEĞİN {len(agents)} UZMAN AJAN (YETENEK & YÖNLENDİRME TABLOSU):\n{agent_lines}\n\n"
         + (f"PROJE KALICI HAFIZASI (`PROJECT_MEMORY.md`):\n{project_memory}\n\n" if project_memory else "")
+        + (f"GRAPHIFY MİMARİ ÖZETİ (`graphify-out/GRAPH_REPORT.md`):\n{graphify_summary}\n\n" if graphify_summary and (slash_cmd == "graphify" or any(k in user_msg.lower() for k in ("graphify", "mimari", "bağımlılık", "ilişki", "kod", "dosya"))) else "")
         + (f"CANLI STÜDYO DURUMU:\n{snapshot}\n\n" if snapshot else "")
         + (
             f"ÖNCEKİ SOHBET HAFIZA ÖZETİ (Otomatik Compact — 1..{compacted_count}. mesajlar):\n{compact_summary}\n\n"
