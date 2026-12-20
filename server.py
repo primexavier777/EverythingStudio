@@ -20,6 +20,7 @@ import hmac
 import openbot_bridge
 import studio_tools
 import peer_mesh
+import updater
 
 ROOT = DASHBOARD_DIR
 PLUSH_DIR = os.path.join(ROOT, "plush")
@@ -502,6 +503,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(studio_tools.get_local_apps_status())
             elif path == "/api/peer/status":
                 self.send_json(peer_mesh.build_status_payload())
+            elif path == "/api/update/check":
+                self.send_json(updater.check_update())
             elif path == "/api/peer/info":
                 cfg_p = peer_mesh.ensure_peer_identity()
                 tok = (self.headers.get("X-Studio-Peer-Token") or "").strip()
@@ -807,6 +810,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "tunnel": peer_mesh.start_tunnel()})
             elif path == "/api/peer/tunnel/stop":
                 self.send_json({"ok": True, "tunnel": peer_mesh.stop_tunnel()})
+            elif path == "/api/peer/p2p/start":
+                self.send_json({"ok": True, "p2p": peer_mesh.start_p2p()})
+            elif path == "/api/peer/p2p/stop":
+                self.send_json({"ok": True, "p2p": peer_mesh.stop_p2p()})
+            elif path == "/api/update/apply":
+                self.send_json(updater.apply_update())
             elif path == "/api/peer/token/regen":
                 self.send_json({"ok": True, "token": peer_mesh.regenerate_peer_token()})
             elif path == "/api/peer/share-settings":
@@ -947,8 +956,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    import atexit
+    import signal
+
+    def _shutdown_p2p(*_args):
+        try:
+            peer_mesh.stop_all_p2p()
+        except Exception:
+            pass
+
+    atexit.register(_shutdown_p2p)
+    for _sig in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGINT", None)):
+        if _sig is not None:
+            try:
+                signal.signal(_sig, lambda *a: (_shutdown_p2p(), sys.exit(0)))
+            except Exception:
+                pass
     try:
         peer_mesh.start_peer_listener()
+        if peer_mesh.ensure_peer_identity().get("peerEnabled", True) is not False:
+            peer_mesh.start_p2p()
     except Exception:
         pass
     server = ThreadingHTTPServer(("127.0.0.1", PORT), DashboardHandler)

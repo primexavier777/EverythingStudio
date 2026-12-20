@@ -14,15 +14,28 @@ import urllib.request
 
 import studio_tools
 
+import zipfile
+import io
+
 BIN_DIR = os.path.join(DASHBOARD_DIR, r"bin")
 CLOUDFLARED_EXE = os.path.join(BIN_DIR, "cloudflared.exe")
 CLOUDFLARED_URL = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+DUMBPIPE_EXE = os.path.join(BIN_DIR, "dumbpipe.exe")
+DUMBPIPE_URL = "https://github.com/n0-computer/dumbpipe/releases/download/v0.40.4/dumbpipe-v0.40.4-windows-x86_64.zip"
 
 _TUNNEL_LOCK = threading.Lock()
 _TUNNEL_PROC = None
 _TUNNEL_URL = ""
 _TUNNEL_STATUS = "stopped"  # stopped | downloading | starting | running | error
 _TUNNEL_ERROR = ""
+
+_P2P_LOCK = threading.Lock()
+_P2P_PROC = None
+_P2P_TICKET = ""
+_P2P_STATUS = "stopped"  # stopped | downloading | starting | running | error
+_P2P_ERROR = ""
+_P2P_CLIENTS = {}  # peer_id -> {"proc": Popen, "port": int, "ticket": str}
+
 PEER_PORT = 4174
 _PEER_SERVER = None
 
@@ -110,6 +123,9 @@ def ensure_peer_identity():
         changed = True
     if not isinstance(cfg.get("peers"), list):
         cfg["peers"] = []
+        changed = True
+    if not (cfg.get("irohSecret") or "").strip() or len((cfg.get("irohSecret") or "").strip()) != 64:
+        cfg["irohSecret"] = secrets.token_hex(32)
         changed = True
     if changed:
         studio_tools.save_settings(cfg)
@@ -406,6 +422,241 @@ def get_tunnel_status():
         }
 
 
+# ---------------------------------------------------------------------------
+# Iroh / dumbpipe P2P tunnel (no Radmin VPN, no account, no port forwarding)
+# ---------------------------------------------------------------------------
+
+def _find_dumbpipe():
+    p = shutil.which("dumbpipe")
+    if p:
+        return p
+    if os.path.isfile(DUMBPIPE_EXE) and os.path.getsize(DUMBPIPE_EXE) > 1_000_000:
+        return DUMBPIPE_EXE
+    return None
+
+
+def _ensure_dumbpipe_binary(on_download=None):
+    exe = _find_dumbpipe()
+    if exe:
+        return exe
+    if on_download:
+        on_download()
+    os.makedirs(BIN_DIR, exist_ok=True)
+    req = urllib.request.Request(DUMBPIPE_URL, headers={"User-Agent": "EverythingStudio/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        raw = resp.read()
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        for member in zf.namelist():
+            if member.lower().endswith("dumbpipe.exe"):
+                tmp = DUMBPIPE_EXE + ".part"
+                with zf.open(member) as src, open(tmp, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                os.replace(tmp, DUMBPIPE_EXE)
+                return DUMBPIPE_EXE
+    raise RuntimeError("dumbpipe.exe arşiv içinde bulunamadı.")
+
+
+def _generate_iroh_ticket(exe, iroh_secret):
+    env = os.environ.copy()
+    env["IROH_SECRET"] = iroh_secret
+    res = subprocess.run(
+        [exe, "generate-ticket"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        env=env,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if res.returncode != 0:
+        raise RuntimeError((res.stderr or res.stdout or "Ticket üretilemedi").strip())
+    for line in (res.stdout or "").splitlines():
+        tok = line.strip()
+        if tok.startswith("endpoint") or tok.startswith("node"):
+            return tok
+    return (res.stdout or "").strip()
+
+
+def _p2p_worker():
+    global _P2P_PROC, _P2P_TICKET, _P2P_STATUS, _P2P_ERROR
+    try:
+        cfg = ensure_peer_identity()
+        secret = (cfg.get("irohSecret") or "").strip()
+
+        def _mark_dl():
+            global _P2P_STATUS, _P2P_ERROR
+            with _P2P_LOCK:
+                _P2P_STATUS = "downloading"
+                _P2P_ERROR = ""
+
+        exe = _ensure_dumbpipe_binary(on_download=_mark_dl)
+        with _P2P_LOCK:
+            if _P2P_STATUS == "stopped":
+                return
+            _P2P_STATUS = "starting"
+            _P2P_ERROR = ""
+
+        ticket = _generate_iroh_ticket(exe, secret)
+        env = os.environ.copy()
+        env["IROH_SECRET"] = secret
+
+        proc = subprocess.Popen(
+            [exe, "listen-tcp", "--host", f"127.0.0.1:{PEER_PORT}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        with _P2P_LOCK:
+            if _P2P_STATUS == "stopped":
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+                return
+            _P2P_PROC = proc
+            _P2P_TICKET = ticket
+
+        ticket_re = re.compile(r"(?:endpoint|node)[a-z2-7]{40,}")
+        err_lines = []
+        for line in proc.stderr:
+            err_lines.append(line.strip())
+            m = ticket_re.search(line)
+            if m:
+                with _P2P_LOCK:
+                    _P2P_TICKET = m.group(0)
+                    if _P2P_STATUS != "stopped":
+                        _P2P_STATUS = "running"
+            if proc.poll() is not None:
+                break
+
+        rc = proc.wait()
+        err_tail = " | ".join(x for x in err_lines[-4:] if x)[:300]
+        with _P2P_LOCK:
+            if _P2P_PROC is proc:
+                _P2P_PROC = None
+                if _P2P_STATUS != "stopped":
+                    _P2P_STATUS = "error" if rc not in (0, None) else "stopped"
+                    if rc not in (0, None):
+                        _P2P_ERROR = err_tail or f"P2P dinleyici kapandı (kod: {rc})"
+    except Exception as exc:
+        with _P2P_LOCK:
+            _P2P_PROC = None
+            _P2P_STATUS = "error"
+            _P2P_ERROR = str(exc)
+
+
+def start_p2p():
+    global _P2P_STATUS, _P2P_ERROR
+    with _P2P_LOCK:
+        if _P2P_STATUS in ("downloading", "starting", "running"):
+            return get_p2p_status()
+        _P2P_STATUS = "starting"
+        _P2P_ERROR = ""
+    threading.Thread(target=_p2p_worker, daemon=True).start()
+    return get_p2p_status()
+
+
+def stop_p2p():
+    global _P2P_PROC, _P2P_TICKET, _P2P_STATUS, _P2P_ERROR
+    with _P2P_LOCK:
+        _P2P_STATUS = "stopped"
+        _P2P_TICKET = ""
+        _P2P_ERROR = ""
+        proc = _P2P_PROC
+        _P2P_PROC = None
+    if proc is not None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+    return get_p2p_status()
+
+
+def stop_all_p2p():
+    stop_p2p()
+    with _P2P_LOCK:
+        client_ids = list(_P2P_CLIENTS.keys())
+    for cid in client_ids:
+        _stop_p2p_client(cid)
+
+
+def get_p2p_status():
+    with _P2P_LOCK:
+        ticket = _P2P_TICKET
+        return {
+            "status": _P2P_STATUS,
+            "ticket": ticket,
+            "error": _P2P_ERROR,
+            "installed": bool(_find_dumbpipe()),
+        }
+
+
+def _pick_free_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _wait_local_port(port, timeout=3.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
+                return True
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+def _stop_p2p_client(peer_id):
+    with _P2P_LOCK:
+        entry = _P2P_CLIENTS.pop(peer_id, None)
+    if entry and entry.get("proc") is not None:
+        try:
+            entry["proc"].terminate()
+            entry["proc"].wait(timeout=2)
+        except Exception:
+            try:
+                entry["proc"].kill()
+            except Exception:
+                pass
+
+
+def _resolve_peer_http_url(peer):
+    raw_url = (peer.get("url") or "").strip().rstrip("/")
+    if not raw_url.startswith("iroh://"):
+        return raw_url
+    ticket = raw_url[len("iroh://"):].strip()
+    if not ticket:
+        raise RuntimeError("P2P bilet (ticket) boş.")
+    peer_id = peer.get("id") or ticket[:16]
+    with _P2P_LOCK:
+        entry = _P2P_CLIENTS.get(peer_id)
+        if entry and entry.get("ticket") == ticket and entry["proc"].poll() is None:
+            return f"http://127.0.0.1:{entry['port']}"
+    _stop_p2p_client(peer_id)
+    exe = _ensure_dumbpipe_binary()
+    port = _pick_free_port()
+    proc = subprocess.Popen(
+        [exe, "connect-tcp", "--addr", f"127.0.0.1:{port}", ticket],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    with _P2P_LOCK:
+        _P2P_CLIENTS[peer_id] = {"proc": proc, "port": port, "ticket": ticket}
+    if not _wait_local_port(port, timeout=10.0):
+        raise RuntimeError("Yerel P2P köprüsü başlatılamadı (zaman aşımı).")
+    return f"http://127.0.0.1:{port}"
+
+
 def ping_peer(peer):
     url = (peer.get("url") or "").strip().rstrip("/")
     token = (peer.get("token") or "").strip()
@@ -413,7 +664,9 @@ def ping_peer(peer):
         return {**peer, "online": False, "error": "URL veya token eksik", "models": []}
     t0 = time.time()
     try:
-        data = _http_json(f"{url}/api/peer/info", headers={"X-Studio-Peer-Token": token}, timeout=4.5)
+        eff_url = _resolve_peer_http_url(peer)
+        req_timeout = 12.0 if url.startswith("iroh://") else 4.5
+        data = _http_json(f"{eff_url}/api/peer/info", headers={"X-Studio-Peer-Token": token}, timeout=req_timeout)
         ms = int((time.time() - t0) * 1000)
         if not data.get("ok"):
             return {**peer, "online": False, "error": data.get("error") or "Yetki hatası", "models": []}
@@ -478,6 +731,7 @@ def add_peer(payload):
 
 
 def remove_peer(peer_id):
+    _stop_p2p_client(peer_id)
     cfg = ensure_peer_identity()
     cfg["peers"] = [p for p in (cfg.get("peers") or []) if p.get("id") != peer_id]
     studio_tools.save_settings(cfg)
@@ -488,7 +742,10 @@ def toggle_peer(peer_id):
     cfg = ensure_peer_identity()
     for p in cfg.get("peers") or []:
         if p.get("id") == peer_id:
-            p["enabled"] = not (p.get("enabled", True) is not False)
+            new_enabled = not (p.get("enabled", True) is not False)
+            p["enabled"] = new_enabled
+            if not new_enabled:
+                _stop_p2p_client(peer_id)
             break
     studio_tools.save_settings(cfg)
     return {"ok": True, "peers": cfg["peers"]}
@@ -590,10 +847,10 @@ def call_peer_model(full_model_id, messages, temperature=0.35, max_tokens=2000):
         raise RuntimeError("Bağlı arkadaş bulunamadı.")
     if peer.get("enabled", True) is False:
         raise RuntimeError(f"{peer.get('name', 'Arkadaş')} devre dışı.")
-    url = (peer.get("url") or "").strip().rstrip("/")
+    eff_url = _resolve_peer_http_url(peer)
     token = (peer.get("token") or "").strip()
     res = _http_json(
-        f"{url}/api/peer/chat",
+        f"{eff_url}/api/peer/chat",
         method="POST",
         body={
             "model": inner_model,
@@ -612,11 +869,13 @@ def call_peer_model(full_model_id, messages, temperature=0.35, max_tokens=2000):
 def build_status_payload():
     cfg = ensure_peer_identity()
     tunnel = get_tunnel_status()
+    p2p = get_p2p_status()
     net = detect_network_endpoints()
     name = (cfg.get("peerDisplayName") or _default_name()).strip()
     token = cfg.get("peerToken") or ""
 
     tunnel_invite = make_invite_code(name, tunnel["url"], token) if tunnel.get("url") else ""
+    p2p_invite = make_invite_code(name, f"iroh://{p2p['ticket']}", token) if p2p.get("ticket") else ""
     lan_invites = [
         {**ep, "inviteCode": make_invite_code(name, ep["url"], token)}
         for ep in net["endpoints"]
@@ -629,6 +888,8 @@ def build_status_payload():
         "shareServices": cfg.get("peerShareServices") or {"ollama": True, "lmstudio": True, "freellmapi": False},
         "tunnel": tunnel,
         "tunnelInvite": tunnel_invite,
+        "p2p": p2p,
+        "p2pInvite": p2p_invite,
         "endpoints": lan_invites,
         "tailscaleInstalled": net["tailscaleInstalled"],
         "tailscalePeers": net["tailscalePeers"],

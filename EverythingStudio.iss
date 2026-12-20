@@ -37,6 +37,9 @@ Source: "D:\EverythingStudio\server.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\studio_tools.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\openbot_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\peer_mesh.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\updater.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\VERSION"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\bin\dumbpipe.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 Source: "D:\EverythingStudio\acp_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\paths.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\sync_trello.py"; DestDir: "{app}"; Flags: ignoreversion
