@@ -10,7 +10,15 @@ try {
 if (-not $portUp) {
   $serverPs1 = Join-Path $PSScriptRoot "server.ps1"
   Start-Process "powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$serverPs1`"" -WindowStyle Hidden
-  Start-Sleep -Milliseconds 900
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Milliseconds 500
+    try {
+      $t2 = New-Object System.Net.Sockets.TcpClient
+      $ar2 = $t2.BeginConnect("127.0.0.1", 4173, $null, $null)
+      if ($ar2.AsyncWaitHandle.WaitOne(200, $false) -and $t2.Connected) { $t2.Close(); break }
+      $t2.Close()
+    } catch {}
+  }
 }
 
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
