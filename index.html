@@ -12262,6 +12262,25 @@
     setTimeout(autoCheckAppUpdate, 4000);
     setInterval(autoCheckAppUpdate, 10 * 60 * 1000);
 
+    let _sharedModelQuery = '';
+    async function toggleSharedModel(modelId) {
+      const cur = new Set(peerMeshState?.peerSharedModels || []);
+      if (cur.has(modelId)) cur.delete(modelId);
+      else cur.add(modelId);
+      await savePeerShareSettings({ sharedModels: Array.from(cur), shareCustom: true });
+    }
+    async function clearSharedModels() {
+      await savePeerShareSettings({ sharedModels: [], shareCustom: true });
+      if (typeof showToast === 'function') showToast('✓ Tüm AI paylaşımları kapatıldı');
+    }
+    function filterSharedModels(q) {
+      _sharedModelQuery = String(q || '').toLowerCase();
+      document.querySelectorAll('.shared-model-row').forEach(el => {
+        const hay = (el.getAttribute('data-q') || '');
+        el.style.display = (!_sharedModelQuery || hay.includes(_sharedModelQuery)) ? 'flex' : 'none';
+      });
+    }
+
     async function savePeerShareSettings(patch) {
       const cur = peerMeshState || {};
       const body = {
@@ -12269,6 +12288,8 @@
         displayName: patch.displayName !== undefined ? patch.displayName : (cur.displayName || ''),
         shareServices: patch.shareServices !== undefined ? patch.shareServices : (cur.shareServices || { ollama: true, lmstudio: true, freellmapi: false })
       };
+      if (patch.sharedModels !== undefined) body.sharedModels = patch.sharedModels;
+      if (patch.shareCustom !== undefined) body.shareCustom = patch.shareCustom;
       const r = await fetch('/api/peer/share-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const d = await r.json();
       if (d.ok) { peerMeshState = d; renderSettings(); }
@@ -12494,11 +12515,48 @@
           <div style="padding:14px;border-radius:14px;border:1px solid rgba(125,211,252,0.20);background:rgba(8,14,32,0.72);display:flex;flex-direction:column;gap:10px">
             <div style="font-size:13px;font-weight:700;color:#F1F5F9">1. Paylaşım &amp; Davet Kodu</div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px">
-              <span style="color:#94A3B8">Paylaşılan AI:</span>
+              <span style="color:#94A3B8">Kaynaklar:</span>
               <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,ollama:${sh.ollama === false}}})">Ollama (:11434)</button>
               <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,lmstudio:${sh.lmstudio === false}}})">LM Studio (:1234)</button>
               <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,freellmapi:${!sh.freellmapi}}})">FreeLLMAPI (:3001)</button>
             </div>
+
+            ${(() => {
+              const avail = Array.isArray(st.availableShareModels) ? st.availableShareModels : [];
+              const sharedSet = new Set(st.peerShareCustom ? (st.peerSharedModels || []) : []);
+              const sharedCount = avail.filter(m => sharedSet.has(m.id)).length;
+              return `
+                <details ${sharedCount === 0 && avail.length > 0 ? '' : ''} style="padding:10px 12px;border-radius:10px;background:rgba(4,8,20,0.52);border:1px solid rgba(148,163,255,0.16)">
+                  <summary style="cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:#E2E8F0;list-style:none">
+                    <span>🎛 Paylaşılan AI'lar</span>
+                    <span class="lapp-chip" style="color:${sharedCount ? '#6EE7B7' : '#94A3B8'};border-color:${sharedCount ? 'rgba(52,211,153,0.40)' : 'rgba(148,163,255,0.22)'}">${sharedCount} / ${avail.length} açık</span>
+                  </summary>
+                  <div style="font-size:11px;color:#94A3B8;margin-top:8px">API anahtarların hiçbir zaman paylaşılmaz. Sadece aşağıda açtığın modeller takım üyelerine görünür.</div>
+                  ${avail.length ? `
+                    <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
+                      <input class="settings-search" style="margin:0;flex:1;padding:6px 10px;font-size:11.5px;background:rgba(6,10,24,0.86)!important" placeholder="Model ara..." value="${esc(_sharedModelQuery)}" oninput="filterSharedModels(this.value)">
+                      <button type="button" class="btn-ghost" style="padding:5px 9px;font-size:11px;white-space:nowrap" onclick="clearSharedModels()">Tümünü Kapat</button>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;max-height:210px;overflow-y:auto;padding-right:2px">
+                      ${avail.map(m => {
+                        const on = sharedSet.has(m.id);
+                        const q = (m.name + ' ' + m.provider).toLowerCase();
+                        const vis = (!_sharedModelQuery || q.includes(_sharedModelQuery)) ? 'flex' : 'none';
+                        return `
+                          <div class="shared-model-row" data-q="${esc(q)}" style="display:${vis};align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:rgba(15,23,42,0.55);border:1px solid ${on ? 'rgba(52,211,153,0.28)' : 'rgba(148,163,255,0.10)'}">
+                            <div style="display:flex;align-items:center;gap:6px;min-width:0">
+                              <span class="lapp-chip" style="font-size:10px;padding:1px 6px">${esc(m.provider)}</span>
+                              <span style="font-size:11.5px;color:#E2E8F0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</span>
+                            </div>
+                            <button type="button" class="sw ${on ? 'on' : ''}" style="flex-shrink:0" onclick="toggleSharedModel('${esc(m.id).replace(/'/g, "\\'")}')" title="${on ? 'Paylaşımı Kapat' : 'Takımla Paylaş'}"></button>
+                          </div>
+                        `;
+                      }).join('')}
+                    </div>
+                  ` : `<div style="font-size:11px;color:#64748B;margin-top:8px">Açık yerel AI servisinde model bulunamadı.</div>`}
+                </details>
+              `;
+            })()}
 
             <div style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.06);border:1px solid rgba(52,211,153,0.28)">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">

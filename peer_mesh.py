@@ -377,11 +377,10 @@ def _http_json(url, method="GET", body=None, headers=None, timeout=4.5):
         return json.loads(resp.read().decode("utf-8"))
 
 
-def get_shared_local_models(cfg=None):
+def get_available_local_models(cfg=None):
+    """Kullanıcının kendi PC'sindeki (servisleri açık olan) tüm modelleri döner. API anahtarı içermez."""
     if cfg is None:
         cfg = ensure_peer_identity()
-    if cfg.get("peerEnabled") is False:
-        return []
     shares = cfg.get("peerShareServices") or {}
     from concurrent.futures import ThreadPoolExecutor
 
@@ -460,6 +459,21 @@ def get_shared_local_models(cfg=None):
         for res in ex.map(lambda fn: fn(), [_probe_ollama, _probe_lmstudio, _probe_llamacpp, _probe_freellmapi]):
             models.extend(res)
     return models
+
+
+def get_shared_local_models(cfg=None):
+    """Sadece kullanıcının açıkça paylaştığı (aç/kapa ile seçtiği) modelleri döner."""
+    if cfg is None:
+        cfg = ensure_peer_identity()
+    if cfg.get("peerEnabled") is False:
+        return []
+    # Privacy-first: nothing is shared until user explicitly toggles models ON
+    if not cfg.get("peerShareCustom"):
+        return []
+    allowed = set(cfg.get("peerSharedModels") or [])
+    if not allowed:
+        return []
+    return [m for m in get_available_local_models(cfg) if m.get("id") in allowed]
 
 
 def detect_network_endpoints():
@@ -1078,6 +1092,10 @@ def handle_incoming_peer_chat(body):
     else:
         prov, raw_model = "ollama", model_id
 
+    full_id = f"{prov}/{raw_model}"
+    if not cfg.get("peerShareCustom") or full_id not in set(cfg.get("peerSharedModels") or []):
+        return {"ok": False, "error": "Bu model şu anda paylaşıma kapalı."}
+
     if prov == "ollama":
         if not shares.get("ollama", True):
             return {"ok": False, "error": "Ollama paylaşımı kapalı."}
@@ -1202,6 +1220,9 @@ def build_status_payload():
         "tailscaleInstalled": net["tailscaleInstalled"],
         "tailscalePeers": net["tailscalePeers"],
         "myModels": get_shared_local_models(cfg),
+        "availableShareModels": get_available_local_models(cfg),
+        "peerSharedModels": list(cfg.get("peerSharedModels") or []),
+        "peerShareCustom": bool(cfg.get("peerShareCustom", False)),
         "peers": safe_peers,
         "peerModels": get_peer_model_entries(),
     }

@@ -852,6 +852,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     cfg_p["peerDisplayName"] = (body.get("displayName") or "").strip() or socket.gethostname()
                 if isinstance(body.get("shareServices"), dict):
                     cfg_p["peerShareServices"] = body["shareServices"]
+                if isinstance(body.get("sharedModels"), list):
+                    cfg_p["peerSharedModels"] = [str(x).strip() for x in body["sharedModels"] if str(x).strip()]
+                    cfg_p["peerShareCustom"] = True
+                if "shareCustom" in body:
+                    cfg_p["peerShareCustom"] = bool(body["shareCustom"])
                 studio_tools.save_settings(cfg_p)
                 self.send_json(peer_mesh.build_status_payload())
             elif path == "/api/peer/chat":
