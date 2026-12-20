@@ -1140,6 +1140,41 @@ def build_plan_object(parsed, project, prompt_text):
     }
 
 
+def _trim_tool_result(res, max_chars=5000):
+    raw = json.dumps(res, ensure_ascii=False)
+    if len(raw) <= max_chars:
+        return raw
+    return raw[:max_chars] + "...[kırpıldı: token tasarrufu]"
+
+
+def _prune_old_tool_messages(work_msgs, keep_last=2, old_max=600):
+    tool_idxs = [i for i, m in enumerate(work_msgs) if m.get("role") == "tool"]
+    if len(tool_idxs) <= keep_last:
+        return
+    for idx in tool_idxs[:-keep_last]:
+        c = work_msgs[idx].get("content")
+        if isinstance(c, str) and len(c) > old_max:
+            work_msgs[idx] = {**work_msgs[idx], "content": c[:old_max] + "...[eski çıktı kısaltıldı]"}
+
+
+def _trim_history_window(msgs, max_total_chars=14000, per_msg_cap=2600):
+    if not msgs:
+        return []
+    kept = []
+    used = 0
+    for m in reversed(msgs):
+        txt = m.get("content") or ""
+        if isinstance(txt, str) and len(txt) > per_msg_cap:
+            txt = txt[:per_msg_cap] + "...[kısaltıldı]"
+        sz = len(txt) if isinstance(txt, str) else 400
+        if kept and used + sz > max_total_chars:
+            break
+        used += sz
+        kept.append({**m, "content": txt})
+    kept.reverse()
+    return kept
+
+
 def build_live_snapshot(project="Genel Stüdyo"):
     lines = []
     proj_low = (project or "").strip().lower()
@@ -1171,7 +1206,7 @@ def build_live_snapshot(project="Genel Stüdyo"):
     try:
         pages = studio_tools.load_pages()
         if pages:
-            lines.append("ÖZEL SAYFALAR: " + ", ".join(f"{p.get('title')} [{p.get('id')}]" for p in pages))
+            lines.append("ÖZEL SAYFALAR: " + ", ".join(f"{p.get('title')} [{p.get('id')}]" for p in pages[:10]))
     except Exception:
         pass
     return "\n".join(lines)
@@ -1223,6 +1258,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
             "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
             "indir", "plan", "görev", "kod", "listele", "oku", "web", "internet", "kaynak",
+            "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural",
             "/browse", "/browser", "/research", "/goal", "http://", "https://", "ajan", "agent", "ekip", "rol",
         )
         _wants_tools = any(h in last_user_txt for h in _tool_hints)
@@ -1236,9 +1272,10 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                 continue
             work_msgs = [dict(m) for m in messages]
             tools_used, trello_changed, created_page_id, generated_images, approval_card = [], False, None, [], None
-            use_tools = (not g_lbl.startswith("local/")) or _wants_tools
+            use_tools = _wants_tools
             try:
                 for _ in range(max_rounds):
+                    _prune_old_tool_messages(work_msgs, keep_last=2, old_max=600)
                     payload_obj = {
                         "model": g_mdl,
                         "messages": work_msgs,
@@ -1286,7 +1323,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                             generated_images.append({"title": res.get("title"), "url": res.get("url"), "mode": res.get("mode")})
                         if tname == "submit_for_approval" and res.get("ok"):
                             approval_card = res.get("plan")
-                        work_msgs.append({"role": "tool", "tool_call_id": tc.get("id") or tname, "content": json.dumps(res, ensure_ascii=False)[:14000]})
+                        work_msgs.append({"role": "tool", "tool_call_id": tc.get("id") or tname, "content": _trim_tool_result(res, 5000)})
             except Exception as exc:
                 last_gerr = exc
                 if g_lbl.startswith("gemini-api/"):
@@ -1330,6 +1367,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
         approval_card = None
         try:
             for _ in range(max_rounds):
+                _prune_old_tool_messages(work_msgs, keep_last=2, old_max=600)
                 body = json.dumps({
                     "model": model,
                     "messages": work_msgs,
@@ -1392,7 +1430,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     work_msgs.append({
                         "role": "tool",
                         "tool_call_id": tc.get("id") or fn,
-                        "content": json.dumps(res, ensure_ascii=False)[:14000],
+                        "content": _trim_tool_result(res, 5000),
                     })
                     if vision_b64:
                         work_msgs.append({
@@ -1813,7 +1851,11 @@ def cmd_chat(payload):
         "- `agent` alanı yukarıdaki 9 ajan adından biriyle birebir aynı olmalı."
     )
 
-    window_msgs = history[compacted_count:-1] if (auto_compact or compact_summary) else history[-hist_lim:-1]
+    window_msgs = _trim_history_window(
+        history[compacted_count:-1] if (auto_compact or compact_summary) else history[-hist_lim:-1],
+        max_total_chars=14000,
+        per_msg_cap=2600,
+    )
     llm_msgs = [{"role": "system", "content": sys_prompt}] + [
         {
             "role": "assistant" if m["role"] == "agent_report" else m["role"],
@@ -1850,7 +1892,7 @@ def cmd_chat(payload):
         tools_used, trello_changed, created_page_id, generated_images, approval_card = [], False, None, [], None
     else:
         raw, model_used, tools_used, trello_changed, created_page_id, generated_images, approval_card = call_planner_agent_loop(
-            llm_msgs, temperature=0.35, max_tokens=3200, preferred_model=preferred_model, max_rounds=loop_rounds
+            llm_msgs, temperature=0.35, max_tokens=(3200 if slash_cmd in ("goal", "plan", "research") else 2400), preferred_model=preferred_model, max_rounds=loop_rounds
         )
     plan_obj = None
     display_text = raw
@@ -2063,7 +2105,7 @@ def _cmd_run_locked():
                 is_skill = (linfo.get("kind") == "skill") or (linfo.get("installType") == "skill")
                 # SKILL.md içeriğini doğrudan sistem promptuna ekle
                 if is_skill and installed:
-                    sk_txt = studio_tools.read_skill_markdown(lid, max_chars=3000)
+                    sk_txt = studio_tools.read_skill_markdown(lid, max_chars=1800)
                     if sk_txt:
                         linked_skill_blocks.append(f"### Aktif Skill: {linfo.get('name', lid)} (id={lid})\n{sk_txt}")
                 # Kurulu olup çalışmayan bağlı uygulama varsa otomatik başlatmayı dene
