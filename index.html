@@ -12188,8 +12188,9 @@
             renderSettings();
           }
           const tst = d.tunnel?.status;
-          if ((tst === 'downloading' || tst === 'starting') && !peerMeshPollTimer) {
-            peerMeshPollTimer = setTimeout(() => { peerMeshPollTimer = null; loadPeerMeshStatus(false); }, 2000);
+          const pst = d.p2p?.status;
+          if ((tst === 'downloading' || tst === 'starting' || pst === 'downloading' || pst === 'starting') && !peerMeshPollTimer) {
+            peerMeshPollTimer = setTimeout(() => { peerMeshPollTimer = null; loadPeerMeshStatus(false); }, 1000);
           }
         }
       } catch {}
