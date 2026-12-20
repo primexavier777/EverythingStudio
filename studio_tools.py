@@ -1,0 +1,1725 @@
+import base64
+from paths import BASE_DIR, DASHBOARD_DIR, HOME
+import html as html_lib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+
+PROJECTS_DIR = os.path.join(BASE_DIR, r"Projects")
+TRELLO_AUTH_PATH = os.path.join(PROJECTS_DIR, "trello_auth.json")
+TRELLO_BOARDS_PATH = os.path.join(PROJECTS_DIR, "trello_boards.json")
+PAGES_PATH = os.path.join(PROJECTS_DIR, "studio_pages.json")
+MEDIA_DIR = os.path.join(PROJECTS_DIR, "generated_media")
+SETTINGS_PATH = os.path.join(PROJECTS_DIR, "studio_settings.json")
+
+DEFAULT_SETTINGS = {
+    "defaultView": "chat",
+    "trelloSyncSec": 60,
+    "liveAgentPoll": True,
+    "defaultModel": "gemini-api/gemini-3.5-flash",
+    "agentDefaultModel": "freellmapi/auto",
+    "fallbackEnabled": True,
+    "fallbackModel": "freellmapi/auto",
+    "freellmUrl": "http://127.0.0.1:3001/v1/chat/completions",
+    "freellmApiKey": "",
+    "geminiApiKey": "",
+    "geminiApiKey2": "",
+    "geminiApiKey3": "",
+    "providerKeysExtra": {},
+    "historyLimit": 60,
+    "autoCompact": True,
+    "agentCooldownSec": 2.0,
+    "maxConcurrentAgents": 1,
+    "lowPowerMode": False,
+    "auto3dRender": True,
+    "referencesDir": r"D:\AI Referans",
+    "modelsDir": r"D:\AI Models",
+    "localAiEnabled": False,
+    "localAiUrl": "http://127.0.0.1:11434/v1",
+    "localAiModel": "",
+    "clickEffect": "spark",
+    "theme": "obsidian_amber",
+    "bgEffect": "auto",
+    "agentStyle": "visor",
+    "customProviders": [],
+    "hiddenModels": [],
+    "providerKeys": {},
+}
+
+
+def load_settings():
+    res = dict(DEFAULT_SETTINGS)
+    if os.path.exists(SETTINGS_PATH):
+        try:
+            with open(SETTINGS_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                res.update(data)
+        except Exception:
+            pass
+    return res
+
+
+def save_settings(new_cfg):
+    cur = load_settings()
+    if isinstance(new_cfg, dict):
+        cur.update(new_cfg)
+    os.makedirs(PROJECTS_DIR, exist_ok=True)
+    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+        json.dump(cur, f, ensure_ascii=False, indent=2)
+    return cur
+
+ALLOWED_ROOTS = (
+    BASE_DIR,
+    r"D:\AI Referans",
+    r"D:\AI Models",
+    os.path.join(HOME, r"Documents"),
+    os.path.join(HOME, r"Desktop"),
+    os.path.join(HOME, r".gemini"),
+)
+SCREENSHOTS_DIR = os.path.join(PROJECTS_DIR, "screenshots")
+
+
+def _now_str():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _trello_creds():
+    if not os.path.exists(TRELLO_AUTH_PATH):
+        raise RuntimeError("Trello API Key/Token kayıtlı değil.")
+    with open(TRELLO_AUTH_PATH, "r", encoding="utf-8-sig") as f:
+        auth = json.load(f)
+    key = (auth.get("apiKey") or "").strip()
+    token = (auth.get("token") or "").strip()
+    if not key or not token:
+        raise RuntimeError("Trello API Key veya Token boş.")
+    return key, token
+
+
+def _trello_req(method, path, params=None, data=None):
+    key, token = _trello_creds()
+    q = {"key": key, "token": token}
+    if params:
+        q.update(params)
+    url = f"https://api.trello.com/1/{path}?{urllib.parse.urlencode(q)}"
+    body = urllib.parse.urlencode(data).encode("utf-8") if data is not None else None
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"User-Agent": "GameStudioDashboard/2.0", "Connection": "close"},
+        method=method,
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def _sync_trello():
+    import sync_trello
+    return sync_trello.main()
+
+
+def _find_board(board_query):
+    boards = _trello_req("GET", "members/me/boards", {"filter": "open", "fields": "id,name,shortLink"})
+    q = (board_query or "").strip().lower()
+    for b in boards:
+        if q in (b.get("name") or "").lower() or q == (b.get("id") or "").lower():
+            return b
+    raise RuntimeError(f"Trello panosu bulunamadı: {board_query}")
+
+
+def _find_list(board_id, list_query):
+    lists = _trello_req("GET", f"boards/{board_id}/lists", {"filter": "open", "fields": "id,name,pos"})
+    q = (list_query or "").strip().lower()
+    for l in lists:
+        if (l.get("name") or "").lower() == q:
+            return l
+    for l in lists:
+        if q in (l.get("name") or "").lower():
+            return l
+    raise RuntimeError(f"Liste/Faz bulunamadı: {list_query}")
+
+
+def tool_trello_sync_and_read(board=None, query=None):
+    _sync_trello()
+    if not os.path.exists(TRELLO_BOARDS_PATH):
+        return {"ok": False, "error": "trello_boards.json bulunamadı."}
+    with open(TRELLO_BOARDS_PATH, "r", encoding="utf-8-sig") as f:
+        data = json.load(f)
+    bq = (board or "").strip().lower()
+    cq = (query or "").strip().lower()
+    out_boards = []
+    for b in data.get("boards", []):
+        if bq and bq not in (b.get("name") or "").lower() and bq not in (b.get("id") or "").lower():
+            continue
+        lists_out = []
+        for l in b.get("lists", []):
+            cards = l.get("cards", [])
+            if cq:
+                cards = [c for c in cards if cq in (c.get("name") or "").lower() or cq in (c.get("desc") or "").lower()]
+                if not cards and cq not in (l.get("name") or "").lower():
+                    continue
+            lists_out.append({
+                "name": l.get("name"),
+                "cardCount": len(l.get("cards", [])),
+                "doneCount": sum(1 for c in l.get("cards", []) if c.get("dueComplete")),
+                "cards": [
+                    {
+                        "name": c.get("name"),
+                        "done": bool(c.get("dueComplete")),
+                        "chk": f"{c.get('chkDone', 0)}/{c.get('chkTotal', 0)}" if c.get("chkTotal") else None,
+                        "desc": c.get("desc") or "",
+                    }
+                    for c in cards[:30]
+                ],
+            })
+        out_boards.append({
+            "name": b.get("name"),
+            "totalCards": b.get("totalCards"),
+            "doneCards": b.get("doneCards"),
+            "pct": b.get("progressPct"),
+            "lists": lists_out,
+        })
+    return {"ok": True, "syncedAt": data.get("syncedAt"), "boards": out_boards}
+
+
+def tool_trello_create_card(board, list_name, name, desc=""):
+    b = _find_board(board)
+    l = _find_list(b["id"], list_name)
+    created = _trello_req("POST", "cards", data={"idList": l["id"], "name": name, "desc": desc or ""})
+    _sync_trello()
+    return {"ok": True, "board": b["name"], "list": l["name"], "card": {"id": created.get("id"), "name": created.get("name"), "url": created.get("url")}}
+
+
+def tool_trello_update_card(board, card_name, new_name=None, new_desc=None, move_to_list=None, due_complete=None):
+    b = _find_board(board)
+    cards = _trello_req("GET", f"boards/{b['id']}/cards", {"filter": "open", "fields": "id,name,desc,idList,dueComplete"})
+    cq = (card_name or "").strip().lower()
+    target = next((c for c in cards if (c.get("name") or "").lower() == cq), None)
+    if not target:
+        target = next((c for c in cards if cq in (c.get("name") or "").lower()), None)
+    if not target:
+        raise RuntimeError(f"Kart bulunamadı: {card_name}")
+    upd = {}
+    if new_name is not None:
+        upd["name"] = new_name
+    if new_desc is not None:
+        upd["desc"] = new_desc
+    if move_to_list is not None:
+        dest = _find_list(b["id"], move_to_list)
+        upd["idList"] = dest["id"]
+    if due_complete is not None:
+        upd["dueComplete"] = "true" if due_complete else "false"
+    if not upd:
+        return {"ok": False, "error": "Güncellenecek alan verilmedi."}
+    updated = _trello_req("PUT", f"cards/{target['id']}", data=upd)
+    _sync_trello()
+    return {"ok": True, "board": b["name"], "card": {"id": updated.get("id"), "name": updated.get("name"), "dueComplete": updated.get("dueComplete")}}
+
+
+def tool_trello_create_list(board, name, pos="bottom"):
+    b = _find_board(board)
+    created = _trello_req("POST", "lists", data={"idBoard": b["id"], "name": name, "pos": pos or "bottom"})
+    _sync_trello()
+    return {"ok": True, "board": b["name"], "list": {"id": created.get("id"), "name": created.get("name")}}
+
+
+def load_pages():
+    if os.path.exists(PAGES_PATH):
+        try:
+            with open(PAGES_PATH, "r", encoding="utf-8-sig") as f:
+                data = json.load(f)
+            if isinstance(data.get("pages"), list):
+                return data["pages"]
+        except Exception:
+            pass
+    return []
+
+
+def save_pages(pages):
+    os.makedirs(PROJECTS_DIR, exist_ok=True)
+    with open(PAGES_PATH, "w", encoding="utf-8") as f:
+        json.dump({"pages": pages, "updatedAt": _now_str()}, f, ensure_ascii=False, indent=2)
+
+
+def _sanitize_html(raw_html):
+    # Strip <script> tags for safety while keeping rich dashboard HTML/CSS
+    cleaned = re.sub(r"<script\b[^>]*>.*?</script>", "", raw_html or "", flags=re.IGNORECASE | re.DOTALL)
+    cleaned = re.sub(r"\son\w+\s*=\s*(['\"]).*?\1", "", cleaned, flags=re.IGNORECASE | re.DOTALL)
+    return cleaned
+
+
+def tool_create_dashboard_page(title, subtitle="", icon="📄", content_html=""):
+    pages = load_pages()
+    slug = re.sub(r"[^a-z0-9]+", "-", (title or "sayfa").lower()).strip("-") or f"page-{int(time.time())}"
+    page_id = f"page-{slug[:36]}"
+    page_obj = {
+        "id": page_id,
+        "title": (title or "Yeni Sayfa").strip(),
+        "subtitle": (subtitle or "Baş Yapımcı AI Sayfası").strip(),
+        "icon": (icon or "📄").strip()[:4],
+        "html": _sanitize_html(content_html),
+        "updatedAt": _now_str(),
+    }
+    pages = [p for p in pages if p.get("id") != page_id]
+    pages.append(page_obj)
+    save_pages(pages)
+    return {"ok": True, "page": {"id": page_id, "title": page_obj["title"], "subtitle": page_obj["subtitle"]}, "createdPageId": page_id}
+
+
+def tool_list_dashboard_pages():
+    return {"ok": True, "pages": [{"id": p["id"], "title": p["title"], "subtitle": p.get("subtitle", ""), "updatedAt": p.get("updatedAt", "")} for p in load_pages()]}
+
+
+def tool_delete_dashboard_page(page_id):
+    pages = load_pages()
+    new_pages = [p for p in pages if p.get("id") != page_id]
+    save_pages(new_pages)
+    return {"ok": True, "deleted": len(pages) != len(new_pages), "pages": new_pages}
+
+
+def _check_path(path):
+    ap = os.path.abspath(path)
+    ap_low = ap.lower()
+    cfg = load_settings()
+    ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
+    mod_dir = cfg.get("modelsDir") or r"D:\AI Models"
+    roots = list(ALLOWED_ROOTS) + [ref_dir, mod_dir]
+    allowed = False
+    for r in roots:
+        if not r:
+            continue
+        r_low = os.path.abspath(r).lower()
+        try:
+            if os.path.commonpath([ap_low, r_low]) == r_low:
+                allowed = True
+                break
+        except ValueError:
+            continue
+    if not allowed:
+        raise RuntimeError(f"Güvenlik sınırı: sadece izinli stüdyo klasörleri altında işlem yapılabilir ({ap}).")
+    return ap
+
+
+def tool_list_files(path=BASE_DIR, max_items=80):
+    ap = _check_path(path or BASE_DIR)
+    if not os.path.isdir(ap):
+        raise RuntimeError(f"Klasör bulunamadı: {ap}")
+    items = []
+    for name in sorted(os.listdir(ap))[:max_items]:
+        full = os.path.join(ap, name)
+        items.append({"name": name, "type": "dir" if os.path.isdir(full) else "file"})
+    return {"ok": True, "path": ap, "items": items}
+
+
+def tool_read_file(path, start_line=1, end_line=160):
+    ap = _check_path(path)
+    if not os.path.isfile(ap):
+        raise RuntimeError(f"Dosya bulunamadı: {ap}")
+    with open(ap, "r", encoding="utf-8-sig", errors="replace") as f:
+        lines = f.readlines()
+    s = max(1, int(start_line or 1))
+    e = min(len(lines), int(end_line or (s + 159)))
+    snippet = "".join(f"{i}: {lines[i-1]}" for i in range(s, e + 1))
+    return {"ok": True, "path": ap, "totalLines": len(lines), "start": s, "end": e, "content": snippet[:12000]}
+
+
+def tool_write_file(path, content, append=False):
+    ap = _check_path(path)
+    os.makedirs(os.path.dirname(ap), exist_ok=True)
+    mode = "a" if append else "w"
+    with open(ap, mode, encoding="utf-8") as f:
+        f.write(content or "")
+    return {"ok": True, "path": ap, "bytes": len((content or "").encode("utf-8"))}
+
+
+_DANGEROUS_CMD_RE = re.compile(
+    r"(\bFormat-Volume\b|\bClear-Disk\b|\bStop-Computer\b|\brestart-computer\b|\bbcdedit\b|\breg\s+delete\b|\bcipher\s+/w\b|\bRemove-Item\b[^\n]*-Recurse[^\n]*(?:C:\\|D:\\Windows|D:\\Users))",
+    re.I,
+)
+
+
+def tool_run_command(command):
+    cmd_s = str(command or "")
+    if _DANGEROUS_CMD_RE.search(cmd_s):
+        raise RuntimeError("Güvenlik sınırı: yıkıcı sistem komutu engellendi.")
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", cmd_s],
+        cwd=BASE_DIR,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=20,
+    )
+    return {
+        "ok": res.returncode == 0,
+        "exitCode": res.returncode,
+        "stdout": (res.stdout or "")[:5000],
+        "stderr": (res.stderr or "")[:2000],
+    }
+
+
+APP_ALIASES = {
+    "blender": {
+        "proc": "blender",
+        "paths": [
+            r"D:\SteamLibrary\steamapps\common\Blender\blender.exe",
+            r"C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe",
+            r"C:\Program Files\Blender Foundation",
+            r"D:\Blender",
+        ],
+    },
+    "modly": {"proc": "modly", "paths": [r"D:\Modly", os.path.join(HOME, r"AppData\Local\Programs")]},
+    "openbot": {"proc": "OpenBot", "paths": [os.path.join(HOME, r"AppData\Local\Programs\OpenBot\OpenBot.exe")]},
+    "roblox": {"proc": "RobloxStudioBeta", "paths": [os.path.join(HOME, r"AppData\Local\Roblox\Versions")]},
+    "unity": {"proc": "Unity", "paths": [r"C:\Program Files\Unity\Hub\Editor", r"C:\Program Files\Unity Hub\Unity Hub.exe"]},
+    "unreal": {"proc": "UnrealEditor", "paths": [r"C:\Program Files\Epic Games", r"D:\Epic Games"]},
+}
+
+
+def _resolve_app_path(app_name):
+    raw_name = (app_name or "").strip()
+    key = raw_name.lower()
+    info = APP_ALIASES.get(key)
+    proc_name = info["proc"] if info else re.sub(r"\.exe$", "", os.path.basename(raw_name), flags=re.I)
+    if info:
+        for p in info["paths"]:
+            if os.path.isfile(p):
+                return p
+            if os.path.isdir(p):
+                for root, _, files in os.walk(p):
+                    for fn in files:
+                        if fn.lower() == f"{proc_name.lower()}.exe" or (key == "blender" and fn.lower() == "blender.exe"):
+                            return os.path.join(root, fn)
+    return None
+
+
+def tool_app_control(action, app_name, args=""):
+    act = (action or "status").strip().lower()
+    raw_name = (app_name or "").strip()
+    key = raw_name.lower()
+    info = APP_ALIASES.get(key)
+    proc_name = info["proc"] if info else re.sub(r"\.exe$", "", os.path.basename(raw_name), flags=re.I)
+
+    if act == "status":
+        r = tool_run_command(f"Get-Process -Name '{proc_name}' -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, MainWindowTitle | ConvertTo-Json -Compress")
+        running = bool((r.get("stdout") or "").strip())
+        return {"ok": True, "app": raw_name, "process": proc_name, "running": running, "detail": r.get("stdout", "")}
+
+    if act == "close":
+        r = tool_run_command(f"$p = Get-Process -Name '{proc_name}' -ErrorAction SilentlyContinue; if ($p) {{ $p | Stop-Process -Force; 'CLOSED' }} else {{ 'NOT_RUNNING' }}")
+        return {"ok": r["ok"], "app": raw_name, "process": proc_name, "result": (r.get("stdout") or r.get("stderr") or "").strip()}
+
+    if act == "open":
+        target = _resolve_app_path(raw_name) or raw_name
+        if key == "blender" and not args:
+            auto_py = os.path.join(os.path.dirname(__file__), "blender_autostart.py")
+            if os.path.isfile(auto_py):
+                args = f'--python "{auto_py}"'
+        arg_clause = f" -ArgumentList '{args}'" if args else ""
+        r = tool_run_command(f"Start-Process -FilePath '{target}'{arg_clause}; 'OPENED'")
+        return {"ok": r["ok"], "app": raw_name, "target": target, "result": (r.get("stdout") or r.get("stderr") or "").strip()}
+
+    raise RuntimeError(f"Geçersiz action: {act} (open, close, status olmalı)")
+
+
+def tool_blender_execute(code, host="127.0.0.1", port=9876):
+    import socket
+    src = (code or "").strip()
+    if not src:
+        raise RuntimeError("Blender Python kodu boş olamaz.")
+    payload = json.dumps({"type": "execute_code", "params": {"code": src}}).encode("utf-8")
+    with socket.create_connection((host, int(port)), timeout=30) as sock:
+        sock.sendall(payload)
+        chunks = []
+        while True:
+            data = sock.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+            try:
+                resp = json.loads(b"".join(chunks).decode("utf-8", "replace"))
+                break
+            except Exception:
+                continue
+    raw = b"".join(chunks).decode("utf-8", "replace")
+    resp = json.loads(raw) if raw else {}
+    if resp.get("status") == "error":
+        return {"ok": False, "error": resp.get("message", "Blender hatası"), "raw": resp}
+    return {"ok": True, "result": resp.get("result", resp)}
+
+
+def tool_web_search(query, limit=6):
+    q = (query or "").strip()
+    if not q:
+        raise RuntimeError("Arama sorgusu boş olamaz.")
+    url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(q)
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as r:
+        raw = r.read().decode("utf-8", "replace")
+    links = re.findall(r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', raw, re.S)
+    snippets = re.findall(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>|<div[^>]*class="result__snippet"[^>]*>(.*?)</div>', raw, re.S)
+    results = []
+    for idx, (href, title_html) in enumerate(links[: max(1, min(int(limit or 6), 10))]):
+        href = html_lib.unescape(href)
+        if "uddg=" in href:
+            parsed = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+            if parsed.get("uddg"):
+                href = parsed["uddg"][0]
+        title = html_lib.unescape(re.sub(r"<.*?>", "", title_html)).strip()
+        snip = ""
+        if idx < len(snippets):
+            s_raw = snippets[idx][0] or snippets[idx][1] or ""
+            snip = html_lib.unescape(re.sub(r"<.*?>", "", s_raw)).strip()
+        results.append({"title": title, "url": href, "snippet": snip})
+    return {"ok": True, "query": q, "count": len(results), "results": results}
+
+
+def _find_chromium_browser():
+    for cand in (
+        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ):
+        if os.path.exists(cand):
+            return cand
+    return None
+
+
+def _playwright_fetch(url, screenshot_path=None, scroll=False, wait_ms=1600):
+    from playwright.sync_api import sync_playwright
+    exe = _find_chromium_browser()
+    with sync_playwright() as p:
+        launch_kw = {"headless": True, "args": ["--disable-gpu", "--no-first-run", "--disable-blink-features=AutomationControlled"]}
+        if exe:
+            launch_kw["executable_path"] = exe
+        browser = p.chromium.launch(**launch_kw)
+        try:
+            ctx = browser.new_context(
+                viewport={"width": 1280, "height": 860},
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            )
+            page = ctx.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=22000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=6000)
+            except Exception:
+                pass
+            if wait_ms > 0:
+                page.wait_for_timeout(min(5000, int(wait_ms)))
+            if scroll:
+                page.evaluate("window.scrollTo(0, Math.min(document.body.scrollHeight, 1400))")
+                page.wait_for_timeout(900)
+            title = (page.title() or "").strip()
+            text = (page.inner_text("body") or "").strip()
+            links = page.evaluate("""() => {
+                return Array.from(document.querySelectorAll('a[href]')).slice(0, 25).map(a => ({
+                    text: (a.innerText || '').trim().slice(0, 80),
+                    href: a.href
+                })).filter(x => x.href && x.href.startsWith('http'));
+            }""")
+            if screenshot_path:
+                os.makedirs(os.path.dirname(screenshot_path), exist_ok=True)
+                page.screenshot(path=screenshot_path, type="jpeg", quality=76)
+            return {"title": title, "content": re.sub(r"\n{3,}", "\n\n", text)[:12000], "links": links}
+        finally:
+            browser.close()
+
+
+def tool_web_fetch(url):
+    u = (url or "").strip()
+    if not (u.startswith("http://") or u.startswith("https://")):
+        raise RuntimeError("Geçerli bir http/https URL verilmeli.")
+    title = ""
+    cleaned = ""
+    need_browser = False
+    try:
+        req = urllib.request.Request(
+            u,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as r:
+            raw = r.read().decode("utf-8", "replace")
+        tm = re.search(r"<title[^>]*>(.*?)</title>", raw, re.I | re.S)
+        title = html_lib.unescape(re.sub(r"\s+", " ", tm.group(1))).strip() if tm else ""
+        cleaned_raw = re.sub(r"<(script|style|noscript|svg)[^>]*>.*?</\1>", " ", raw, flags=re.I | re.S)
+        cleaned_raw = re.sub(r"<[^>]+>", " ", cleaned_raw)
+        cleaned = html_lib.unescape(re.sub(r"\s+", " ", cleaned_raw)).strip()
+        low_raw = raw.lower()
+        if len(cleaned) < 450 or any(k in low_raw for k in ('id="__next"', 'id="root"', 'id="app"', "enable javascript", "just a moment")):
+            need_browser = True
+    except Exception:
+        need_browser = True
+
+    if need_browser:
+        try:
+            pw_res = _playwright_fetch(u, wait_ms=1800)
+            if pw_res.get("content") and len(pw_res["content"]) >= len(cleaned):
+                return {
+                    "ok": True,
+                    "url": u,
+                    "mode": "browser_js",
+                    "title": pw_res.get("title") or title,
+                    "content": pw_res["content"],
+                    "links": pw_res.get("links", [])[:12],
+                }
+        except Exception:
+            pass
+    if not cleaned:
+        raise RuntimeError(f"Sayfa okunamadı: {u}")
+    return {"ok": True, "url": u, "mode": "http", "title": title, "content": cleaned[:12000]}
+
+
+def tool_browser_inspect(url, scroll=False, wait_ms=1800, save_name=None):
+    u = (url or "").strip()
+    if not (u.startswith("http://") or u.startswith("https://")):
+        raise RuntimeError("Geçerli bir http/https URL verilmeli.")
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    fname = re.sub(r"[^a-zA-Z0-9_.-]+", "_", (save_name or f"web_{int(time.time())}").strip())
+    if not fname.lower().endswith(".jpg"):
+        fname += ".jpg"
+    out_path = os.path.join(MEDIA_DIR, fname)
+    pw_res = _playwright_fetch(u, screenshot_path=out_path, scroll=bool(scroll), wait_ms=wait_ms)
+    with open(out_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode("ascii")
+    return {
+        "ok": True,
+        "url": u,
+        "title": pw_res.get("title", ""),
+        "content": pw_res.get("content", "")[:10000],
+        "links": pw_res.get("links", [])[:15],
+        "screenshotUrl": f"/media/{fname}",
+        "vision_base64": b64,
+        "vision_mime": "image/jpeg",
+    }
+
+
+def tool_capture_screenshot(save_name=None):
+    os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
+    fname = re.sub(r"[^a-zA-Z0-9_.-]+", "_", (save_name or f"shot_{int(time.time())}").strip())
+    if not fname.lower().endswith(".jpg"):
+        fname += ".jpg"
+    out_path = os.path.join(SCREENSHOTS_DIR, fname)
+    ps_script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "Add-Type -AssemblyName System.Drawing; "
+        "$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; "
+        "$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height); "
+        "$g = [System.Drawing.Graphics]::FromImage($bmp); "
+        "$g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); "
+        "$g.Dispose(); "
+        "$maxW = 1440; "
+        "if ($bmp.Width -gt $maxW) { "
+        "  $newH = [int]([double]$bmp.Height * $maxW / $bmp.Width); "
+        "  $res = New-Object System.Drawing.Bitmap($maxW, $newH); "
+        "  $rg = [System.Drawing.Graphics]::FromImage($res); "
+        "  $rg.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic; "
+        "  $rg.DrawImage($bmp, 0, 0, $maxW, $newH); "
+        "  $rg.Dispose(); $bmp.Dispose(); $bmp = $res; "
+        "} "
+        "$enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }; "
+        "$ep = New-Object System.Drawing.Imaging.EncoderParameters(1); "
+        "$ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, 82L); "
+        f"$bmp.Save('{out_path}', $enc, $ep); "
+        "$bmp.Dispose();"
+    )
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True, timeout=15)
+    if res.returncode != 0 or not os.path.exists(out_path):
+        raise RuntimeError(f"Ekran görüntüsü alınamadı: {res.stderr}")
+    with open(out_path, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode("ascii")
+    return {"ok": True, "path": out_path, "__vision_b64__": b64, "__vision_mime__": "image/jpeg"}
+
+
+def tool_inspect_image(path):
+    ap = _check_path(path)
+    if not os.path.isfile(ap):
+        raise RuntimeError(f"Görsel bulunamadı: {ap}")
+    ext = os.path.splitext(ap)[1].lower()
+    mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext)
+    if not mime:
+        raise RuntimeError("Sadece png, jpg, jpeg veya webp görseller okunabilir.")
+    with open(ap, "rb") as f:
+        raw = f.read()
+    if len(raw) > 8 * 1024 * 1024:
+        raise RuntimeError("Görsel 8 MB sınırını aşıyor.")
+    b64 = base64.b64encode(raw).decode("ascii")
+    return {"ok": True, "path": ap, "bytes": len(raw), "__vision_b64__": b64, "__vision_mime__": mime}
+
+
+LOCAL_IMG_SERVER_PY = r"D:\Fooocus\entry_with_update.py"
+LOCAL_IMG_PYTHON = r"D:\Fooocus\venv\Scripts\python.exe"
+LOCAL_IMG_GEN_PY = r"D:\Fooocus\gen_one.py"
+LOCAL_IMG_URL = "http://127.0.0.1:7865"
+
+
+def _ensure_local_image_server():
+    if not (os.path.exists(LOCAL_IMG_SERVER_PY) and os.path.exists(LOCAL_IMG_PYTHON)):
+        return False
+    try:
+        with urllib.request.urlopen(f"{LOCAL_IMG_URL}/", timeout=2) as r:
+            if r.status == 200:
+                return True
+    except Exception:
+        pass
+    try:
+        cf = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        subprocess.Popen(
+            [LOCAL_IMG_PYTHON, LOCAL_IMG_SERVER_PY, "--listen", "127.0.0.1", "--port", "7865"],
+            cwd=r"D:\Fooocus",
+            creationflags=cf,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(60):
+            time.sleep(0.5)
+            try:
+                with urllib.request.urlopen(f"{LOCAL_IMG_URL}/", timeout=1.5) as r:
+                    if r.status == 200:
+                        return True
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return False
+
+
+def _generate_image_local(full_prompt):
+    if not _ensure_local_image_server():
+        return None
+    tmp_out = os.path.join(MEDIA_DIR, f"_fooocus_tmp_{int(time.time()*1000)}.png")
+    proc = subprocess.run(
+        [LOCAL_IMG_PYTHON, LOCAL_IMG_GEN_PY, full_prompt, tmp_out, LOCAL_IMG_URL],
+        cwd=r"D:\Fooocus",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=240,
+    )
+    if proc.returncode == 0 and os.path.exists(tmp_out):
+        with open(tmp_out, "rb") as f:
+            data = f.read()
+        try:
+            os.remove(tmp_out)
+        except Exception:
+            pass
+        return data
+    raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "Fooocus görsel üretemedi")
+
+
+def tool_generate_image(prompt, title="Konsept Görsel", mode="concept", project=None):
+    cfg = load_settings()
+    os.makedirs(MEDIA_DIR, exist_ok=True)
+    style_hint = (
+        "4/4 FRONT / BACK / LEFT / RIGHT orthographic studio render of a single isolated 3D game asset on plain dark gray background, PBR materials: "
+        if mode == "3d_render"
+        else "4/4 FRONT / BACK / LEFT / RIGHT orthographic concept render of a single isolated 3D game asset on plain dark gray background, high detail: "
+    )
+    full_prompt = style_hint + (prompt or title)
+    raw_bytes = None
+    ext = "jpg"
+    last_err = None
+
+    # 1) Primary: Local Image AI (RTX 4060 Ti SDXL-Turbo)
+    try:
+        raw_bytes = _generate_image_local(full_prompt)
+    except Exception as exc:
+        last_err = exc
+
+    # 2) Fallback: Google AI Studio (gemini-3.1-flash-image)
+    if not raw_bytes:
+        keys = [k for k in ((cfg.get("geminiApiKey") or "").strip(), (cfg.get("geminiApiKey2") or "").strip()) if k]
+        if keys:
+            payload = json.dumps({
+                "contents": [{"parts": [{"text": full_prompt}]}],
+                "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]},
+            }).encode("utf-8")
+            for idx_k, gkey in enumerate(keys):
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent?key={urllib.parse.quote(gkey)}"
+                req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", "Connection": "close"}, method="POST")
+                try:
+                    with urllib.request.urlopen(req, timeout=60) as resp:
+                        data = json.loads(resp.read().decode("utf-8"))
+                    for cand in data.get("candidates") or []:
+                        for part in (cand.get("content") or {}).get("parts") or []:
+                            inl = part.get("inlineData") or part.get("inline_data") or {}
+                            b64 = inl.get("data")
+                            if b64:
+                                mime = (inl.get("mimeType") or inl.get("mime_type") or "image/png").lower()
+                                ext = "jpg" if "jpeg" in mime or "jpg" in mime else ("webp" if "webp" in mime else "png")
+                                raw_bytes = base64.b64decode(b64)
+                                break
+                        if raw_bytes:
+                            break
+                    if raw_bytes:
+                        break
+                except urllib.error.HTTPError as exc:
+                    last_err = exc
+                    if exc.code == 429 and idx_k + 1 < len(keys):
+                        continue
+                except Exception as exc:
+                    last_err = exc
+                    break
+
+    if not raw_bytes:
+        raise RuntimeError(f"Görsel üretilemedi: {last_err or 'Yerel görsel sunucusu veya AI Studio yanıt vermedi'}")
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", (title or "img").lower()).strip("_")[:28] or "img"
+    fname = f"{mode}_{slug}_{int(time.time()*1000) % 1000000}.{ext}"
+    out_path = os.path.join(MEDIA_DIR, fname)
+    with open(out_path, "wb") as f:
+        f.write(raw_bytes)
+    model_copy_path = None
+    if mode == "3d_render":
+        mod_root = load_settings().get("modelsDir") or r"D:\AI Models"
+        proj_folder = re.sub(r'[<>:"/\\|?*]+', "_", (project or "Genel").strip()) or "Genel"
+        dest_dir = os.path.join(mod_root, proj_folder)
+        os.makedirs(dest_dir, exist_ok=True)
+        model_copy_path = os.path.join(dest_dir, fname)
+        with open(model_copy_path, "wb") as f:
+            f.write(raw_bytes)
+    return {"ok": True, "title": title, "mode": mode, "url": f"/media/{fname}", "path": out_path, "modelDirPath": model_copy_path}
+
+
+def tool_submit_for_approval(title, summary, phases, images=None, project=None):
+    import openbot_bridge
+    proj_name = (project or title or "Genel Stüdyo").strip()
+    plan_obj = openbot_bridge.build_plan_object(
+        {"title": title, "summary": summary, "phases": phases or [], "project": proj_name},
+        proj_name,
+        summary or title,
+    )
+    if not plan_obj:
+        raise RuntimeError("Onay için geçerli faz/görev listesi verilmedi.")
+    openbot_bridge.save_plan(plan_obj)
+    return {
+        "ok": True,
+        "planId": plan_obj["id"],
+        "project": plan_obj["project"],
+        "title": plan_obj["title"],
+        "summary": plan_obj["summary"],
+        "taskCount": sum(len(ph.get("tasks", [])) for ph in plan_obj.get("phases", [])),
+        "images": images or [],
+    }
+
+
+STUDIO_TOOL_SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "trello_sync_and_read",
+            "description": "Trello sunucusundan canlı senkronizasyon yapar ve MechForge, Another One, BrainZ panolarındaki güncel fazları ve kartları okur. Kullanıcının Trello'da yaptığı son değişiklikleri görmek için kullan.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "board": {"type": "string", "description": "İsteğe bağlı pano adı filtresi (örn: MechForge, Another One, BrainZ)"},
+                    "query": {"type": "string", "description": "İsteğe bağlı kart/faz arama kelimesi"},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "trello_create_card",
+            "description": "Belirtilen Trello panosunda ve listede/fazda yeni bir kart oluşturur ve panoyu senkronize eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "board": {"type": "string", "description": "Pano adı (örn: Another One)"},
+                    "list_name": {"type": "string", "description": "Liste/Faz adı (örn: Faz 10)"},
+                    "name": {"type": "string", "description": "Kart başlığı"},
+                    "desc": {"type": "string", "description": "Kart açıklaması"},
+                },
+                "required": ["board", "list_name", "name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "trello_update_card",
+            "description": "Mevcut bir Trello kartının adını, açıklamasını, listesini (fazını) veya tamamlandı durumunu (due_complete) günceller.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "board": {"type": "string", "description": "Pano adı"},
+                    "card_name": {"type": "string", "description": "Güncellenecek kartın mevcut adı"},
+                    "new_name": {"type": "string"},
+                    "new_desc": {"type": "string"},
+                    "move_to_list": {"type": "string", "description": "Taşınacak hedef liste/faz adı"},
+                    "due_complete": {"type": "boolean", "description": "true=tamamlandı, false=açık"},
+                },
+                "required": ["board", "card_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "trello_create_list",
+            "description": "Belirtilen Trello panosunda yeni bir faz/liste oluşturur.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "board": {"type": "string"},
+                    "name": {"type": "string", "description": "Yeni liste/faz adı"},
+                    "pos": {"type": "string", "description": "top veya bottom"},
+                },
+                "required": ["board", "name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_dashboard_page",
+            "description": "Durum Panosu sol menüsünde yeni bir özel sayfa/sekme açar veya günceller (GDD, Sprint panosu, rapor, tasarım sayfası vb.). Zengin HTML içerik verebilirsin (inline style desteklenir, script etiketi olmadan).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string", "description": "Sol menüde görünecek kısa sayfa başlığı"},
+                    "subtitle": {"type": "string", "description": "Kısa alt başlık"},
+                    "icon": {"type": "string", "description": "Tek emoji/simge (örn: 📋, 🎮, ⚔️)"},
+                    "content_html": {"type": "string", "description": "Sayfa gövdesi HTML içeriği (koyu tema #F5F2ED metin, #F59E0B vurgu uyumlu)"},
+                },
+                "required": ["title", "content_html"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_dashboard_pages",
+            "description": "Açılmış özel dashboard sayfalarını listeler.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "delete_dashboard_page",
+            "description": "Belirtilen özel dashboard sayfasını siler.",
+            "parameters": {
+                "type": "object",
+                "properties": {"page_id": {"type": "string"}},
+                "required": ["page_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "Everything Studio çalışma alanı veya alt klasörlerindeki dosya/klasörleri listeler.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Belirtilen dosyanın satırlarını okur.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "start_line": {"type": "integer"},
+                    "end_line": {"type": "integer"},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Belirtilen dosyaya içerik yazar veya ekler.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "content": {"type": "string"},
+                    "append": {"type": "boolean"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_command",
+            "description": "Everything Studio çalışma alanında PowerShell komutu çalıştırır ve çıktıyı döndürür.",
+            "parameters": {
+                "type": "object",
+                "properties": {"command": {"type": "string"}},
+                "required": ["command"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "app_control",
+            "description": "Gerektiğinde bilgisayardaki programları (blender, modly, roblox, unity, unreal, openbot veya .exe yolu) açar, kapatır veya çalışıp çalışmadığını kontrol eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["open", "close", "status"]},
+                    "app_name": {"type": "string", "description": "Program adı (blender, modly, roblox, unity, unreal, openbot) veya tam .exe yolu"},
+                    "args": {"type": "string", "description": "İsteğe bağlı başlatma argümanları"},
+                },
+                "required": ["action", "app_name"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "blender_execute",
+            "description": "Açık Blender 5.3+ MCP sunucusuna (localhost:9876) doğrudan Python (bpy) kodu gönderip 3D model oluşturur, birleştirir, materyal atar ve D:\\AI Models altına FBX/GLB export eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "code": {"type": "string", "description": "Çalıştırılacak Blender bpy Python kodu"},
+                },
+                "required": ["code"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "İnternette canlı web araması yapar (DuckDuckGo) ve başlık, URL, özet listesi döndürür. Güncel doküman, hata çözümü, oyun tasarımı veya API araştırması için kullan.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Arama sorgusu"},
+                    "limit": {"type": "integer", "description": "Maksimum sonuç sayısı (varsayılan 6)"},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_fetch",
+            "description": "Verilen http/https web sayfasının metin içeriğini çeker; JS/SPA sitelerinde otomatik headless tarayıcıyla render eder.",
+            "parameters": {
+                "type": "object",
+                "properties": {"url": {"type": "string"}},
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser_inspect",
+            "description": "Gerçek Chromium/Brave tarayıcısında URL'yi açar, JS'i render eder, linkleri/metni okur ve sayfanın ekran görüntüsünü çekip görsel olarak incelemeni sağlar (oyun referansları, ArtStation/Behance/Steam/UI/doküman siteleri için ideal).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Açılacak http/https URL"},
+                    "scroll": {"type": "boolean", "description": "Aşağı kaydırıp daha fazla içerik yükle"},
+                    "wait_ms": {"type": "integer", "description": "JS yüklenmesi için bekleme (ms, varsayılan 1800)"},
+                },
+                "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "capture_screenshot",
+            "description": "Kullanıcının o anki Windows ekranının görüntüsünü alır ve görsel olarak incelemeni sağlar. Ekranda ne olduğunu, açık uygulamayı veya UI hatasını görmek istediğinde kullan.",
+            "parameters": {
+                "type": "object",
+                "properties": {"save_name": {"type": "string", "description": "İsteğe bağlı dosya adı"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "inspect_image",
+            "description": "Bilgisayardaki bir PNG/JPG/WEBP görsel dosyasını açıp görsel olarak inceler.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Görsel dosyasının tam yolu"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_concept_image",
+            "description": "Silah, karakter, obje veya sahne için konsept art veya 3D render önizleme görseli üretir ve sohbette kullanıcıya gösterecek URL döndürür.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "İngilizce detaylı görsel tarifi"},
+                    "title": {"type": "string", "description": "Görselin altında görünecek kısa başlık"},
+                    "mode": {"type": "string", "enum": ["concept", "3d_render"], "description": "concept=2D konsept art, 3d_render=3D stüdyo render"},
+                },
+                "required": ["prompt", "title"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "submit_for_approval",
+            "description": "Hazırlanan tasarımları ve faz/görev planını sohbet içine tıklanabilir ONAY TUŞU ile sunar. Kullanıcı onayladığında iş otomatik Görev Merkezine gider ve ajanlar sonuçları bu sohbete raporlar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project": {"type": "string", "description": "Hangi oyun veya proje için olduğu (örn: MechForge, Another One, BrainZ)"},
+                    "title": {"type": "string"},
+                    "summary": {"type": "string"},
+                    "phases": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "tasks": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": {"type": "string"},
+                                            "agent": {"type": "string"},
+                                            "detail": {"type": "string"},
+                                        },
+                                        "required": ["title", "agent", "detail"],
+                                    },
+                                },
+                            },
+                            "required": ["name", "tasks"],
+                        },
+                    },
+                },
+                "required": ["title", "summary", "phases"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "install_local_app",
+            "description": "Önerilen ücretsiz yerel (local) ses, görsel, 3D veya LLM uygulamasını indirir/kurar, durumunu kontrol eder veya başlatır.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "app_id": {
+                        "type": "string",
+                        "description": "Uygulama ID: kokoro-fastapi, piper-tts, chatterbox-tts, alltalk-tts, rvc-webui, audacity, fooocus, comfyui, sd-forge, ollama, lm-studio, blender, godot",
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": ["install", "status", "launch"],
+                        "description": "Yapılacak işlem (varsayılan: install)",
+                    },
+                },
+                "required": ["app_id"],
+            },
+        },
+    },
+]
+
+LOCAL_APPS_DIR = os.path.join(BASE_DIR, r"LocalApps")
+_INSTALL_JOBS = {}
+_INSTALL_LOCK = threading.Lock()
+
+LOCAL_APP_CATALOG = [
+    {
+        "id": "kokoro-fastapi",
+        "name": "Kokoro-FastAPI (TTS)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🎙️",
+        "badge": "Önerilen",
+        "desc": "Açık kaynak, ultra hızlı OpenAI-uyumlu (/v1/audio/speech) yerel seslendirme ve TTS API sunucusu.",
+        "requirements": "82M model · CPU veya NVIDIA CUDA",
+        "chips": ["NVIDIA", "CPU", "API :8880"],
+        "port": 8880,
+        "webUrl": "http://127.0.0.1:8880/web",
+        "repoUrl": "https://github.com/remsky/Kokoro-FastAPI",
+        "installType": "git",
+        "gitUrl": "https://github.com/remsky/Kokoro-FastAPI.git",
+        "dirName": "Kokoro-FastAPI",
+        "launchCmd": ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", os.path.join(BASE_DIR, r"LocalApps\Kokoro-FastAPI\start-cpu.ps1")],
+    },
+    {
+        "id": "piper-tts",
+        "name": "Piper TTS (Hafif Ses)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🔊",
+        "badge": "Çok Hafif",
+        "desc": "CPU dostu, düşük RAM tüketen hızlı yerel nöral metin-okuma (ONNX) motoru ve HTTP sunucusu.",
+        "requirements": "CPU · ~150 MB RAM",
+        "chips": ["CPU", "pip", "Port :5000"],
+        "port": 5000,
+        "webUrl": "http://127.0.0.1:5000",
+        "repoUrl": "https://github.com/OHF-Voice/piper1-gpl",
+        "installType": "pip",
+        "pipPkg": "piper-tts[http]",
+        "pipCheck": "piper-tts",
+    },
+    {
+        "id": "chatterbox-tts",
+        "name": "Chatterbox TTS",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🗣️",
+        "badge": "Ses Klonlama",
+        "desc": "Resemble AI tarafından geliştirilen MIT lisanslı, sıfır-örnek ses klonlama ve duygu kontrollü yerel TTS.",
+        "requirements": "0.5B · CUDA veya CPU",
+        "chips": ["NVIDIA", "CPU", "MIT"],
+        "port": 0,
+        "repoUrl": "https://github.com/resemble-ai/chatterbox",
+        "installType": "pip",
+        "pipPkg": "chatterbox-tts",
+        "pipCheck": "chatterbox-tts",
+    },
+    {
+        "id": "alltalk-tts",
+        "name": "AllTalk TTS v2",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🎧",
+        "badge": "Stüdyo TTS",
+        "desc": "Çoklu ses motoru, ince ayar ve Gradio arayüzü sunan yerel TTS ve karakter seslendirme paketi.",
+        "requirements": "~10 GB Disk · NVIDIA / CPU",
+        "chips": ["NVIDIA", "CPU", "Port :7851"],
+        "port": 7851,
+        "webUrl": "http://127.0.0.1:7852",
+        "repoUrl": "https://github.com/erew123/alltalk_tts",
+        "installType": "git",
+        "gitUrl": "https://github.com/erew123/alltalk_tts.git",
+        "gitBranch": "alltalkbeta",
+        "dirName": "alltalk_tts",
+    },
+    {
+        "id": "rvc-webui",
+        "name": "RVC WebUI (Ses Dönüştürme)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🎛️",
+        "badge": "Voice Changer",
+        "desc": "Gerçek zamanlı ve toplu yapay zeka ses dönüştürme (Retrieval-based Voice Conversion) paketi.",
+        "requirements": "4 GB+ VRAM · NVIDIA",
+        "chips": ["NVIDIA", "Portable .7z", "Port :7897"],
+        "port": 7897,
+        "webUrl": "http://127.0.0.1:7897",
+        "repoUrl": "https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI",
+        "installType": "archive",
+        "archiveUrl": "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/RVC20260718Nvidia.7z",
+        "dirName": "RVC-WebUI",
+    },
+    {
+        "id": "audacity",
+        "name": "Audacity",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🎼",
+        "badge": "Ücretsiz DAW",
+        "desc": "Oyun içi ses efektlerini kırpma, temizleme ve mastering için açık kaynaklı masaüstü ses editörü.",
+        "requirements": "CPU · ~120 MB Disk",
+        "chips": ["Windows", "Winget", "Ücretsiz"],
+        "port": 0,
+        "repoUrl": "https://www.audacityteam.org/download/windows/",
+        "installType": "winget",
+        "wingetId": "Audacity.Audacity",
+        "exePaths": [r"C:\Program Files\Audacity\Audacity.exe", r"C:\Program Files (x86)\Audacity\Audacity.exe"],
+    },
+    {
+        "id": "fooocus",
+        "name": "Fooocus (SDXL Görsel)",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "🎨",
+        "badge": "En Kolay",
+        "desc": "Midjourney tarzında sade, yüksek kaliteli yerel SDXL görsel ve konsept sanat üreticisi.",
+        "requirements": "4 GB+ NVIDIA VRAM · 8 GB RAM",
+        "chips": ["NVIDIA", "Portable .7z", "Port :7865"],
+        "port": 7865,
+        "webUrl": "http://127.0.0.1:7865",
+        "repoUrl": "https://github.com/lllyasviel/Fooocus",
+        "installType": "archive",
+        "archiveUrl": "https://github.com/lllyasviel/Fooocus/releases/download/v2.5.0/Fooocus_win64_2-5-0.7z",
+        "dirName": "Fooocus",
+        "extraDirs": [r"D:\Fooocus"],
+    },
+    {
+        "id": "comfyui",
+        "name": "ComfyUI (Node Görsel)",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "🧩",
+        "badge": "Pro İş Akışı",
+        "desc": "Düğüm tabanlı, API destekli en güçlü yerel Stable Diffusion / Flux / Video üretim stüdyosu.",
+        "requirements": "4 GB+ VRAM · 8 GB RAM",
+        "chips": ["NVIDIA", "Portable .7z", "Port :8188"],
+        "port": 8188,
+        "webUrl": "http://127.0.0.1:8188",
+        "repoUrl": "https://github.com/Comfy-Org/ComfyUI",
+        "installType": "archive",
+        "archiveUrl": "https://github.com/Comfy-Org/ComfyUI/releases/latest/download/ComfyUI_windows_portable_nvidia.7z",
+        "dirName": "ComfyUI",
+        "extraDirs": [r"D:\ComfyUI"],
+    },
+    {
+        "id": "sd-forge",
+        "name": "SD WebUI Forge",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "🔥",
+        "badge": "Düşük VRAM",
+        "desc": "Flux ve SDXL modellerini düşük VRAM ile hızlı çalıştırmak için optimize edilmiş WebUI.",
+        "requirements": "4 GB+ NVIDIA VRAM",
+        "chips": ["NVIDIA", "Portable .7z", "Port :7860"],
+        "port": 7860,
+        "webUrl": "http://127.0.0.1:7860",
+        "repoUrl": "https://github.com/lllyasviel/stable-diffusion-webui-forge",
+        "installType": "archive",
+        "archiveUrl": "https://github.com/lllyasviel/stable-diffusion-webui-forge/releases/download/latest/webui_forge_cu121_torch231.7z",
+        "dirName": "SD-WebUI-Forge",
+    },
+    {
+        "id": "ollama",
+        "name": "Ollama (Yerel LLM)",
+        "category": "llm",
+        "categoryLabel": "Yerel LLM",
+        "icon": "🦙",
+        "badge": "Tek Tık",
+        "desc": "Llama, Qwen, DeepSeek ve Mistral modellerini tek komutla yerel olarak çalıştıran API sunucusu.",
+        "requirements": "NVIDIA / AMD / CPU · Port :11434",
+        "chips": ["NVIDIA", "AMD", "CPU", "Winget"],
+        "port": 11434,
+        "webUrl": "http://127.0.0.1:11434",
+        "repoUrl": "https://ollama.com/download/windows",
+        "installType": "winget",
+        "wingetId": "Ollama.Ollama",
+        "whichCmd": "ollama",
+        "exePaths": [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama app.exe")],
+    },
+    {
+        "id": "lm-studio",
+        "name": "LM Studio",
+        "category": "llm",
+        "categoryLabel": "Yerel LLM",
+        "icon": "🧠",
+        "badge": "Görsel Arayüz",
+        "desc": "GGUF modellerini tarayıp indiren ve OpenAI-uyumlu yerel API sunan masaüstü LLM stüdyosu.",
+        "requirements": "GPU veya RAM · Port :1234",
+        "chips": ["NVIDIA", "AMD", "CPU", "Winget"],
+        "port": 1234,
+        "webUrl": "http://127.0.0.1:1234",
+        "repoUrl": "https://lmstudio.ai/download",
+        "installType": "winget",
+        "wingetId": "ElementLabs.LMStudio",
+        "exePaths": [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "LM Studio", "LM Studio.exe")],
+    },
+    {
+        "id": "blender",
+        "name": "Blender",
+        "category": "3d",
+        "categoryLabel": "3D & Motor",
+        "icon": "🧊",
+        "badge": "3D Stüdyo",
+        "desc": "Ücretsiz açık kaynaklı 3D modelleme, rig, animasyon ve render motoru (MCP entegrasyonlu).",
+        "requirements": "64-bit Windows · GPU opsiyonel",
+        "chips": ["Windows", "Winget", "Port :9876"],
+        "port": 9876,
+        "repoUrl": "https://www.blender.org/",
+        "installType": "winget",
+        "wingetId": "BlenderFoundation.Blender",
+    },
+    {
+        "id": "godot",
+        "name": "Godot Engine",
+        "category": "3d",
+        "categoryLabel": "3D & Motor",
+        "icon": "🕹️",
+        "badge": "Oyun Motoru",
+        "desc": "Hafif, tamamen ücretsiz ve açık kaynaklı 2D/3D oyun motoru.",
+        "requirements": "Vulkan 1.0 veya OpenGL 3.3",
+        "chips": ["Windows", "Winget", "MIT"],
+        "port": 0,
+        "repoUrl": "https://godotengine.org/download/windows/",
+        "installType": "winget",
+        "wingetId": "GodotEngine.GodotEngine",
+        "whichCmd": "godot",
+    },
+]
+
+
+def _port_open(port):
+    if not port:
+        return False
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=0.35):
+            return True
+    except Exception:
+        return False
+
+
+def _is_pip_installed(pkg):
+    try:
+        import importlib.metadata as ilm
+        ilm.distribution(pkg)
+        return True
+    except Exception:
+        return False
+
+
+def _detect_local_app(app):
+    aid = app["id"]
+    running = _port_open(app.get("port"))
+    installed = False
+    install_path = ""
+    if aid == "blender":
+        p = _resolve_app_path("blender")
+        if p:
+            installed = True
+            install_path = p
+        running = running or bool(tool_app_control("status", "blender").get("running"))
+    elif app.get("installType") == "pip":
+        installed = _is_pip_installed(app.get("pipCheck") or app.get("pipPkg"))
+        install_path = sys.executable if installed else ""
+    elif app.get("installType") == "winget":
+        wcmd = app.get("whichCmd")
+        if wcmd and shutil.which(wcmd):
+            installed = True
+            install_path = shutil.which(wcmd)
+        if not installed:
+            for ep in app.get("exePaths") or []:
+                if ep and os.path.exists(ep):
+                    installed = True
+                    install_path = ep
+                    break
+    else:
+        candidates = list(app.get("extraDirs") or [])
+        if app.get("dirName"):
+            candidates.append(os.path.join(LOCAL_APPS_DIR, app["dirName"]))
+        for d in candidates:
+            if d and os.path.isdir(d) and os.listdir(d):
+                installed = True
+                install_path = d
+                break
+    if running:
+        installed = True
+    return installed, running, install_path
+
+
+def get_local_apps_status():
+    items = []
+    with _INSTALL_LOCK:
+        jobs_snap = {k: dict(v) for k, v in _INSTALL_JOBS.items()}
+    for app in LOCAL_APP_CATALOG:
+        installed, running, install_path = _detect_local_app(app)
+        job = jobs_snap.get(app["id"])
+        item = dict(app)
+        item["installed"] = installed
+        item["running"] = running
+        item["installPath"] = install_path
+        item["job"] = job
+        items.append(item)
+    return {"ok": True, "apps": items, "installRoot": LOCAL_APPS_DIR}
+
+
+def _set_job(app_id, **kw):
+    with _INSTALL_LOCK:
+        cur = _INSTALL_JOBS.get(app_id) or {"appId": app_id, "state": "installing", "pct": 0, "stage": "", "log": "", "error": ""}
+        cur.update(kw)
+        _INSTALL_JOBS[app_id] = cur
+
+
+def _run_install_worker(app):
+    aid = app["id"]
+    itype = app.get("installType")
+    try:
+        os.makedirs(LOCAL_APPS_DIR, exist_ok=True)
+        if itype == "winget":
+            _set_job(aid, state="installing", pct=15, stage="Winget ile kuruluyor...", log=f"winget install {app['wingetId']}")
+            proc = subprocess.Popen(
+                ["winget", "install", "--id", app["wingetId"], "-e", "--accept-package-agreements", "--accept-source-agreements", "--silent"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000
+            )
+            last_line = ""
+            for line in proc.stdout:
+                s = line.strip()
+                if s:
+                    last_line = s[:140]
+                    _set_job(aid, log=last_line, pct=60)
+            rc = proc.wait()
+            if rc != 0:
+                _set_job(aid, state="error", pct=0, stage="Winget kurulumu başarısız", error=last_line or f"Çıkış kodu: {rc}")
+                return
+            _set_job(aid, state="done", pct=100, stage="Kurulum tamamlandı", error="")
+        elif itype == "pip":
+            pkg = app["pipPkg"]
+            _set_job(aid, state="installing", pct=20, stage=f"pip install {pkg}...", log=f"Python paketleri kuruluyor: {pkg}")
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "pip", "install", pkg],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000
+            )
+            last_line = ""
+            for line in proc.stdout:
+                s = line.strip()
+                if s:
+                    last_line = s[:140]
+                    _set_job(aid, log=last_line, pct=65)
+            rc = proc.wait()
+            if rc != 0:
+                _set_job(aid, state="error", pct=0, stage="pip kurulumu başarısız", error=last_line or f"Çıkış kodu: {rc}")
+                return
+            _set_job(aid, state="done", pct=100, stage="Kurulum tamamlandı", error="")
+        elif itype == "git":
+            target_dir = os.path.join(LOCAL_APPS_DIR, app["dirName"])
+            if os.path.isdir(target_dir) and os.listdir(target_dir):
+                _set_job(aid, state="done", pct=100, stage="Zaten indirilmiş", log=target_dir, error="")
+                return
+            _set_job(aid, state="installing", pct=20, stage="GitHub deposu klonlanıyor...", log=app["gitUrl"])
+            cmd = ["git", "clone", "--depth", "1"]
+            if app.get("gitBranch"):
+                cmd.extend(["-b", app["gitBranch"]])
+            cmd.extend([app["gitUrl"], target_dir])
+            proc = subprocess.Popen(
+                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000
+            )
+            last_line = ""
+            for line in proc.stdout:
+                s = line.strip()
+                if s:
+                    last_line = s[:140]
+                    _set_job(aid, log=last_line, pct=65)
+            rc = proc.wait()
+            if rc != 0:
+                _set_job(aid, state="error", pct=0, stage="Git klonlama hatası", error=last_line or f"Çıkış kodu: {rc}")
+                return
+            _set_job(aid, state="done", pct=100, stage="Klonlama tamamlandı", log=target_dir, error="")
+        elif itype == "archive":
+            dl_dir = os.path.join(LOCAL_APPS_DIR, "_downloads")
+            os.makedirs(dl_dir, exist_ok=True)
+            url = app["archiveUrl"]
+            fname = os.path.basename(urllib.parse.urlparse(url).path) or f"{aid}.7z"
+            arc_path = os.path.join(dl_dir, fname)
+            target_dir = os.path.join(LOCAL_APPS_DIR, app["dirName"])
+            _set_job(aid, state="installing", pct=5, stage="Arşiv indiriliyor...", log=fname)
+            req = urllib.request.Request(url, headers={"User-Agent": "EverythingStudio/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                total = int(resp.headers.get("Content-Length") or 0)
+                downloaded = 0
+                with open(arc_path, "wb") as f:
+                    while True:
+                        chunk = resp.read(1024 * 256)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        if total > 0:
+                            pct = min(80, max(5, int((downloaded / total) * 80)))
+                            mb_d = round(downloaded / (1024 * 1024), 1)
+                            mb_t = round(total / (1024 * 1024), 1)
+                            _set_job(aid, pct=pct, stage=f"İndiriliyor ({mb_d} / {mb_t} MB)...", log=fname)
+            _set_job(aid, pct=85, stage="Arşiv çıkarılıyor...", log=target_dir)
+            os.makedirs(target_dir, exist_ok=True)
+            if fname.lower().endswith(".zip"):
+                with zipfile.ZipFile(arc_path, "r") as zf:
+                    zf.extractall(target_dir)
+            else:
+                seven_z = shutil.which("7z") or (r"C:\Program Files\7-Zip\7z.exe" if os.path.exists(r"C:\Program Files\7-Zip\7z.exe") else None)
+                if seven_z:
+                    res = subprocess.run([seven_z, "x", arc_path, f"-o{target_dir}", "-y"], capture_output=True, text=True, creationflags=0x08000000)
+                    if res.returncode != 0:
+                        _set_job(aid, state="error", pct=0, stage="7z çıkarma hatası", error=(res.stderr or res.stdout)[:160])
+                        return
+                else:
+                    res = subprocess.run(["tar", "-xf", arc_path, "-C", target_dir], capture_output=True, text=True, creationflags=0x08000000)
+                    if res.returncode != 0:
+                        _set_job(aid, state="error", pct=0, stage="Arşiv indirildi (7-Zip gerekli)", error=f"Dosya indirildi: {arc_path}. Çıkarmak için 7-Zip kurun.")
+                        return
+            _set_job(aid, state="done", pct=100, stage="İndirme ve çıkarma tamamlandı", log=target_dir, error="")
+    except Exception as exc:
+        _set_job(aid, state="error", pct=0, stage="Kurulum hatası", error=str(exc)[:180])
+
+
+def start_local_app_install(app_id):
+    app = next((a for a in LOCAL_APP_CATALOG if a["id"] == app_id), None)
+    if not app:
+        return {"ok": False, "error": f"Bilinmeyen uygulama: {app_id}"}
+    with _INSTALL_LOCK:
+        cur = _INSTALL_JOBS.get(app_id)
+        if cur and cur.get("state") == "installing":
+            return {"ok": True, "alreadyRunning": True, "job": cur}
+        _INSTALL_JOBS[app_id] = {"appId": app_id, "state": "installing", "pct": 2, "stage": "Hazırlanıyor...", "log": "", "error": ""}
+    t = threading.Thread(target=_run_install_worker, args=(app,), daemon=True)
+    t.start()
+    return {"ok": True, "started": True, "appId": app_id}
+
+
+def launch_local_app(app_id):
+    app = next((a for a in LOCAL_APP_CATALOG if a["id"] == app_id), None)
+    if not app:
+        return {"ok": False, "error": f"Bilinmeyen uygulama: {app_id}"}
+    installed, running, install_path = _detect_local_app(app)
+    if running and app.get("webUrl"):
+        return {"ok": True, "running": True, "webUrl": app["webUrl"], "message": f"{app['name']} zaten çalışıyor."}
+    if app_id == "blender":
+        return tool_app_control("start", "blender")
+    if app_id == "fooocus" and os.path.isdir(r"D:\Fooocus"):
+        _ensure_local_image_server()
+        return {"ok": True, "started": True, "webUrl": "http://127.0.0.1:7865", "message": "Fooocus (:7865) başlatılıyor."}
+    if app.get("launchCmd"):
+        subprocess.Popen(app["launchCmd"], creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True, "started": True, "message": f"{app['name']} başlatıldı."}
+    if install_path and install_path.lower().endswith(".exe") and os.path.exists(install_path):
+        subprocess.Popen([install_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True, "started": True, "message": f"{app['name']} açılıyor."}
+    if app.get("id") == "piper-tts" and installed:
+        subprocess.Popen([sys.executable, "-m", "piper_tts.http_server"], creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True, "started": True, "message": "Piper TTS HTTP sunucusu (:5000) başlatıldı."}
+    if install_path and os.path.isdir(install_path):
+        os.startfile(install_path)
+        return {"ok": True, "openedFolder": True, "path": install_path, "message": f"Klasör açıldı: {install_path}"}
+    return {"ok": False, "error": f"{app['name']} henüz kurulu görünmüyor."}
+
+
+def stop_local_app(app_id):
+    app = next((a for a in LOCAL_APP_CATALOG if a["id"] == app_id), None)
+    if not app:
+        return {"ok": False, "error": f"Bilinmeyen uygulama: {app_id}"}
+    if app_id == "blender":
+        return tool_app_control("close", "blender")
+    if app_id == "fooocus":
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -like '*entry_with_update.py*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"],
+            creationflags=0x08000000, timeout=10,
+        )
+        return {"ok": True, "stopped": True}
+    port = int(app.get("port") or 0)
+    if port:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"Get-NetTCPConnection -LocalPort {port} -ErrorAction SilentlyContinue | ForEach-Object {{ Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }}"],
+            creationflags=0x08000000, timeout=10,
+        )
+        return {"ok": True, "stopped": True}
+    return {"ok": False, "error": f"{app['name']} için otomatik durdurma desteklenmiyor."}
+
+
+def launch_all_installed():
+    started = []
+    skipped = []
+    errors = []
+    for app in LOCAL_APP_CATALOG:
+        installed, running, _ = _detect_local_app(app)
+        if not installed or running:
+            continue
+        # Masaüstü editörleri yerine servis/sunucu veya kurulu olanları başlat
+        try:
+            res = launch_local_app(app["id"])
+            if res.get("ok"):
+                started.append(app["name"])
+            else:
+                errors.append(f"{app['name']}: {res.get('error', 'hata')}")
+        except Exception as exc:
+            errors.append(f"{app['name']}: {exc}")
+    return {"ok": True, "started": started, "skipped": skipped, "errors": errors}
+
+
+def tool_install_local_app(app_id, action="install"):
+    action = (action or "install").strip().lower()
+    if action == "status":
+        st = get_local_apps_status()
+        found = next((a for a in st["apps"] if a["id"] == app_id), None)
+        return {"ok": bool(found), "app": found} if found else {"ok": False, "error": f"Bulunamadı: {app_id}"}
+    if action == "launch":
+        return launch_local_app(app_id)
+    return start_local_app_install(app_id)
+
+
+def execute_tool(name, args):
+    args = args or {}
+    try:
+        if name == "trello_sync_and_read":
+            return tool_trello_sync_and_read(args.get("board"), args.get("query"))
+        if name == "trello_create_card":
+            return tool_trello_create_card(args["board"], args["list_name"], args["name"], args.get("desc", ""))
+        if name == "trello_update_card":
+            return tool_trello_update_card(
+                args["board"],
+                args["card_name"],
+                args.get("new_name"),
+                args.get("new_desc"),
+                args.get("move_to_list"),
+                args.get("due_complete"),
+            )
+        if name == "trello_create_list":
+            return tool_trello_create_list(args["board"], args["name"], args.get("pos", "bottom"))
+        if name == "create_dashboard_page":
+            return tool_create_dashboard_page(args["title"], args.get("subtitle", ""), args.get("icon", "📄"), args.get("content_html", ""))
+        if name == "list_dashboard_pages":
+            return tool_list_dashboard_pages()
+        if name == "delete_dashboard_page":
+            return tool_delete_dashboard_page(args["page_id"])
+        if name == "list_files":
+            return tool_list_files(args.get("path", BASE_DIR))
+        if name == "read_file":
+            return tool_read_file(args["path"], args.get("start_line", 1), args.get("end_line", 160))
+        if name == "write_file":
+            return tool_write_file(args["path"], args.get("content", ""), bool(args.get("append", False)))
+        if name == "run_command":
+            return tool_run_command(args["command"])
+        if name == "app_control":
+            return tool_app_control(args["action"], args["app_name"], args.get("args", ""))
+        if name == "blender_execute":
+            return tool_blender_execute(args["code"])
+        if name == "web_search":
+            return tool_web_search(args["query"], args.get("limit", 6))
+        if name == "web_fetch":
+            return tool_web_fetch(args["url"])
+        if name == "browser_inspect":
+            return tool_browser_inspect(args["url"], bool(args.get("scroll", False)), int(args.get("wait_ms") or 1800), args.get("save_name"))
+        if name == "capture_screenshot":
+            return tool_capture_screenshot(args.get("save_name"))
+        if name == "inspect_image":
+            return tool_inspect_image(args["path"])
+        if name == "generate_concept_image":
+            return tool_generate_image(args["prompt"], args.get("title", "Konsept"), args.get("mode", "concept"))
+        if name == "submit_for_approval":
+            return tool_submit_for_approval(args["title"], args.get("summary", ""), args.get("phases", []), args.get("images"), args.get("project"))
+        if name == "install_local_app":
+            return tool_install_local_app(args["app_id"], args.get("action", "install"))
+        return {"ok": False, "error": f"Bilinmeyen araç: {name}"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
