@@ -1352,6 +1352,99 @@ def cmd_compact(payload):
     }
 
 
+def cmd_handoff(payload):
+    tab_id = (payload.get("tabId") or "tab-1").strip()
+    project = (payload.get("project") or "Genel Stüdyo").strip()
+    preferred_model = (payload.get("model") or "").strip() or None
+    history = load_chat(tab_id)
+    if not history:
+        return {"ok": False, "error": "Devredilecek sohbet mesajı yok."}
+
+    lines = []
+    for m in history[-24:]:
+        role = m.get("role") or "user"
+        txt = (m.get("content") or "").strip()
+        if not txt:
+            continue
+        if len(txt) > 500:
+            txt = txt[:497].rstrip() + "..."
+        lines.append(f"[{role}] {txt}")
+    transcript = "\n".join(lines)
+
+    prompt = (
+        f"Proje: {project}\n"
+        "Aşağıdaki sohbeti yeni bir temiz oturuma devretmek için SADECE bu 6 başlığı kullanarak Türkçe `handoff.md` yaz:\n"
+        "## Hedef\n"
+        "## Şu anki durum\n"
+        "## İlgili dosyalar\n"
+        "## Neler değişti\n"
+        "## Başarısızlıklar ve nedenleri\n"
+        "## Sıradaki adım\n\n"
+        "Kurallar:\n"
+        "- Sadece sohbette gerçekten konuşulan/yapılan şeyleri yaz, uydurma.\n"
+        "- Başarısız denemeleri `[Denenen] | [Neden olmadı] | Tekrar deneme` biçiminde yaz.\n"
+        "- Sıradaki adım tek cümlelik somut bir ilk eylem olsun.\n\n"
+        f"SOHBET:\n{transcript}"
+    )
+
+    md_text = ""
+    try:
+        md_text, _ = call_planner_llm(
+            [{"role": "user", "content": prompt}],
+            temperature=0.2,
+            max_tokens=900,
+            preferred_model=preferred_model,
+        )
+        md_text = (md_text or "").strip()
+    except Exception:
+        md_text = ""
+
+    if not md_text or "## Hedef" not in md_text:
+        last_user = next((m.get("content", "") for m in reversed(history) if m.get("role") == "user" and m.get("content")), "")
+        last_asst = next((m.get("content", "") for m in reversed(history) if m.get("role") == "assistant" and m.get("content")), "")
+        md_text = (
+            f"## Hedef\n{project} üzerinde aktif çalışmayı sürdürmek.\n\n"
+            f"## Şu anki durum\nSon kullanıcı isteği: {last_user[:220]}\nSon yanıt: {last_asst[:260]}\n\n"
+            "## İlgili dosyalar\n- Projects/\n\n"
+            f"## Neler değişti\n- Toplam {len(history)} mesajlık oturum devredildi.\n\n"
+            "## Başarısızlıklar ve nedenleri\n- Kaydedilmiş başarısız deneme yok.\n\n"
+            "## Sıradaki adım\nYukarıdaki son isteği ve durumu doğrulayıp devam et."
+        )
+
+    os.makedirs(PROJECTS_DIR, exist_ok=True)
+    handoff_path = os.path.join(PROJECTS_DIR, "handoff.md")
+    with open(handoff_path, "w", encoding="utf-8") as f:
+        f.write(md_text + "\n")
+
+    store = load_chats()
+    nid = f"tab-{int(time.time() * 1000)}"
+    tab_model = get_tab_meta(tab_id).get("model") or preferred_model or _default_chat_model()
+    new_tab = {
+        "id": nid,
+        "title": f"Handoff {len(store['tabs']) + 1}",
+        "model": tab_model,
+        "project": project,
+        "compactSummary": md_text,
+        "compactedCount": 0,
+        "messages": [
+            {
+                "role": "assistant",
+                "content": f"📋 **Devir Teslim (`handoff.md`) Yüklendi**\n\n{md_text}\n\n---\n✓ Yeni oturum sıfır eski bağlamla açıldı (`Projects/handoff.md` kaydedildi). **Sıradaki adım** üzerinden devam edebilirsin.",
+                "ts": now_str(),
+            }
+        ],
+    }
+    store["tabs"].append(new_tab)
+    save_chats(store)
+    return {
+        "ok": True,
+        "handoffPath": handoff_path,
+        "markdown": md_text,
+        "tabs": store["tabs"],
+        "activeTab": nid,
+    }
+
+
 def cmd_chat(payload):
     user_msg = (payload.get("message") or "").strip()
     project = (payload.get("project") or "Genel Stüdyo").strip()

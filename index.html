@@ -1465,6 +1465,7 @@
           <div style="display:flex;align-items:center;gap:8px">
             <span id="compactBadge" style="display:none;font-size:11px;color:#FBBF24;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.22);padding:3px 9px;border-radius:999px"></span>
             <button class="btn-ghost" id="btnCompactChat" onclick="compactChat()" title="Eski mesajları silmeden hafızada özetle" style="padding:5px 11px;font-size:11.5px;border-radius:9px">Compact</button>
+            <button class="btn-ghost" id="btnHandoffChat" onclick="handoffChat()" title="Mevcut sohbeti handoff.md ile özetleyip sıfır bağlamlı yeni sekme aç" style="padding:5px 11px;font-size:11.5px;border-radius:9px">📋 Handoff</button>
             <button class="btn-ghost" onclick="clearChat()" style="padding:5px 11px;font-size:11.5px;border-radius:9px">Temizle</button>
           </div>
         </div>
@@ -4133,6 +4134,11 @@
         compactChat();
         return;
       }
+      if (cmd === '/handoff') {
+        inp.value = '';
+        handoffChat();
+        return;
+      }
       inp.value = /(?:^|\s)\/[^\s\n]*$/.test(inp.value)
         ? inp.value.replace(/(?:^|\s)\/[^\s\n]*$/, m => (m.startsWith(' ') || m.startsWith('\n') ? m[0] : '') + cmd + ' ')
         : cmd + ' ';
@@ -4273,7 +4279,7 @@
       try {
         const r = await fetch('/api/studio/chat/compact', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tabId: activeChatTab, project: getActiveChatProject(), model: currentTabModel() })
+          body: JSON.stringify({ tabId: activeChatTab, project: getActiveChatProject(), model: currentTabObj()?.model })
         });
         const d = await r.json();
         if (d.ok && Array.isArray(d.tabs)) {
@@ -4291,6 +4297,32 @@
         if (msg) { msg.style.color = 'var(--rose)'; msg.textContent = e.message; }
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = 'Compact'; }
+      }
+    }
+
+    async function handoffChat() {
+      const btn = document.getElementById('btnHandoffChat');
+      const msg = document.getElementById('plannerMsg');
+      if (btn) { btn.disabled = true; btn.textContent = 'Devrediliyor...'; }
+      try {
+        const r = await fetch('/api/studio/chat/handoff', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tabId: activeChatTab, project: getActiveChatProject(), model: currentTabObj()?.model })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Handoff oluşturulamadı');
+        if (Array.isArray(d.tabs)) chatTabs = d.tabs;
+        if (d.activeTab) activeChatTab = d.activeTab;
+        lastChatSig = '';
+        renderChat();
+        if (msg) {
+          msg.style.color = 'var(--emerald)';
+          msg.textContent = '✓ handoff.md kaydedildi ve temiz bağlamlı yeni sekme açıldı.';
+        }
+      } catch (e) {
+        if (msg) { msg.style.color = 'var(--rose)'; msg.textContent = e.message; }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📋 Handoff'; }
       }
     }
 

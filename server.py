@@ -911,6 +911,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/studio/chat/compact":
                 body = json.loads(self.read_body() or "{}")
                 self.send_json(openbot_bridge.cmd_compact(body))
+            elif path == "/api/studio/chat/handoff":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(openbot_bridge.cmd_handoff(body))
             elif path == "/api/studio/approve":
                 body = json.loads(self.read_body() or "{}")
                 if body.get("fromChat"):
