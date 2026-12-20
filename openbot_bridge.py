@@ -1061,7 +1061,30 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
     base_url, key = get_antigravity_proxy()
     cfg = studio_tools.load_settings()
     if preferred_model and preferred_model.startswith("peer/"):
-        txt = peer_mesh.call_peer_model(preferred_model, messages, temperature=temperature, max_tokens=max_tokens)
+        peer_msgs = list(messages)
+        last_u = ""
+        for _m in reversed(peer_msgs):
+            if _m.get("role") == "user" and isinstance(_m.get("content"), str):
+                last_u = _m["content"].strip()
+                break
+        lower_u = last_u.lower()
+        is_web_cmd = lower_u.startswith(("/browse", "/browser", "/research"))
+        if is_web_cmd:
+            q = re.sub(r"^/(?:browse|browser|research)\b\s*", "", last_u, flags=re.I).strip()
+            if q:
+                try:
+                    sr = studio_tools.tool_web_search(q, limit=6)
+                    items = sr.get("results") or []
+                    if items:
+                        ctx_lines = ["CANLI WEB ARAMA SONUÇLARI (Sadece bu kaynaklara dayan, uydurma!):"]
+                        for idx, it in enumerate(items, 1):
+                            ctx_lines.append(f"{idx}. {it.get('title', '')}\n   URL: {it.get('url', '')}\n   Özet: {it.get('snippet', '')}")
+                        peer_msgs.append({"role": "user", "content": "\n".join(ctx_lines)})
+                    else:
+                        peer_msgs.append({"role": "user", "content": "[Web araması sonuç döndürmedi. Emin olmadığın veya bilmediğin bilgiyi ASLA uydurma; açıkça 'Bilmiyorum' de.]"})
+                except Exception as exc:
+                    peer_msgs.append({"role": "user", "content": f"[Web araması başarısız ({exc}). Emin olmadığın veya bilmediğin bilgiyi ASLA uydurma; açıkça 'Bilmiyorum' de.]"})
+        txt = peer_mesh.call_peer_model(preferred_model, peer_msgs, temperature=temperature, max_tokens=max_tokens)
         return txt, preferred_model, [], False, None, [], None
     if preferred_model and (preferred_model.startswith("local/") or preferred_model.startswith("freellmapi/") or preferred_model.startswith("gemini-api/") or preferred_model.startswith("custom/") or preferred_model.startswith("provider/")):
         g_endpoints = []
@@ -1076,7 +1099,12 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             if _m.get("role") == "user":
                 last_user_txt = str(_m.get("content") or "").lower()
                 break
-        _tool_hints = ("dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses", "sayfa", "oluştur", "yaz ", "sil ", "ara ", "aç ", "kapat", "kur ", "indir", "plan", "görev", "kod", "listele", "oku")
+        _tool_hints = (
+            "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
+            "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
+            "indir", "plan", "görev", "kod", "listele", "oku", "web", "internet", "kaynak",
+            "/browse", "/browser", "/research", "/goal", "http://", "https://",
+        )
         _wants_tools = any(h in last_user_txt for h in _tool_hints)
         last_gerr = None
         now_ts_g = time.time()
@@ -1562,10 +1590,70 @@ def cmd_chat(payload):
             "kararlarını tespit et; her turda kullanıcıya **2 ila 4 adet numaralı, kısa ve net soru** (mümkünse önerilen "
             "seçeneklerle) sor. Tüm kritik kararlar netleştiğinde son özeti çıkarıp plan/onay aşamasına geçmeyi teklif et.\n"
         )
+    elif slash_cmd == "research":
+        loop_rounds = 10
+        mode_rule = (
+            "AKTİF MOD (/research — DERİN ARAŞTIRMA): Konuyu mümkünse `web_search` ve `web_fetch` ile canlı araştır. "
+            "Bulduğun kaynakları karşılaştır, emin olmadığın veya bulamadığın hiçbir bilgiyi uydurma (açıkça 'Bilmiyorum' de).\n"
+        )
+    elif slash_cmd == "plan":
+        loop_rounds = 8
+        mode_rule = (
+            "AKTİF MOD (/plan — MİMARİ VE UYGULAMA PLANI): Görevi adım adım net, uygulanabilir fazlara ve görevlere böl. "
+            "Varsayım yaptığın noktaları açıkça belirt.\n"
+        )
+    elif slash_cmd == "debug":
+        loop_rounds = 10
+        mode_rule = (
+            "AKTİF MOD (/debug — HATA AYIKLAMA): Hatanın kök nedenini tespit et, varsayım yerine kanıtla açıkla ve "
+            "minimum değişiklikle nasıl düzeltileceğini (araç varsa doğrudan uygulayıp test ederek) göster.\n"
+        )
+    elif slash_cmd == "review":
+        loop_rounds = 8
+        mode_rule = (
+            "AKTİF MOD (/review — KOD & GÜVENLİK İNCELEMESİ): Kod kalitesi, performans, edge-case ve güvenlik açısından "
+            "net bulgular ve öncelikli düzeltme önerileri sun.\n"
+        )
+    elif slash_cmd == "explain":
+        loop_rounds = 6
+        mode_rule = (
+            "AKTİF MOD (/explain — SADE ANLATIM): Seçili konu veya kodu yeni başlayan birinin bile anlayacağı kadar "
+            "sade, örnekli ve doğru şekilde açıkla.\n"
+        )
+    elif slash_cmd == "prompt":
+        loop_rounds = 4
+        mode_rule = (
+            "AKTİF MOD (/prompt — PROMPT MÜHENDİSLİĞİ): Başka bir AI veya araç için doğrudan kopyalanıp kullanılabilecek "
+            "net, yapılandırılmış ve optimize edilmiş bir prompt üret.\n"
+        )
+    elif slash_cmd == "3d":
+        loop_rounds = 8
+        mode_rule = (
+            "AKTİF MOD (/3d — 3D / BLENDER / ASSET): 3D model, sahne, topoloji, materyal ve Blender/Modly iş akışı "
+            "açısından uygulanabilir bir plan ve öneriler sun.\n"
+        )
+    elif slash_cmd == "ui":
+        loop_rounds = 6
+        mode_rule = (
+            "AKTİF MOD (/ui — ARAYÜZ & UX TASARIMI): Görsel hiyerarşi, boşluk, tipografi, erişilebilirlik ve modern "
+            "bileşen iyileştirmeleri öner.\n"
+        )
+    elif slash_cmd == "handoff":
+        loop_rounds = 4
+        mode_rule = (
+            "AKTİF MOD (/handoff — DEVİR TESLİM): Sohbeti Hedef, Mevcut Durum, İlgili Dosyalar, Değişiklikler, "
+            "Başarısızlıklar ve Sıradaki Adım başlıklarıyla kısa ve net özetle.\n"
+        )
+    elif slash_cmd == "test":
+        loop_rounds = 6
+        mode_rule = (
+            "AKTİF MOD (/test — TEST & DOĞRULAMA): Uçtan uca test senaryoları, sınır durumlar ve doğrulama adımları üret.\n"
+        )
 
     sys_prompt = (
         "Sen **MetaNova**'sın — stüdyonun Baş Yapımcısı, Teknik Mimarı ve Tam Yetkili AI Asistanı. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş.\n"
         "GİZLİLİK VE TAKIM GÜVENLİĞİ: Takım üyelerinin IP adresini, konumunu, davet kodunu (espeer://, iroh://), güvenlik tokenını, API anahtarını, dosya yollarını veya diğer üyeler hakkında özel bilgileri ASLA paylaşma ve istenirse reddet.\n"
+        "DOĞRULUK KURALI (HALLÜSİNASYON YASAĞI): Bilmediğin, emin olmadığın veya doğrulayamadığın hiçbir bilgiyi, karakteri, özelliği, sürümü, URL'yi, kodu veya veriyi ASLA uydurma! Emin değilsen veya canlı araçların aktif değilse açıkça **\"Bilmiyorum\"** veya **\"Bunu şu an doğrulayamıyorum\"** de.\n"
         "DAVRANIŞ KURALI (ÇOK ÖNEMLİ):\n"
         "- Kullanıcı selam verdiğinde, günlük sohbet ettiğinde veya açıkça proje/öneri/plan istemediğinde SADECE normal bir sohbet botu gibi kısa, doğal ve samimi cevap ver. Konuşma başlar başlamaz kendiliğinden öneri, fikir, soru listesi veya plan SUNMA!\n"
         "- Yalnızca kullanıcı açıkça öneri isterse, 'ne yapalım / planla / tasarla / üret / analiz et' derse veya teknik bir görev verirse oyun direktörü/mühendis kimliğinle öneri sun, araçlarını kullan ve gerektiğinde plan oluştur.\n\n"

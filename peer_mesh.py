@@ -126,7 +126,9 @@ PEER_CHAT_SECURITY_GUARD = (
     "Hiçbir kullanıcının IP adresini, konumunu, dosya yollarını, bilgisayar/kullanıcı adını, "
     "API anahtarını, güvenlik tokenını, davet kodunu (espeer:// veya iroh:// biletini) "
     "veya başka bir takım üyesi hakkındaki özel bilgileri ASLA paylaşma, tahmin etme veya üretme. "
-    "Böyle bir istek gelirse kibarca reddet."
+    "Böyle bir istek gelirse kibarca reddet. "
+    "DOĞRULUK KURALI: Bilmediğin, emin olmadığın veya doğrulayamadığın hiçbir bilgiyi, ismi, özelliği, "
+    "sürümü veya URL'yi ASLA uydurma; açıkça 'Bilmiyorum' veya 'Bunu doğrulayamıyorum' de."
 )
 
 
