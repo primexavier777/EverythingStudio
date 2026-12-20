@@ -1,6 +1,6 @@
 ; Everything Studio - Inno Setup Installer Script
 #define MyAppName "Everything Studio"
-#define MyAppVersion "1.0.9"
+#define MyAppVersion "1.0.10"
 #define MyAppPublisher "Everything Studio"
 #define MyAppExeName "EverythingStudio.exe"
 
