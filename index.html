@@ -11991,15 +11991,33 @@
       const url = (document.getElementById('peerManualUrl')?.value || '').trim();
       const tok = (document.getElementById('peerManualToken')?.value || '').trim();
       const name = (document.getElementById('peerManualName')?.value || '').trim();
+      if (!inv && (!url || !tok)) {
+        await studioAlert('Davet kodunu (espeer://...) yapıştır veya manuel IP + token gir.', 'Eksik Bilgi');
+        return;
+      }
       const body = inv ? { inviteCode: inv, name } : { url, token: tok, name };
-      const r = await fetch('/api/peer/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const d = await r.json();
-      if (!d.ok) { await studioAlert(d.error || 'Arkadaş eklenemedi.', 'Bağlantı Hatası'); return; }
+      let d = null;
+      try {
+        const r = await fetch('/api/peer/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        d = await r.json();
+      } catch (e) {
+        await studioAlert('Sunucuya ulaşılamadı: ' + (e.message || e), 'Bağlantı Hatası');
+        return;
+      }
+      if (!d || !d.ok) { await studioAlert(d?.error || 'Arkadaş eklenemedi.', 'Bağlantı Hatası'); return; }
+      if (!_getStudioTeam()) {
+        const peerLabel = d.peer?.name || d.peer?.remoteName || name || 'Arkadaş';
+        localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name: `${peerLabel} Takımı`, joined: true, createdAt: Date.now() }));
+      }
       ['peerInviteInput', 'peerManualUrl', 'peerManualToken', 'peerManualName'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
       });
       await loadPeerMeshStatus(false);
+      if (typeof showToast === 'function') {
+        const pn = d.peer?.name || d.peer?.remoteName || 'Üye';
+        showToast(d.peer?.online ? `✓ ${pn} takıma eklendi (Çevrimiçi)` : `✓ ${pn} eklendi (Bağlantı bekleniyor)`);
+      }
     }
 
     async function refreshPeersList() {
@@ -12071,13 +12089,14 @@
       const tsPeers = st.tailscalePeers || [];
       const team = _getStudioTeam();
       const teamMemberCount = peers.length + 1;
+      const teamTitle = team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'Arkadaş') + ' Takımı';
       const tunBadge = tun.status === 'running'
         ? `<span class="lapp-chip" style="color:#6EE7B7;border-color:rgba(52,211,153,0.45)">● Tünel Açık</span>`
         : (tun.status === 'downloading' || tun.status === 'starting')
           ? `<span class="lapp-chip" style="color:#FBBF24">◌ ${tun.status === 'downloading' ? 'cloudflared indiriliyor...' : 'Tünel başlatılıyor...'}</span>`
           : `<span class="lapp-chip">○ Tünel Kapalı</span>`;
 
-      if (!team) {
+      if (!team && peers.length === 0) {
         return `
           <div style="display:flex;flex-direction:column;gap:12px">
             <div style="padding:18px;border-radius:14px;border:1px solid rgba(56,189,248,0.28);background:rgba(8,14,32,0.78);display:flex;flex-direction:column;gap:12px">
@@ -12106,7 +12125,7 @@
         <div style="display:flex;flex-direction:column;gap:12px">
           <div style="padding:14px 16px;border-radius:14px;border:1px solid rgba(52,211,153,0.28);background:rgba(16,185,129,0.06);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <div style="font-size:14px;font-weight:700;color:#F1F5F9">🚀 ${esc(team.name)}</div>
+              <div style="font-size:14px;font-weight:700;color:#F1F5F9">🚀 ${esc(teamTitle)}</div>
               <span class="lapp-chip" style="color:#6EE7B7;border-color:rgba(52,211,153,0.40)">${teamMemberCount} üye</span>
               <span style="font-size:11.5px;color:#94A3B8">${myModels.length} yerel model paylaşımda</span>
             </div>
