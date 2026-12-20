@@ -1594,7 +1594,7 @@ LOCAL_APP_CATALOG = [
         "repoUrl": "https://github.com/safishamsi/graphify",
         "installType": "skill",
         "dirName": "graphify",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\graphify\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\graphify\SKILL.md"),
     },
     # --- AI Ajan SKILL.md Paketleri ---
     {
@@ -1611,7 +1611,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "handoff",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\handoff\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\handoff\SKILL.md"),
     },
     {
         "id": "planning-and-research",
@@ -1627,7 +1627,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "planning-and-research",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\planning-and-research\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\planning-and-research\SKILL.md"),
     },
     {
         "id": "impeccable-ui",
@@ -1643,7 +1643,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "impeccable",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\impeccable\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\impeccable\SKILL.md"),
     },
     {
         "id": "deep-research-skill",
@@ -1659,7 +1659,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "deep-research",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\deep-research\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\deep-research\SKILL.md"),
     },
     {
         "id": "awesome-design-md",
@@ -1675,7 +1675,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "awesome-design-md",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\awesome-design-md\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\awesome-design-md\SKILL.md"),
     },
     # --- Python AI / Medya / Kod / Otomasyon Araçları ---
     {
@@ -1966,7 +1966,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "hallmark",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\hallmark\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\hallmark\SKILL.md"),
     },
     {
         "id": "code-review-skill",
@@ -1982,7 +1982,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "code-review",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\coderabbit\skills\code-review\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\plugins\coderabbit\skills\code-review\SKILL.md"),
     },
     {
         "id": "context7-docs",
@@ -1998,7 +1998,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "context7-mcp",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\context7\skills\context7-mcp\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\plugins\context7\skills\context7-mcp\SKILL.md"),
     },
     {
         "id": "using-unity-skill",
@@ -2014,7 +2014,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "using-unity",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\unity\skills\using-unity\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\plugins\unity\skills\using-unity\SKILL.md"),
     },
     {
         "id": "trello-use-skill",
@@ -2030,7 +2030,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "trello-use",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\trello\skills\trello-use\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\plugins\trello\skills\trello-use\SKILL.md"),
     },
     {
         "id": "tripo-3d-skill",
@@ -2046,7 +2046,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "tripo-studio-mcp",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\tripo-studio-mcp\skills\tripo-studio-mcp\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\plugins\tripo-studio-mcp\skills\tripo-studio-mcp\SKILL.md"),
     },
     {
         "id": "academic-paper-skill",
@@ -2062,7 +2062,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "academic-paper",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-paper\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\academic-paper\SKILL.md"),
     },
     {
         "id": "academic-reviewer-skill",
@@ -2078,7 +2078,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "academic-paper-reviewer",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-paper-reviewer\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\academic-paper-reviewer\SKILL.md"),
     },
     {
         "id": "academic-pipeline-skill",
@@ -2094,7 +2094,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "academic-pipeline",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-pipeline\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\academic-pipeline\SKILL.md"),
     },
     {
         "id": "sr-screener-skill",
@@ -2110,7 +2110,7 @@ LOCAL_APP_CATALOG = [
         "port": 0,
         "installType": "skill",
         "dirName": "sr-screener",
-        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\sr-screener\SKILL.md",
+        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\sr-screener\SKILL.md"),
     },
 ]
 

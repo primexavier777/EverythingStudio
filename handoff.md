@@ -19,7 +19,7 @@ Everything Studio'yu (`D:\EverythingStudio`) tutarlı **Warm Obsidian & Amber** 
 - `D:\EverythingStudio\Projects\studio_settings.json` | `"theme": "obsidian_amber"`, `"bgEffect": "none"`, `freellmUrl` / `freellmApiKey` ve `localKnobs` ayarları
 - `D:\EverythingStudio\dist\EverythingStudio-Setup.exe` | Son değişikliklerle derlenmiş güncel kurulum dosyası
 - `D:\EverythingStudio\DESIGN.md` | Warm Obsidian & Amber tasarım sistemi belgesi
-- `C:\Users\Little FAKO\.gemini\antigravity\brain\3fa92efd-6bb0-415f-8c9e-b4448464406f\scratch\index.html.bak` | Orijinal `index.html` yedeği
+- `%USERPROFILE%\.gemini\antigravity\brain\3fa92efd-6bb0-415f-8c9e-b4448464406f\scratch\index.html.bak` | Orijinal `index.html` yedeği
 
 ## Neler değişti
 - **Görev Merkezi (`#studioView`):** Warm Obsidian & Amber paletine eşitlendi; kullanıcının isteğiyle `AI AGENTS` + `LOCAL TOOLS` orta satırı (`<section class="cp09-row-mid">`) kaldırıldı.
@@ -27,7 +27,7 @@ Everything Studio'yu (`D:\EverythingStudio`) tutarlı **Warm Obsidian & Amber** 
 - **FreeLLMAPI Model Menüsü:** `openbot_bridge.py` dosyasına eksik `import socket` eklendi ve `_is_freellmapi_online()` dinamik port çözecek şekilde düzeltildi (artık 9 FreeLLMAPI modeli listeleniyor).
 - **MetaNova Ana Ekranı (`#chatView`):** Gereksiz rozet, açıklama, 2×2 kartlar ve kısayol şeridi silindi; orijinal `.chat-emblem` maskotu (`#chatEmblemEyes`) Warm Obsidian & Amber stiliyle ortaya geri kondu ve `.chat-composer` tek satır araç çubuğuyla düzenlendi.
 - **Çoklu Monitör & Ayarlar:** `Program.cs` `WM_GETMINMAXINFO` düzeltmesi yapıldı; `studio_settings.json` `obsidian_amber` + `none` olarak ayarlandı; koyu eloksallı rotary knob deck eklendi (`grab`/`grabbing` imleç, native tooltip kaldırıldı).
-- **Masaüstü Tasarım Klasörleri:** 13 tasarım görseli `C:\Users\Little FAKO\Desktop\EverythingStudio_Tasarimlar`, kopyası ve `EverythingStudio_Tasarimlar.rar` olarak kaydedildi.
+- **Masaüstü Tasarım Klasörleri:** 13 tasarım görseli `%USERPROFILE%\Desktop\EverythingStudio_Tasarimlar`, kopyası ve `EverythingStudio_Tasarimlar.rar` olarak kaydedildi.
 
 ## Başarısızlıklar ve nedenleri
 - `openbot_bridge._is_freellmapi_online()` hep `False` dönüyordu | `openbot_bridge.py` başında `import socket` olmadığı için sessizce `NameError` verip `except`e düşüyordu (düzeltildi) | Tekrar deneme
