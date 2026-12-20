@@ -55,7 +55,7 @@
       pointer-events: none; z-index: 99999;
     }
     body.dock-only::after { display: none !important; }
-    .glow { position: fixed; border-radius: 50%; filter: blur(140px); opacity: 0.08; pointer-events: none; z-index: 0; }
+    .glow { position: fixed; border-radius: 50%; filter: blur(60px); opacity: 0.06; pointer-events: none; z-index: 0; display: none; }
     .glow-1 { width: 420px; height: 420px; background: #F59E0B; top: -160px; right: -80px; }
     .glow-2 { width: 380px; height: 380px; background: #D97757; bottom: -160px; left: -80px; }
     .wrap { width: 100%; height: 100vh; max-width: none; margin: 0; position: relative; z-index: 1; display: flex; gap: 0; align-items: stretch; }
@@ -810,7 +810,7 @@
     .topbar .win-ctrls { margin-left: 4px; padding-left: 8px; border-left: 1px solid rgba(255,255,255,0.08); }
     .drag-edge { display: none !important; pointer-events: none !important; }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 12px var(--emerald); animation: pulse 2s infinite; }
+    .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
     @keyframes pulse { 0%,100% { transform: scale(.95); opacity: .9; } 50% { transform: scale(1.2); opacity: 1; } }
     .brand h1 { font-size: 16px; font-weight: 800; letter-spacing: 1.2px; }
     .brand span { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
@@ -1083,7 +1083,6 @@
       background-size: 300% 100%;
       -webkit-background-clip: text; background-clip: text; color: transparent;
       opacity: 0.72; user-select: none;
-      animation: heroTextShimmer 4.2s linear infinite;
       transition: opacity 0.55s ease, transform 0.55s ease, filter 0.55s ease;
     }
     .chat-hero p {
@@ -1102,7 +1101,6 @@
       background-size: 300% 100%;
       -webkit-background-clip: text; background-clip: text; color: transparent;
       opacity: 0.72 !important;
-      animation: heroTextShimmer 4.2s linear infinite;
     }
     .edge-pop-empty.typing-fade .edge-hero-txt {
       opacity: 0 !important; transform: translateY(8px) scale(0.97); filter: blur(4px); pointer-events: none;
@@ -1230,9 +1228,7 @@
     .edge-dock {
       position: relative; flex-shrink: 0;
       width: 12px; height: 84px; padding: 0; cursor: pointer;
-      background: linear-gradient(180deg, #2b313c 0%, #2b313c 36%, var(--cyan) 45%, rgba(255,255,255,0.96) 50%, var(--violet) 55%, #2b313c 64%, #2b313c 100%);
-      background-size: 100% 300%;
-      animation: dockBarShimmer 2.8s linear infinite;
+      background: linear-gradient(180deg, #2b313c 0%, #2b313c 32%, var(--cyan) 47%, rgba(255,255,255,0.92) 50%, var(--violet) 53%, #2b313c 68%, #2b313c 100%);
       border: 1px solid rgba(148, 163, 184, 0.35);
       border-right: 1px solid color-mix(in srgb, var(--cyan) 42%, rgba(148, 163, 184, 0.35));
       border-radius: 8px 0 0 8px;
@@ -2425,14 +2421,7 @@
       overflow: hidden;
     }
     .hud-meteor {
-      position: absolute;
-      width: 110px;
-      height: 1.5px;
-      border-radius: 999px;
-      background: linear-gradient(90deg, rgba(224, 242, 254, 0.95) 0%, rgba(125, 211, 252, 0.45) 38%, transparent 100%);
-      box-shadow: 0 0 8px rgba(125, 211, 252, 0.75);
-      opacity: 0;
-      animation: hudMeteor 14s linear infinite;
+      display: none;
     }
     .hud-meteor.m1 { top: 14%; right: 12%; animation-delay: 1.5s; }
     .hud-meteor.m2 { top: 34%; right: 26%; width: 84px; animation-duration: 19s; animation-delay: 8.5s; }
@@ -2447,7 +2436,7 @@
       justify-content: center;
       flex-shrink: 0;
     }
-    /* Orbital Galaxy HUD Rings — pixel-locked to exact center of the round MetaNova orb */
+    /* Orbital Galaxy HUD Rings — isolated on its own compositor layer */
     .hud-rings {
       position: absolute;
       left: 50%;
@@ -2459,6 +2448,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      transform: translateZ(0);
       transition: opacity 0.45s ease;
     }
     /* Soft crosshair azimuth guide lines radiating from orb center */
@@ -2483,30 +2473,29 @@
       to { transform: rotate(360deg); }
     }
     @keyframes hudHaloPulse {
-      0%, 100% { opacity: 0.72; transform: scale(1); }
-      50% { opacity: 1; transform: scale(1.04); }
+      0%, 100% { opacity: 0.68; }
+      50% { opacity: 1; }
     }
     .hud-ring {
       position: absolute;
       border-radius: 50%;
       border: 1px solid rgba(148, 163, 255, 0.12);
-      transition: opacity 0.4s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.4s ease;
+      backface-visibility: hidden;
     }
     /* Innermost tight telemetry halo hugging the 96px blue orb */
     .hud-ring.r0 {
       width: 140px; height: 140px;
       border-color: rgba(125, 211, 252, 0.34);
       box-shadow: 0 0 38px rgba(56, 189, 248, 0.18), inset 0 0 26px rgba(99, 102, 241, 0.14);
-      animation: hudHaloPulse 5.2s ease-in-out infinite;
     }
-    /* Primary cyan/indigo dual arc orbit */
+    /* Primary cyan/indigo dual arc orbit (pure border arc: zero mask/conic GPU cost) */
     .hud-ring.r1 {
       width: 212px; height: 212px;
-      border-color: rgba(125, 211, 252, 0.20);
-      background: conic-gradient(from 210deg, rgba(56, 189, 248, 0.44) 0deg, transparent 80deg, transparent 190deg, rgba(129, 140, 248, 0.34) 248deg, transparent 322deg);
-      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-      animation: hudOrbitSpin 36s linear infinite;
+      border: 1.5px solid rgba(125, 211, 252, 0.12);
+      border-top-color: rgba(56, 189, 248, 0.62);
+      border-bottom-color: rgba(129, 140, 248, 0.52);
+      animation: hudOrbitSpin 48s linear infinite;
     }
     /* Tilted elliptical galaxy inclination orbit */
     .hud-ring.r-ellipse {
@@ -2515,7 +2504,7 @@
       transform: rotate(-18deg);
       box-shadow: 0 0 20px rgba(56, 189, 248, 0.06);
     }
-    /* Degree tick-mark radar ring */
+    /* Degree tick-mark radar ring (static to avoid per-frame conic-mask rasterization) */
     .hud-ring.r-ticks {
       width: 294px; height: 294px;
       border: 0;
@@ -2523,13 +2512,11 @@
       -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
       mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
       opacity: 0.78;
-      animation: hudOrbitSpin 150s linear infinite reverse;
     }
-    /* Mid satellite orbit with 2 glowing nodes */
+    /* Mid satellite orbit with 2 glowing nodes (static ring, ultra-low GPU) */
     .hud-ring.r2 {
       width: 386px; height: 386px;
       border-color: rgba(148, 163, 255, 0.16);
-      animation: hudOrbitSpin 62s linear infinite;
     }
     .hud-ring.r2::before,
     .hud-ring.r2::after {
@@ -2551,19 +2538,17 @@
       box-shadow: 0 0 10px #818CF8;
       transform: translateX(-50%);
     }
-    /* Fine dotted astrolabe ring */
+    /* Fine dotted astrolabe ring (static) */
     .hud-ring.r-dash {
       width: 496px; height: 496px;
       border-style: dotted;
       border-color: rgba(125, 211, 252, 0.14);
-      animation: hudOrbitSpin 210s linear infinite;
     }
-    /* Outer violet dashed orbit */
+    /* Outer violet dashed orbit (static) */
     .hud-ring.r3 {
       width: 632px; height: 632px;
       border-style: dashed;
       border-color: rgba(167, 139, 250, 0.15);
-      animation: hudOrbitSpin 115s linear infinite reverse;
     }
     .hud-ring.r3::before {
       content: "";
@@ -2573,11 +2558,10 @@
       box-shadow: 0 0 12px #A78BFA, 0 0 22px rgba(139, 92, 246, 0.65);
       transform: translateX(-50%);
     }
-    /* Deep-space outer horizon ring */
+    /* Deep-space outer horizon ring (static) */
     .hud-ring.r4 {
       width: 820px; height: 820px;
       border-color: rgba(148, 163, 255, 0.09);
-      animation: hudOrbitSpin 190s linear infinite;
     }
     .hud-ring.r4::before {
       content: "";
@@ -2587,12 +2571,11 @@
       box-shadow: 0 0 14px rgba(56, 189, 248, 0.90);
       transform: translateY(-50%);
     }
-    /* Celestial outer sphere ring */
+    /* Celestial outer sphere ring (static) */
     .hud-ring.r5 {
       width: 1040px; height: 1040px;
       border-style: dashed;
       border-color: rgba(129, 140, 248, 0.06);
-      animation: hudOrbitSpin 260s linear infinite reverse;
     }
     /* Subtle drifting twinkle dust layer */
     @keyframes hudTwinkle {
@@ -2615,12 +2598,30 @@
         radial-gradient(1.7px 1.7px at 91% 46%, rgba(196, 181, 253, 0.82), transparent),
         radial-gradient(2px 2px at 42% 16%, rgba(186, 230, 253, 0.84), transparent),
         radial-gradient(1.6px 1.6px at 67% 86%, rgba(248, 250, 252, 0.82), transparent);
-      animation: hudTwinkle 6.4s ease-in-out infinite;
+      opacity: 0.78;
     }
     #chatView.has-messages .hud-rings { opacity: 0.20; }
     #chatView.has-messages .hud-dust { opacity: 0.35; }
     #chatView.has-messages .hud-stars-far { opacity: 0.45; }
     #chatView.has-messages .hud-meteors { opacity: 0; }
+    /* Pause ambient GPU animations when obscured by drawer, messages, or unfocused tab */
+    .wrap.hud-panel-open .hud-ring,
+    .wrap.hud-panel-open .hud-meteor,
+    .wrap.hud-panel-open .chat-emblem,
+    #chatView.has-messages .hud-ring,
+    #chatView.has-messages .hud-meteor,
+    #chatView.has-messages .chat-emblem,
+    body.tab-hidden .hud-ring,
+    body.tab-hidden .hud-meteor,
+    body.tab-hidden .chat-emblem,
+    body.tab-hidden .chat-emblem-eye {
+      animation-play-state: paused !important;
+    }
+    .hud-ring.r1,
+    .hud-ring.r2 {
+      will-change: transform;
+      transform: translateZ(0);
+    }
 
     /* Main stage & luminous round MetaNova orb */
     #chatView .chat-stage {
@@ -2648,23 +2649,17 @@
       pointer-events: none;
     }
     @keyframes heroFloatGalaxy {
-      0%, 100% {
-        transform: translateY(0px) scale(1);
-        box-shadow: 0 0 32px rgba(99, 102, 241, 0.34), 0 0 64px rgba(56, 189, 248, 0.16), inset 0 0 20px rgba(147, 197, 253, 0.18);
-      }
-      50% {
-        transform: translateY(-5px) scale(1.025);
-        box-shadow: 0 8px 42px rgba(56, 189, 248, 0.40), 0 0 80px rgba(139, 92, 246, 0.24), inset 0 0 26px rgba(186, 230, 253, 0.24);
-      }
+      0%, 100% { transform: translate3d(0, 0px, 0); }
+      50% { transform: translate3d(0, -4px, 0); }
     }
     #chatView .chat-emblem {
       width: 96px !important; height: 96px !important;
       border-radius: 50% !important;
       background: radial-gradient(circle at 32% 28%, #2E3A78 0%, #111633 58%, #070917 100%) !important;
       border: 2.5px solid rgba(125, 211, 252, 0.72) !important;
-      box-shadow: 0 0 32px rgba(99, 102, 241, 0.34), 0 0 64px rgba(56, 189, 248, 0.16) !important;
+      box-shadow: 0 0 32px rgba(99, 102, 241, 0.34), 0 0 64px rgba(56, 189, 248, 0.16), inset 0 0 20px rgba(147, 197, 253, 0.18) !important;
       display: flex; align-items: center; justify-content: center;
-      animation: heroFloatGalaxy 4.2s ease-in-out infinite !important;
+      transform: translateZ(0);
     }
     #chatView .chat-emblem::before {
       inset: -48px !important;
@@ -2719,7 +2714,7 @@
         linear-gradient(135deg, rgba(16, 26, 54, 0.88) 0%, rgba(8, 12, 28, 0.94) 60%, rgba(18, 14, 42, 0.92) 100%) !important;
       border: 1px solid rgba(56, 189, 248, 0.24) !important;
       border-top-color: rgba(186, 230, 253, 0.38) !important;
-      backdrop-filter: blur(26px);
+      backdrop-filter: none;
       box-shadow:
         0 18px 48px rgba(0, 0, 0, 0.62),
         0 0 28px rgba(56, 189, 248, 0.10),
@@ -2816,9 +2811,9 @@
       position: absolute; left: 18px; top: 50%; transform: translateY(-50%); z-index: 5;
       display: flex; flex-direction: column; align-items: center; gap: 10px;
       padding: 10px 7px; border-radius: 999px;
-      background: rgba(10, 14, 28, 0.78);
+      background: rgba(10, 14, 28, 0.92);
       border: 1px solid rgba(148, 163, 255, 0.14);
-      backdrop-filter: blur(16px);
+      backdrop-filter: none;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
     }
     .hud-rail-btn {
@@ -2850,9 +2845,9 @@
       position: absolute; right: 18px; top: 50%; transform: translateY(-50%); z-index: 5;
       width: 224px; max-height: calc(100% - 110px); overflow-y: auto;
       padding: 10px; border-radius: 18px;
-      background: rgba(10, 14, 28, 0.78);
+      background: rgba(10, 14, 28, 0.92);
       border: 1px solid rgba(148, 163, 255, 0.14);
-      backdrop-filter: blur(16px);
+      backdrop-filter: none;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
       display: flex; flex-direction: column; gap: 8px;
       transition: width 0.2s ease, opacity 0.2s ease;
@@ -3432,9 +3427,9 @@
       position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 6;
       max-width: calc(100% - 36px); display: flex; align-items: center; gap: 8px;
       padding: 6px 12px; border-radius: 999px;
-      background: rgba(10, 14, 28, 0.82);
+      background: rgba(10, 14, 28, 0.94);
       border: 1px solid rgba(148, 163, 255, 0.16);
-      backdrop-filter: blur(16px);
+      backdrop-filter: none;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.60);
       overflow-x: auto;
     }
@@ -4577,8 +4572,8 @@
       z-index: 70 !important;
       border-radius: 20px !important;
       border: 1px solid rgba(148, 163, 255, 0.22) !important;
-      background: linear-gradient(180deg, rgba(8, 12, 26, 0.94) 0%, rgba(5, 8, 19, 0.96) 100%) !important;
-      backdrop-filter: blur(22px) !important;
+      background: linear-gradient(180deg, rgba(8, 12, 26, 0.96) 0%, rgba(5, 8, 19, 0.98) 100%) !important;
+      backdrop-filter: none !important;
       box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 44px rgba(79, 70, 229, 0.14) !important;
       overflow-y: auto !important;
       animation: hudPanelSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -9969,7 +9964,14 @@
     }
 
     let bgAnimState = { mode: 'none', th: null, raf: 0, mx: 0.5, my: 0.5, pts: [], glyphs: [] };
+    document.addEventListener('visibilitychange', () => {
+      document.body.classList.toggle('tab-hidden', document.hidden);
+      if (!document.hidden && bgAnimState.mode !== 'none' && !bgAnimState.raf && typeof setBgAnimEffect === 'function') {
+        setBgAnimEffect(bgAnimState.mode, bgAnimState.th);
+      }
+    });
     window.addEventListener('mousemove', (e) => {
+      if (document.hidden || bgAnimState.mode === 'none') return;
       if (window.innerWidth > 0 && window.innerHeight > 0) {
         bgAnimState.mx = e.clientX / window.innerWidth;
         bgAnimState.my = e.clientY / window.innerHeight;
@@ -9996,7 +9998,7 @@
         return;
       }
       if (!bgAnimState.pts.length) {
-        bgAnimState.pts = Array.from({ length: 78 }, () => ({
+        bgAnimState.pts = Array.from({ length: 42 }, () => ({
           x: Math.random(), y: Math.random(),
           vx: (Math.random() - 0.5) * 0.00028, vy: -0.00012 - Math.random() * 0.00025,
           r: 0.8 + Math.random() * 1.8, a: 0.2 + Math.random() * 0.6, ph: Math.random() * 6.28
@@ -10005,12 +10007,18 @@
       if (!bgAnimState.raf) {
         let lastTs = 0;
         const tick = (ts) => {
+          if (document.hidden || bgAnimState.mode === 'none') {
+            bgAnimState.raf = 0;
+            return;
+          }
           bgAnimState.raf = requestAnimationFrame(tick);
-          if (document.hidden) return;
-          const capMs = document.hasFocus() ? 65 : 220;
-          if (ts - lastTs < capMs) return; // ~15fps active, ~4.5fps unfocused
+          // Skip drawing when opaque #chatView (Galaxy HUD) completely covers #bgAnimCanvas
+          const _cv = document.getElementById('chatView');
+          if (_cv && _cv.style.display !== 'none') return;
+          const capMs = document.hasFocus() ? 100 : 400;
+          if (ts - lastTs < capMs) return; // ~10fps active, ~2.5fps unfocused
           lastTs = ts;
-          const w = Math.max(360, Math.round(window.innerWidth * 0.5)), h = Math.max(240, Math.round(window.innerHeight * 0.5));
+          const w = Math.max(320, Math.round(window.innerWidth * 0.4)), h = Math.max(200, Math.round(window.innerHeight * 0.4));
           if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
           const ctx = cvs.getContext('2d');
           if (!ctx) return;
@@ -10040,9 +10048,11 @@
                 const q = pts[j];
                 const qx = q.x * w + ox * (0.4 + q.r * 0.3);
                 const qy = q.y * h + oy * (0.4 + q.r * 0.3);
-                const dist = Math.hypot(px - qx, py - qy);
-                if (dist < 115) {
-                  ctx.strokeStyle = `rgba(${c1},${((1 - dist / 115) * 0.14).toFixed(3)})`;
+                const dx = px - qx, dy = py - qy;
+                const d2 = dx * dx + dy * dy;
+                if (d2 < 10000) {
+                  const dist = Math.sqrt(d2);
+                  ctx.strokeStyle = `rgba(${c1},${((1 - dist / 100) * 0.14).toFixed(3)})`;
                   ctx.lineWidth = 0.8;
                   ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(qx, qy); ctx.stroke();
                 }
@@ -12665,9 +12675,9 @@
         fetch('/api/peer/refresh', { method: 'POST', body: '{}' }).then(() => loadPeerMeshStatus(true)).catch(() => {});
       }
     }, 30000);
-    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) refresh(); }, 8000);
-    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) fetchUsageData(true); }, 45000);
-    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) loadAgents(); }, 6000);
+    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) refresh(); }, 20000);
+    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) fetchUsageData(true); }, 60000);
+    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) loadAgents(); }, 15000);
     setInterval(() => {
       if (!document.hidden && studioPlan && (studioPlan.status === 'approved' || studioPlan.status === 'running')) {
         loadChat();
@@ -13274,26 +13284,32 @@
       }, stepMs);
     }
 
+    let _lastEyeTs = 0;
     window.addEventListener('mousemove', (e) => {
+      if (document.hidden) return;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
-      if (eyeRafPending) return;
+      const now = performance.now();
+      if (eyeRafPending || now - _lastEyeTs < 50) return;
+      _lastEyeTs = now;
       eyeRafPending = true;
       requestAnimationFrame(() => {
         eyeRafPending = false;
         if (!metaNovaWordLock) metaNovaLookAt(lastMouseX, lastMouseY);
-        document.querySelectorAll('.plush-eyes').forEach((el) => {
-          const rect = el.getBoundingClientRect();
-          if (rect.width <= 0) return;
-          const cx = rect.left + rect.width / 2;
-          const cy = rect.top + rect.height / 2;
-          const dx = lastMouseX - cx;
-          const dy = lastMouseY - cy;
+        const eyes = document.querySelectorAll('.plush-eyes');
+        if (!eyes.length) return;
+        const rects = [];
+        for (let i = 0; i < eyes.length; i++) rects.push(eyes[i].getBoundingClientRect());
+        for (let i = 0; i < eyes.length; i++) {
+          const rect = rects[i];
+          if (rect.width <= 0) continue;
+          const dx = lastMouseX - (rect.left + rect.width / 2);
+          const dy = lastMouseY - (rect.top + rect.height / 2);
           const dist = Math.hypot(dx, dy) || 1;
-          const maxR = 2.8;
           const scale = Math.min(1, dist / 180);
-          el.style.transform = `translate(${((dx / dist) * maxR * scale).toFixed(1)}px, ${((dy / dist) * maxR * scale).toFixed(1)}px)`;
-        });
+          const next = `translate(${((dx / dist) * 2.8 * scale).toFixed(1)}px, ${((dy / dist) * 2.8 * scale).toFixed(1)}px)`;
+          if (eyes[i].style.transform !== next) eyes[i].style.transform = next;
+        }
       });
     }, { passive: true });
   </script>
