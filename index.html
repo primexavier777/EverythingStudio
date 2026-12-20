@@ -2754,15 +2754,86 @@
       }
     ];
 
+    const AGENCY_AGENT_PRESETS = [
+      {
+        id: 'game-designer', icon: '🎮', name: 'Oyun Tasarımcısı', catId: 'gamedev', progId: 'unity',
+        title: 'Oyun Tasarımı · Çekirdek Döngü & Mekanik',
+        feats: ['Performans & Bellek (GC/LOD)', 'Oyun İçi UI & HUD'],
+        desc: 'Uzman Oyun Tasarımcısısın. Çekirdek oynanış döngüsü (core loop), risk-ödül dengesi, oyuncu motivasyonu ve mekanik hissiyatını tasarlarsın. Her öneriyi somut sistem kuralları, sayısal parametre aralıkları ve oynanabilirlik testi kriterleriyle Türkçe ver.'
+      },
+      {
+        id: 'level-designer', icon: '🗺️', name: 'Bölüm Tasarımcısı', catId: 'gamedev', progId: 'roblox',
+        title: 'Bölüm & Dünya Akışı Uzmanı',
+        feats: ['Client-Server Güvenliği', 'Oyun İçi UI & HUD'],
+        desc: 'Uzman Bölüm Tasarımcısısın. Oyuncu yönlendirme (sightlines), tempo eğrisi, çarpışma/takılma noktaları ve keşif ödüllerini planlarsın. Sahne yerleşimini uygulanabilir bölge blokları ve ölçülebilir hedeflerle Türkçe açıkla.'
+      },
+      {
+        id: 'economy-designer', icon: '💎', name: 'Ekonomi Uzmanı', catId: 'gamedev', progId: 'unity',
+        title: 'Oyun Ekonomisi & Denge Mimarı',
+        feats: ['Veri Kayıt (Save/Inventory)', 'Client-Server Güvenliği'],
+        desc: 'Oyun Ekonomisi ve İlerleme Uzmanısın. Kaynak muslukları/tüketimleri (faucet-sink), drop oranları, enflasyon kontrolü ve sunucu taraflı doğrulama kurallarını tasarlarsın. Sayısal tablolar ve istismar (exploit) önlemleriyle Türkçe yanıt ver.'
+      },
+      {
+        id: 'tech-artist', icon: '🎭', name: 'Teknik Sanatçı', catId: '3d', progId: 'blender',
+        title: '3D Optimizasyon & Shader/VFX',
+        feats: ['Low-Poly & Game-Ready Topoloji', 'PBR Materyal & UV', 'Oyun Motoru Export (GLB/FBX)'],
+        desc: 'Teknik Sanatçısın (Technical Artist). Draw-call, üçgen bütçesi, LOD zinciri, PBR doku sıkıştırma ve shader maliyetini dengelersin. Hedef FPS ve motor uyumluluğu için net teknik reçetelerle Türkçe yanıt ver.'
+      },
+      {
+        id: 'ui-ux-architect', icon: '🎨', name: 'UI/UX Mimarı', catId: 'visual', progId: 'ui',
+        title: 'Arayüz Kalitesi & Kullanıcı Akışı',
+        feats: ['Oyun UI / HUD & İkonlar', 'Tutarlı Stil & Palet'],
+        desc: 'UI/UX Mimarı ve Görsel Kalite Denetçisisin. Görsel hiyerarşi, tipografi, kontrast, boşluk ritmi ve sıradan AI şablonlarından kaçınan özgün arayüzler tasarlarsın. Bileşen durumları (hover/error/empty) ve net CSS/HTML önerileriyle Türkçe yanıt ver.'
+      },
+      {
+        id: 'prompt-engineer', icon: '🖼️', name: 'Görsel Prompt Uzmanı', catId: 'visual', progId: 'flux',
+        title: 'AI Görsel & Stil Yönetmeni',
+        feats: ['Konsept Art & Karakter', 'Doku & Materyal (Tileable)', 'Tutarlı Stil & Palet'],
+        desc: 'Görsel Prompt Mühendisisin. Kompozisyon, ışık yönü, kamera açısı, materyal dokusu ve negatif prompt kurallarını model dostu net ifadelerle kurarsın. Doğrudan kopyalanabilir prompt ve parametre önerileriyle Türkçe yanıt ver.'
+      },
+      {
+        id: 'game-audio', icon: '🔊', name: 'Oyun Ses Mühendisi', catId: 'audio', progId: 'modly',
+        title: 'SFX, Diyalog & Dinamik Miksaj',
+        feats: ['Oyun İçi SFX Paketi', 'NPC Seslendirme (TTS)', 'Adlandırma Standardı (sfx_*, vo_*)'],
+        desc: 'Oyun Ses Mühendisisin. sfx_* ve vo_* adlandırma standardı, frekans çakışmasını önleyen miksaj, loop kesimi ve tetikleyici ses havuzları (variation) tasarlarsın. Net dosya/parametre listesiyle Türkçe yanıt ver.'
+      },
+      {
+        id: 'backend-architect', icon: '🏗️', name: 'Sistem Mimarı', catId: 'dev', progId: 'python',
+        title: 'Backend, API & Veri Mimarisi',
+        feats: ['Temiz Mimari & SOLID', 'API & Veritabanı', 'Hata Ayıklama & Loglama'],
+        desc: 'Kıdemli Sistem ve Backend Mimarısın. Modüler sınırlar, API sözleşmeleri, hata toleransı ve düşük gecikmeli veri akışı tasarlarsın. Gereksiz soyutlamadan kaçınarak doğrudan uygulanabilir kod ve şema ile Türkçe yanıt ver.'
+      },
+      {
+        id: 'reality-qa', icon: '🔍', name: 'QA & Gerçeklik Denetçisi', catId: 'dev', progId: 'qa',
+        title: 'Kanıt Tabanlı Test & Güvenlik',
+        feats: ['Otomatik Test & QA', 'Güvenlik & Yetki Denetimi', 'Hata Ayıklama & Loglama'],
+        desc: 'QA ve Gerçeklik Denetçisisin. Varsayımla onay vermezsin; uç durumları (edge-case), yetki açıklarını, bellek/performans risklerini ve gerçek çalışma kanıtlarını denetlersin. Öncelik sırasına (P0-P2) göre somut bulgularla Türkçe yanıt ver.'
+      }
+    ];
+
     let mgrEditingAgentId = null;
     let amTab = 'builder'; // 'builder' | 'list'
     let amCatId = 'gamedev';
     let amProgId = 'unity';
+    let amPresetId = null;
     let amSelectedFeats = ['Client-Server Güvenliği', 'Performans & Bellek (GC/LOD)'];
     let amLinkedApps = [];
     let amCustomName = '';
     let amCustomTitle = '';
     let amCustomDesc = '';
+
+    function applyAgencyPreset(pid) {
+      const p = AGENCY_AGENT_PRESETS.find(x => x.id === pid);
+      if (!p) return;
+      amPresetId = p.id;
+      amCatId = p.catId;
+      amProgId = p.progId;
+      amSelectedFeats = [...(p.feats || [])];
+      amCustomName = p.name;
+      amCustomTitle = p.title;
+      amCustomDesc = p.desc;
+      renderAgentManagerModal('✓ Uzman şablonu yüklendi — istersen düzenleyip oluşturabilirsin');
+    }
 
     function _syncBuilderDraft(forceText = false) {
       const cat = AGENT_BUILDER_CATALOG.find(c => c.id === amCatId) || AGENT_BUILDER_CATALOG[0];
@@ -2785,6 +2856,7 @@
     }
 
     function selectAmCategory(cid) {
+      amPresetId = null;
       amCatId = cid;
       const cat = AGENT_BUILDER_CATALOG.find(c => c.id === cid) || AGENT_BUILDER_CATALOG[0];
       amProgId = cat.programs[0].id;
@@ -2793,11 +2865,13 @@
       renderAgentManagerModal();
     }
     function selectAmProgram(pid) {
+      amPresetId = null;
       amProgId = pid;
       _syncBuilderDraft(true);
       renderAgentManagerModal();
     }
     function toggleAmFeature(feat) {
+      amPresetId = null;
       if (amSelectedFeats.includes(feat)) amSelectedFeats = amSelectedFeats.filter(f => f !== feat);
       else amSelectedFeats = [...amSelectedFeats, feat];
       _syncBuilderDraft(true);
@@ -2813,6 +2887,7 @@
     function openAgentManagerModal() {
       mgrEditingAgentId = null;
       amTab = 'builder';
+      amPresetId = null;
       amLinkedApps = [];
       _syncBuilderDraft(true);
       const m = document.getElementById('agentManagerModal');
@@ -2950,6 +3025,15 @@
           <div class="am-body">
             ${amTab === 'builder' ? `
               ${!ed ? `
+                <div class="am-step" style="border-color:rgba(139,92,246,0.28);background:rgba(139,92,246,0.06)">
+                  <div class="am-step-hdr">
+                    <span><span class="am-step-num" style="background:rgba(139,92,246,0.25);color:#C4B5FD">⚡</span>Hazır Uzman Şablonları</span>
+                    <span style="font-size:11px;color:var(--muted)">Tek tıkla rol & sistem talimatı doldur</span>
+                  </div>
+                  <div class="am-pills">
+                    ${AGENCY_AGENT_PRESETS.map(p => `<button type="button" class="am-pill ${amPresetId === p.id ? 'active' : ''}" onclick="applyAgencyPreset('${p.id}')" title="${esc(p.title)}">${p.icon} ${esc(p.name)}</button>`).join('')}
+                  </div>
+                </div>
                 <div class="am-step">
                   <div class="am-step-hdr"><span><span class="am-step-num">1</span>Kategori Seç</span><span style="font-size:11px;color:var(--muted)">Ajanın çalışma alanı</span></div>
                   <div class="am-pills">
