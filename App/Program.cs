@@ -9,6 +9,40 @@ namespace GameStudioPano;
 
 class BorderlessForm : Form
 {
+    private const int WM_GETMINMAXINFO = 0x0024;
+    private const int MONITOR_DEFAULTTONEAREST = 0x00000002;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MINMAXINFO
+    {
+        public POINT ptReserved;
+        public POINT ptMaxSize;
+        public POINT ptMaxPosition;
+        public POINT ptMinTrackSize;
+        public POINT ptMaxTrackSize;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public int dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, int dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
     public BorderlessForm()
     {
         FormBorderStyle = FormBorderStyle.None;
@@ -25,15 +59,30 @@ class BorderlessForm : Form
             return cp;
         }
     }
-    protected override void OnHandleCreated(EventArgs e)
+    protected override void WndProc(ref Message m)
     {
-        base.OnHandleCreated(e);
-        MaximizedBounds = Screen.FromHandle(Handle).Bounds;
-    }
-    protected override void OnLocationChanged(EventArgs e)
-    {
-        base.OnLocationChanged(e);
-        if (IsHandleCreated) MaximizedBounds = Screen.FromHandle(Handle).Bounds;
+        if (m.Msg == WM_GETMINMAXINFO)
+        {
+            var mmi = Marshal.PtrToStructure<MINMAXINFO>(m.LParam);
+            var hMon = MonitorFromWindow(Handle, MONITOR_DEFAULTTONEAREST);
+            if (hMon != IntPtr.Zero)
+            {
+                var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+                if (GetMonitorInfo(hMon, ref mi))
+                {
+                    mmi.ptMaxPosition.X = mi.rcWork.Left - mi.rcMonitor.Left;
+                    mmi.ptMaxPosition.Y = mi.rcWork.Top - mi.rcMonitor.Top;
+                    mmi.ptMaxSize.X = mi.rcWork.Right - mi.rcWork.Left;
+                    mmi.ptMaxSize.Y = mi.rcWork.Bottom - mi.rcWork.Top;
+                    mmi.ptMaxTrackSize.X = mmi.ptMaxSize.X;
+                    mmi.ptMaxTrackSize.Y = mmi.ptMaxSize.Y;
+                    Marshal.StructureToPtr(mmi, m.LParam, true);
+                    m.Result = IntPtr.Zero;
+                    return;
+                }
+            }
+        }
+        base.WndProc(ref m);
     }
 }
 
@@ -262,12 +311,98 @@ static class Program
             }
         };
 
-        var web = new WebView2 { Dock = DockStyle.Fill };
+        var appBg = Color.FromArgb(10, 8, 7); // #0A0807 Warm Obsidian
+        var web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = appBg };
         form.Controls.Add(web);
+
+        const string OfflineHtml = """
+        <!DOCTYPE html>
+        <html lang="tr">
+        <head>
+          <meta charset="UTF-8" />
+          <style>
+            * { box-sizing: border-box; margin: 0; padding: 0; }
+            body {
+              font-family: 'Segoe UI', system-ui, sans-serif;
+              background: #0A0807;
+              color: #F5F2ED;
+              height: 100vh;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+              user-select: none;
+              overflow: hidden;
+            }
+            .box {
+              text-align: center;
+              max-width: 420px;
+              padding: 36px 32px;
+              border-radius: 16px;
+              background: linear-gradient(180deg, rgba(27,23,20,0.92), rgba(18,15,13,0.96));
+              border: 1px solid rgba(255,244,229,0.08);
+              border-top-color: rgba(255,244,229,0.15);
+              box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+            }
+            .dot {
+              width: 12px; height: 12px; border-radius: 50%;
+              background: #F59E0B; margin: 0 auto 18px;
+              box-shadow: 0 0 18px rgba(245,158,11,0.55);
+              animation: pulse 1.6s infinite;
+            }
+            @keyframes pulse { 0%,100% { transform: scale(0.92); opacity: 0.7; } 50% { transform: scale(1.18); opacity: 1; } }
+            h1 { font-size: 18px; font-weight: 700; margin-bottom: 10px; letter-spacing: 0.3px; }
+            p { font-size: 13px; color: #A89F95; line-height: 1.55; margin-bottom: 22px; }
+            button {
+              background: linear-gradient(135deg, #F59E0B, #D97706);
+              color: #140E07; border: 0; border-radius: 10px;
+              padding: 10px 22px; font-size: 13px; font-weight: 700;
+              cursor: pointer; box-shadow: 0 4px 16px rgba(245,158,11,0.28);
+            }
+            button:hover { filter: brightness(1.08); }
+            .hint { margin-top: 16px; font-size: 11px; color: #8E8A84; font-family: Consolas, monospace; }
+          </style>
+        </head>
+        <body>
+          <div class="box">
+            <div class="dot"></div>
+            <h1>Everything Studio Başlatılıyor</h1>
+            <p>Yerel servis henüz yanıt vermiyor. Arka plan servisi otomatik olarak yeniden başlatılıyor...</p>
+            <button onclick="window.chrome.webview.postMessage('app:retry')">Yeniden Dene</button>
+            <div class="hint">Bağlantı sağlandığında otomatik açılır</div>
+          </div>
+        </body>
+        </html>
+        """;
+
+        static void HardenWebView(Microsoft.Web.WebView2.Core.CoreWebView2 core)
+        {
+            var s = core.Settings;
+            s.AreDefaultContextMenusEnabled = false;
+            s.AreBrowserAcceleratorKeysEnabled = false;
+            s.IsBuiltInErrorPageEnabled = false;
+            s.IsGeneralAutofillEnabled = false;
+            s.IsPasswordAutosaveEnabled = false;
+            s.AreDevToolsEnabled = false;
+            s.IsStatusBarEnabled = false;
+            s.IsZoomControlEnabled = false;
+            s.IsSwipeNavigationEnabled = false;
+            s.IsPinchZoomEnabled = false;
+        }
+
+        const string BlockReloadJs = """
+            window.addEventListener('keydown', function(e) {
+              const k = (e.key || '').toLowerCase();
+              if (k === 'f5' || k === 'f12' || ((e.ctrlKey || e.metaKey) && (k === 'r' || k === 'p' || k === 's' || k === 'u' || (e.shiftKey && k === 'i')))) {
+                e.preventDefault();
+                e.stopPropagation();
+                return false;
+              }
+            }, true);
+        """;
 
         var dockForm = new DockOverlayForm();
         dockForm.SetDockBounds("normal", false);
-        var dockWeb = new WebView2 { DefaultBackgroundColor = Color.FromArgb(8, 12, 18) };
+        var dockWeb = new WebView2 { DefaultBackgroundColor = appBg };
         dockForm.Controls.Add(dockWeb);
         dockForm.AttachWebView(dockWeb);
         dockForm.Load += async (_, _) =>
@@ -281,10 +416,8 @@ static class Program
                     "--renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --js-flags=--max-old-space-size=128");
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userData, opts);
                 await dockWeb.EnsureCoreWebView2Async(env);
-                dockWeb.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-                dockWeb.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
-                dockWeb.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                dockWeb.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                HardenWebView(dockWeb.CoreWebView2);
+                await dockWeb.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(BlockReloadJs);
                 dockWeb.CoreWebView2.WebMessageReceived += (_, e) =>
                 {
                     var m = e.TryGetWebMessageAsString();
@@ -292,6 +425,11 @@ static class Program
                     else if (m == "dock:collapse") dockForm.SetDockBounds("normal");
                     else if (m == "dock:tuck") dockForm.SetDockBounds("tuck");
                     else if (m == "dock:untuck") dockForm.SetDockBounds("normal");
+                    else if (m == "app:retry")
+                    {
+                        EnsureServerRunning();
+                        try { dockWeb.Source = new Uri("http://127.0.0.1:4173/?dock=1"); } catch { }
+                    }
                     else if (m.StartsWith("dock:bg:#"))
                     {
                         try
@@ -310,6 +448,18 @@ static class Program
                     }
                 };
                 dockWeb.NavigationStarting += (_, _) => { if (!IsPortOpen(4173)) EnsureServerRunning(); };
+                dockWeb.NavigationCompleted += async (_, e) =>
+                {
+                    if (e.IsSuccess) return;
+                    if (e.WebErrorStatus == Microsoft.Web.WebView2.Core.CoreWebView2WebErrorStatus.OperationCanceled) return;
+                    dockWeb.CoreWebView2.NavigateToString(OfflineHtml);
+                    await Task.Delay(1200);
+                    EnsureServerRunning();
+                    if (IsPortOpen(4173))
+                    {
+                        try { dockWeb.Source = new Uri("http://127.0.0.1:4173/?dock=1"); } catch { }
+                    }
+                };
                 dockWeb.Source = new Uri("http://127.0.0.1:4173/?dock=1");
             }
             catch { }
@@ -325,11 +475,9 @@ static class Program
                 "--renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --js-flags=--max-old-space-size=128");
             var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, userData, opts);
             await web.EnsureCoreWebView2Async(env);
-            web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-            web.CoreWebView2.Settings.IsGeneralAutofillEnabled = false;
-            web.CoreWebView2.Settings.AreDevToolsEnabled = false;
-            web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            HardenWebView(web.CoreWebView2);
             web.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true;
+            await web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(BlockReloadJs);
             form.Resize += (_, _) =>
             {
                 try
@@ -368,6 +516,11 @@ static class Program
                         form.Top += dy;
                     }
                 }
+                else if (msg == "app:retry")
+                {
+                    EnsureServerRunning();
+                    try { web.Source = new Uri("http://127.0.0.1:4173/"); } catch { }
+                }
                 else if (msg == "win:drag")
                 {
                     ReleaseCapture();
@@ -387,16 +540,31 @@ static class Program
                 if (!IsPortOpen(4173)) EnsureServerRunning();
             };
             int navRetries = 0;
+            bool showingOffline = false;
             web.NavigationCompleted += async (_, e) =>
             {
-                if (e.IsSuccess) { navRetries = 0; return; }
+                if (e.IsSuccess)
+                {
+                    if (!showingOffline) navRetries = 0;
+                    return;
+                }
                 if (e.WebErrorStatus == Microsoft.Web.WebView2.Core.CoreWebView2WebErrorStatus.OperationCanceled) return;
-                if (navRetries < 3)
+                if (!showingOffline)
+                {
+                    showingOffline = true;
+                    try { web.CoreWebView2.NavigateToString(OfflineHtml); } catch { }
+                }
+                if (navRetries < 12)
                 {
                     navRetries++;
                     EnsureServerRunning();
-                    await Task.Delay(350);
-                    try { web.Reload(); } catch { }
+                    await Task.Delay(1000);
+                    if (IsPortOpen(4173))
+                    {
+                        showingOffline = false;
+                        navRetries = 0;
+                        try { web.Source = new Uri("http://127.0.0.1:4173/"); } catch { }
+                    }
                 }
             };
             web.Source = new Uri("http://127.0.0.1:4173/");

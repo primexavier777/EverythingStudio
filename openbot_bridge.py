@@ -2,6 +2,7 @@ import json
 from paths import BASE_DIR, DASHBOARD_DIR, HOME
 import os
 import re
+import socket
 import sqlite3
 import sys
 import time
@@ -87,7 +88,16 @@ def save_plan(plan):
 
 
 def _is_freellmapi_online():
-    for port in (3001, 31415):
+    from urllib.parse import urlparse
+    ports = [3001, 31415]
+    try:
+        cfg = studio_tools.load_settings()
+        u = urlparse(_resolve_freellmapi_url(cfg))
+        if u.port and u.port not in ports:
+            ports.insert(0, u.port)
+    except Exception:
+        pass
+    for port in ports:
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=0.25):
                 return True
@@ -1819,6 +1829,55 @@ def _cmd_run_locked():
                 pass
 
         ag_info = agents.get(t.get("agent"), {})
+        raw_linked = ag_info.get("linkedApps") or []
+        linked_ids = [str(x).strip() for x in raw_linked if str(x).strip()] if isinstance(raw_linked, list) else []
+        linked_context_lines = []
+        linked_skill_blocks = []
+        linked_has_blender = False
+        if linked_ids:
+            try:
+                all_local_apps = studio_tools.get_local_apps_status().get("apps", [])
+            except Exception:
+                all_local_apps = []
+            app_map = {a.get("id"): a for a in all_local_apps if a.get("id")}
+            for lid in linked_ids:
+                linfo = app_map.get(lid)
+                if not linfo:
+                    linked_context_lines.append(f"- {lid}: katalogda bulunamadı")
+                    continue
+                if lid == "blender":
+                    linked_has_blender = True
+                installed = bool(linfo.get("installed"))
+                running = bool(linfo.get("running"))
+                is_skill = (linfo.get("kind") == "skill") or (linfo.get("installType") == "skill")
+                # SKILL.md içeriğini doğrudan sistem promptuna ekle
+                if is_skill and installed:
+                    sk_txt = studio_tools.read_skill_markdown(lid, max_chars=3000)
+                    if sk_txt:
+                        linked_skill_blocks.append(f"### Aktif Skill: {linfo.get('name', lid)} (id={lid})\n{sk_txt}")
+                # Kurulu olup çalışmayan bağlı uygulama varsa otomatik başlatmayı dene
+                elif installed and not running and linfo.get("installType") in ("winget", "pip", "archive"):
+                    try:
+                        lres = studio_tools.launch_local_app(lid)
+                        if lres.get("ok"):
+                            running = bool(lres.get("running") or lres.get("started"))
+                            if lid == "blender":
+                                time.sleep(1.5)
+                    except Exception:
+                        pass
+                if is_skill:
+                    status_txt = "SKILL.md aktif" if installed else "SKILL.md kurulu değil"
+                else:
+                    status_txt = "kurulu+çalışıyor" if (installed and running) else ("kurulu (kapalı)" if installed else "kurulu değil")
+                meta_parts = [status_txt]
+                if linfo.get("webUrl"):
+                    meta_parts.append(f"url={linfo['webUrl']}")
+                elif linfo.get("port"):
+                    meta_parts.append(f"port={linfo['port']}")
+                if linfo.get("installPath"):
+                    meta_parts.append(f"yol={linfo['installPath']}")
+                linked_context_lines.append(f"- {linfo.get('name', lid)} (id={lid}): {', '.join(meta_parts)}")
+
         sys_prompt = (
             f"Sen '{t.get('agent')}' rolündeki stüdyo AI ajanısın. "
             f"Uzmanlık: {ag_info.get('title', '')}. {ag_info.get('description', '')}\n"
@@ -1827,6 +1886,16 @@ def _cmd_run_locked():
             "Asla chat'e uzun kod blokları, .bat komutları, markdown tabloları veya öğretici rehber yapıştırma; "
             "sadece yapılan işi, varsa üretilen dosya yolunu ve sonucu yaz."
         )
+        if linked_context_lines:
+            sys_prompt += (
+                "\n\nBağlı Yerel Araçlar & Yetenekler (bu ajan için yetkilendirildi):\n"
+                + "\n".join(linked_context_lines)
+                + "\nGerektiğinde `install_local_app(app_id, 'status'/'launch'/'install')`, `app_control`, `list_files`, `read_file`, `run_command`"
+                + (", `blender_execute`" if linked_has_blender else "")
+                + " araçlarını gerçekten kullan."
+            )
+        if linked_skill_blocks:
+            sys_prompt += "\n\n" + "\n\n".join(linked_skill_blocks)
         user_prompt = (
             f"Faz: {ph.get('name', '')}\n"
             f"Görev: {t.get('title', '')}\n"
@@ -1839,16 +1908,8 @@ def _cmd_run_locked():
             raw_ag_model = (ag_info.get("model") or "").strip()
             chosen_agent_model = raw_ag_model if (raw_ag_model and raw_ag_model != "freellmapi/auto") else global_agent_model
             is_research_task = ("araştır" in ag_low) or any(k in tk_low for k in ("araştır", "web", "referans", "moodboard", "rakip"))
-            is_blender_task = ("blender" in ag_low) or ("birleştir" in tk_low) or ("fbx" in tk_low)
-            if is_research_task:
-                res, _, _, _, _, _, _ = call_planner_agent_loop(
-                    [{"role": "system", "content": sys_prompt + "\nGerekirse `web_search`, `web_fetch`, `browser_inspect` ve `list_files` araçlarını kullan."}, {"role": "user", "content": user_prompt}],
-                    temperature=0.3,
-                    max_tokens=700,
-                    preferred_model=chosen_agent_model,
-                    max_rounds=6,
-                )
-            elif is_blender_task:
+            is_blender_task = linked_has_blender or ("blender" in ag_low) or ("birleştir" in tk_low) or ("fbx" in tk_low)
+            if is_blender_task:
                 try:
                     st_b = studio_tools.tool_app_control("status", "blender")
                     if not st_b.get("running"):
@@ -1867,6 +1928,22 @@ def _cmd_run_locked():
                     ],
                     temperature=0.25,
                     max_tokens=900,
+                    preferred_model=chosen_agent_model,
+                    max_rounds=6,
+                )
+            elif linked_ids:
+                res, _, _, _, _, _, _ = call_planner_agent_loop(
+                    [{"role": "system", "content": sys_prompt + "\nBağlı yerel araçların durumunu kontrol edip görevi yerine getirmek için uygun araçları kullan."}, {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=800,
+                    preferred_model=chosen_agent_model,
+                    max_rounds=6,
+                )
+            elif is_research_task:
+                res, _, _, _, _, _, _ = call_planner_agent_loop(
+                    [{"role": "system", "content": sys_prompt + "\nGerekirse `web_search`, `web_fetch`, `browser_inspect` ve `list_files` araçlarını kullan."}, {"role": "user", "content": user_prompt}],
+                    temperature=0.3,
+                    max_tokens=700,
                     preferred_model=chosen_agent_model,
                     max_rounds=6,
                 )

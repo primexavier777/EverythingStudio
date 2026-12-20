@@ -1194,6 +1194,7 @@ STUDIO_TOOL_SCHEMAS = [
 ]
 
 LOCAL_APPS_DIR = os.path.join(BASE_DIR, r"LocalApps")
+LOCAL_SKILLS_DIR = os.path.join(BASE_DIR, r"Skills")
 _INSTALL_JOBS = {}
 _INSTALL_LOCK = threading.Lock()
 
@@ -1298,7 +1299,11 @@ LOCAL_APP_CATALOG = [
         "repoUrl": "https://www.audacityteam.org/download/windows/",
         "installType": "winget",
         "wingetId": "Audacity.Audacity",
-        "exePaths": [r"C:\Program Files\Audacity\Audacity.exe", r"C:\Program Files (x86)\Audacity\Audacity.exe"],
+        "exePaths": [
+            r"C:\Program Files\Audacity 4\bin\Audacity4.exe",
+            r"C:\Program Files\Audacity\Audacity.exe",
+            r"C:\Program Files (x86)\Audacity\Audacity.exe",
+        ],
     },
     {
         "id": "fooocus",
@@ -1418,6 +1423,10 @@ LOCAL_APP_CATALOG = [
         "installType": "winget",
         "wingetId": "GodotEngine.GodotEngine",
         "whichCmd": "godot",
+        "exePaths": [
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Packages", "GodotEngine.GodotEngine_Microsoft.Winget.Source_8wekyb3d8bbwe", "godot.exe"),
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WinGet", "Links", "godot.exe"),
+        ],
     },
     {
         "id": "prism",
@@ -1431,9 +1440,12 @@ LOCAL_APP_CATALOG = [
         "chips": ["MCP", "CLI", "Açık Kaynak"],
         "port": 0,
         "repoUrl": "https://github.com/FortoGraphy/prism-download-manager/releases",
-        "installType": "manual",
+        "installType": "archive",
+        "archiveUrl": "https://github.com/FortoGraphy/prism-download-manager/releases/download/v1.4.2/Prism-1.4.2-windows-x64-portable.zip",
+        "dirName": "Prism",
         "whichCmd": "prism-native-host",
         "exePaths": [
+            os.path.join(LOCAL_APPS_DIR, "Prism", "prism-native-host.exe"),
             os.path.join(os.environ.get("LOCALAPPDATA", ""), "Prism", "prism-native-host.exe"),
             os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Prism Download Manager", "prism-native-host.exe"),
         ],
@@ -1470,6 +1482,636 @@ LOCAL_APP_CATALOG = [
         "gitUrl": "https://github.com/BaaRai/ARTEX.git",
         "dirName": "ARTEX",
     },
+    {
+        "id": "rtk",
+        "name": "RTK (Rust Token Killer)",
+        "category": "llm",
+        "categoryLabel": "Araç & İndirme",
+        "icon": "⚡",
+        "badge": "CLI Proxy",
+        "desc": "Terminal çıktılarındaki (git, cargo, npm vb.) gereksiz gürültüyü kırpıp AI ajanlarına %60–90 daha az token ileten hızlı Rust CLI proxy.",
+        "requirements": "Rust / Cargo veya binary · CLI",
+        "chips": ["Token Tasarrufu", "Rust", "CLI"],
+        "port": 0,
+        "repoUrl": "https://github.com/rtk-ai/rtk",
+        "installType": "git",
+        "gitUrl": "https://github.com/rtk-ai/rtk.git",
+        "dirName": "rtk",
+        "whichCmd": "rtk",
+    },
+    {
+        "id": "openrig",
+        "name": "OpenRig (Çoklu Ajan Orkestrasyon)",
+        "category": "llm",
+        "categoryLabel": "Ajan & Orkestrasyon",
+        "icon": "🏗️",
+        "badge": "Multi-Agent",
+        "desc": "Kodlama ajanlarını deklaratif topoloji dosyaları, SQLite durumu ve görev kuyruklarıyla kalıcı takımlar halinde koordine eden orkestrasyon platformu.",
+        "requirements": "tmux / Linux-WSL · SQLite",
+        "chips": ["Orkestrasyon", "Multi-Agent", "Topoloji"],
+        "port": 0,
+        "repoUrl": "https://github.com/mvschwarz/openrig",
+        "installType": "git",
+        "gitUrl": "https://github.com/mvschwarz/openrig.git",
+        "dirName": "openrig",
+    },
+    {
+        "id": "deeptutor",
+        "name": "DeepTutor (Kişisel AI Öğretmen)",
+        "category": "llm",
+        "categoryLabel": "Eğitim & Araştırma",
+        "icon": "🎓",
+        "badge": "HKUDS",
+        "desc": "PDF, ders kitabı ve makalelerden bilgi tabanı kurarak adım adım problem çözen, sınav hazırlayan ve rehberli öğrenme sunan açık kaynak AI öğretmen.",
+        "requirements": "Python 3.10+ · LLM API veya yerel model",
+        "chips": ["Eğitim", "RAG", "Kişisel Asistan"],
+        "port": 0,
+        "repoUrl": "https://github.com/HKUDS/DeepTutor",
+        "installType": "git",
+        "gitUrl": "https://github.com/HKUDS/DeepTutor.git",
+        "dirName": "DeepTutor",
+    },
+    {
+        "id": "academic-research-skills",
+        "name": "Academic Research Skills",
+        "category": "llm",
+        "categoryLabel": "Eğitim & Araştırma",
+        "icon": "📚",
+        "badge": "Agent Skills",
+        "desc": "AI asistanları için derin araştırma, planlama, yazım, çoklu hakem incelemesi (peer review) ve revizyon akışlarını kapsayan akademik skill paketi.",
+        "requirements": "AI Coding Agent · Markdown Skills",
+        "chips": ["Akademik", "Araştırma", "Skills"],
+        "port": 0,
+        "repoUrl": "https://github.com/imbad0202/academic-research-skills",
+        "installType": "git",
+        "gitUrl": "https://github.com/imbad0202/academic-research-skills.git",
+        "dirName": "academic-research-skills",
+    },
+    {
+        "id": "minimind",
+        "name": "MiniMind (Sıfırdan LLM Eğitimi)",
+        "category": "llm",
+        "categoryLabel": "Eğitim & Araştırma",
+        "icon": "🧠",
+        "badge": "PyTorch",
+        "desc": "Tüketici GPU'larında saatler içinde sıfırdan küçük LLM (64M–108M parametre; pretraining, SFT, LoRA, MoE) eğitmeyi öğreten hafif açık kaynak proje.",
+        "requirements": "Python / PyTorch · GPU önerilir",
+        "chips": ["LLM Eğitimi", "LoRA", "MoE"],
+        "port": 0,
+        "repoUrl": "https://github.com/jingyaogong/minimind",
+        "installType": "git",
+        "gitUrl": "https://github.com/jingyaogong/minimind.git",
+        "dirName": "minimind",
+    },
+    {
+        "id": "invidious",
+        "name": "Invidious (Gizlilik Odaklı YouTube)",
+        "category": "llm",
+        "categoryLabel": "Araç & İndirme",
+        "icon": "📺",
+        "badge": "Crystal",
+        "desc": "Reklamsız, takipçisiz, Google hesabı ve resmi YouTube API'si gerektirmeyen açık kaynak alternatif YouTube ön yüzü.",
+        "requirements": "Docker / Crystal · PostgreSQL",
+        "chips": ["YouTube", "Gizlilik", "Self-Hosted"],
+        "port": 3000,
+        "repoUrl": "https://github.com/iv-org/invidious",
+        "installType": "git",
+        "gitUrl": "https://github.com/iv-org/invidious.git",
+        "dirName": "invidious",
+    },
+    {
+        "id": "graphify",
+        "name": "Graphify (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🕸️",
+        "badge": "SKILL.md",
+        "desc": "Kod tabanını, dokümanları ve ilişkileri kalıcı bilgi grafiğine (knowledge graph) dönüştürüp sorgulama yeteneği ekler.",
+        "requirements": "Markdown Skill · Yerel/Global SKILL.md",
+        "chips": ["SKILL.md", "Knowledge Graph", "Kod Analizi"],
+        "port": 0,
+        "repoUrl": "https://github.com/safishamsi/graphify",
+        "installType": "skill",
+        "dirName": "graphify",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\graphify\SKILL.md",
+    },
+    # --- AI Ajan SKILL.md Paketleri ---
+    {
+        "id": "handoff-skill",
+        "name": "Handoff (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "📋",
+        "badge": "SKILL.md",
+        "desc": "Uzun sohbetlerde bağlam dolduğunda 6 başlıklı handoff.md devir teslim dosyası üreterek sıfır kayıpla devam ettirir.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Devir Teslim", "Context"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "handoff",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\handoff\SKILL.md",
+    },
+    {
+        "id": "planning-and-research",
+        "name": "Planning & Research (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🗺️",
+        "badge": "SKILL.md",
+        "desc": "Çok fazlı araştırma, teknik mimari tasarım, yol haritası çıkarma ve prompt mühendisliği iş akışı.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Planlama", "Mimari"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "planning-and-research",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\planning-and-research\SKILL.md",
+    },
+    {
+        "id": "impeccable-ui",
+        "name": "Impeccable UI (SKILL.md)",
+        "kind": "skill",
+        "category": "image",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "✨",
+        "badge": "SKILL.md",
+        "desc": "Frontend UI/UX tasarım, hiyerarşi, tipografi, renk, animasyon ve erişilebilirlik denetim yeteneği.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "UI/UX", "Tasarım"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "impeccable",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\impeccable\SKILL.md",
+    },
+    {
+        "id": "deep-research-skill",
+        "name": "Deep Research (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🔬",
+        "badge": "SKILL.md",
+        "desc": "Çok kaynaklı doğrulama, literatür taraması, karşılaştırmalı sentez ve yapılandırılmış rapor üretimi.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Araştırma", "Sentez"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "deep-research",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\deep-research\SKILL.md",
+    },
+    {
+        "id": "awesome-design-md",
+        "name": "Awesome Design.md (SKILL.md)",
+        "kind": "skill",
+        "category": "image",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🎨",
+        "badge": "SKILL.md",
+        "desc": "134 popüler marka tasarım sistemi referansı ile tutarlı renk paleti, tipografi ve boşluk kuralları.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Design System", "Tema"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "awesome-design-md",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\awesome-design-md\SKILL.md",
+    },
+    # --- Python AI / Medya / Kod / Otomasyon Araçları ---
+    {
+        "id": "edge-tts",
+        "name": "Edge-TTS (Ücretsiz Doğal Ses)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🗣️",
+        "badge": "Hafif TTS",
+        "desc": "GPU gerektirmeden doğal Türkçe/İngilizce nöral seslendirme üreten hızlı Python TTS aracı.",
+        "requirements": "Python pip · İnternet",
+        "chips": ["Türkçe", "TTS", "GPU Gerekmez"],
+        "port": 0,
+        "repoUrl": "https://github.com/rany2/edge-tts",
+        "installType": "pip",
+        "pipPkg": "edge-tts",
+        "pipCheck": "edge-tts",
+    },
+    {
+        "id": "faster-whisper",
+        "name": "Faster-Whisper (Yerel STT)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🎙️",
+        "badge": "CTranslate2",
+        "desc": "Ses kayıtlarını ve videoları hızlı ve doğru şekilde metne dönüştüren yerel konuşma tanıma motoru.",
+        "requirements": "Python pip · CPU/GPU",
+        "chips": ["STT", "Whisper", "Yerel"],
+        "port": 0,
+        "repoUrl": "https://github.com/SYSTRAN/faster-whisper",
+        "installType": "pip",
+        "pipPkg": "faster-whisper",
+        "pipCheck": "faster-whisper",
+    },
+    {
+        "id": "yt-dlp",
+        "name": "yt-dlp (Medya İndirici)",
+        "category": "audio",
+        "categoryLabel": "Araç & İndirme",
+        "icon": "📥",
+        "badge": "CLI Aracı",
+        "desc": "Referans video, ses efekti ve eğitim içeriklerini yüksek kalitede indirmek için standart CLI aracı.",
+        "requirements": "Python pip",
+        "chips": ["Video", "Ses", "CLI"],
+        "port": 0,
+        "repoUrl": "https://github.com/yt-dlp/yt-dlp",
+        "installType": "pip",
+        "pipPkg": "yt-dlp",
+        "pipCheck": "yt-dlp",
+    },
+    {
+        "id": "pillow",
+        "name": "Pillow (Görsel İşleme)",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "🖼️",
+        "badge": "Python LIB",
+        "desc": "Texture boyutlandırma, sprite kesme, ikon dönüştürme ve görsel optimizasyon için temel kütüphane.",
+        "requirements": "Python pip",
+        "chips": ["Texture", "Sprite", "PNG/WebP"],
+        "port": 0,
+        "repoUrl": "https://python-pillow.org/",
+        "installType": "pip",
+        "pipPkg": "Pillow",
+        "pipCheck": "pillow",
+    },
+    {
+        "id": "rembg",
+        "name": "Rembg (Arka Plan Silici)",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "✂️",
+        "badge": "AI Cutout",
+        "desc": "Konsept çizimleri, eşya ve karakter görsellerinin arka planını otomatik temizleyip şeffaf PNG üretir.",
+        "requirements": "Python pip · ONNX",
+        "chips": ["BG Remove", "Sprite", "PNG"],
+        "port": 0,
+        "repoUrl": "https://github.com/danielgatis/rembg",
+        "installType": "pip",
+        "pipPkg": "rembg",
+        "pipCheck": "rembg",
+    },
+    {
+        "id": "trimesh",
+        "name": "Trimesh (3D Mesh Analiz)",
+        "category": "3d",
+        "categoryLabel": "3D & Motor",
+        "icon": "📐",
+        "badge": "GLB/OBJ/STL",
+        "desc": "3D modellerde üçgen sayısı, bounding box, normaller ve GLB/OBJ/STL dönüşümlerini kodla denetler.",
+        "requirements": "Python pip",
+        "chips": ["3D", "GLB", "Geometri"],
+        "port": 0,
+        "repoUrl": "https://github.com/mikedh/trimesh",
+        "installType": "pip",
+        "pipPkg": "trimesh",
+        "pipCheck": "trimesh",
+    },
+    {
+        "id": "pytest",
+        "name": "Pytest (Otomatik Test)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "🧪",
+        "badge": "Test",
+        "desc": "Ajanların ve stüdyo scriptlerinin birim/entegrasyon testlerini çalıştırıp raporlamasını sağlar.",
+        "requirements": "Python pip",
+        "chips": ["QA", "Unit Test", "Python"],
+        "port": 0,
+        "repoUrl": "https://docs.pytest.org/",
+        "installType": "pip",
+        "pipPkg": "pytest",
+        "pipCheck": "pytest",
+    },
+    {
+        "id": "ruff",
+        "name": "Ruff (Hızlı Linter/Formatter)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "⚡",
+        "badge": "Rust CLI",
+        "desc": "Python kodunda stil, bug ve kullanılmayan import denetimini milisaniyeler içinde yapar.",
+        "requirements": "Python pip",
+        "chips": ["Linter", "Formatter", "QA"],
+        "port": 0,
+        "repoUrl": "https://github.com/astral-sh/ruff",
+        "installType": "pip",
+        "pipPkg": "ruff",
+        "pipCheck": "ruff",
+    },
+    {
+        "id": "playwright-py",
+        "name": "Playwright (Tarayıcı Otomasyon)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "🎭",
+        "badge": "E2E Test",
+        "desc": "Web arayüzlerini otomatik test etme, ekran görüntüsü alma ve JS renderlı sayfaları okuma aracı.",
+        "requirements": "Python pip",
+        "chips": ["Browser", "E2E", "QA"],
+        "port": 0,
+        "repoUrl": "https://playwright.dev/python/",
+        "installType": "pip",
+        "pipPkg": "playwright",
+        "pipCheck": "playwright",
+    },
+    {
+        "id": "ddgs",
+        "name": "DDGS (Ücretsiz Web Arama)",
+        "category": "llm",
+        "categoryLabel": "Eğitim & Araştırma",
+        "icon": "🔎",
+        "badge": "API-siz",
+        "desc": "API anahtarı gerektirmeden DuckDuckGo üzerinden web, haber ve görsel arama sonuçları getirir.",
+        "requirements": "Python pip",
+        "chips": ["Search", "API-siz", "Araştırma"],
+        "port": 0,
+        "repoUrl": "https://github.com/deedy5/ddgs",
+        "installType": "pip",
+        "pipPkg": "ddgs",
+        "pipCheck": "ddgs",
+    },
+    {
+        "id": "uv-pkg",
+        "name": "uv (Ultra Hızlı Paket Yöneticisi)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "🚀",
+        "badge": "Rust CLI",
+        "desc": "pip'e göre 10-100x daha hızlı Python sanal ortam ve bağımlılık kurulum aracı.",
+        "requirements": "Python pip",
+        "chips": ["Python", "Rust", "Hızlı"],
+        "port": 0,
+        "repoUrl": "https://github.com/astral-sh/uv",
+        "installType": "pip",
+        "pipPkg": "uv",
+        "pipCheck": "uv",
+    },
+    {
+        "id": "openai-whisper",
+        "name": "OpenAI Whisper (Yerel STT)",
+        "category": "audio",
+        "categoryLabel": "Ses & TTS",
+        "icon": "🔊",
+        "badge": "PyTorch",
+        "desc": "Çok dilli yüksek doğrulukta yerel konuşma tanıma ve altyazı (SRT/VTT) üretim modeli.",
+        "requirements": "Python pip · PyTorch",
+        "chips": ["STT", "Altyazı", "Çok Dilli"],
+        "port": 0,
+        "repoUrl": "https://github.com/openai/whisper",
+        "installType": "pip",
+        "pipPkg": "openai-whisper",
+        "pipCheck": "openai-whisper",
+    },
+    # --- Açık Kaynak Git Araçları & MCP Köprüleri ---
+    {
+        "id": "promptfoo",
+        "name": "Promptfoo (LLM Eval & Test)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "📊",
+        "badge": "Eval",
+        "desc": "AI ajan promptlarını, model kalitesini ve güvenlik/hallucination risklerini karşılaştırmalı test eder.",
+        "requirements": "Node.js / Git",
+        "chips": ["LLM Eval", "Test", "QA"],
+        "port": 0,
+        "repoUrl": "https://github.com/promptfoo/promptfoo",
+        "installType": "git",
+        "gitUrl": "https://github.com/promptfoo/promptfoo.git",
+        "dirName": "promptfoo",
+    },
+    {
+        "id": "gitleaks",
+        "name": "Gitleaks (Gizli Anahtar Tarayıcı)",
+        "category": "llm",
+        "categoryLabel": "Geliştirme & QA",
+        "icon": "🛡️",
+        "badge": "Güvenlik",
+        "desc": "Kod depolarında API key, token ve parola sızıntılarını commit öncesi tespit eden güvenlik aracı.",
+        "requirements": "Git / CLI",
+        "chips": ["Security", "Secret Scan", "Git"],
+        "port": 0,
+        "repoUrl": "https://github.com/gitleaks/gitleaks",
+        "installType": "git",
+        "gitUrl": "https://github.com/gitleaks/gitleaks.git",
+        "dirName": "gitleaks",
+    },
+    {
+        "id": "godot-mcp",
+        "name": "Godot MCP (Oyun Motoru Köprüsü)",
+        "category": "3d",
+        "categoryLabel": "3D & Motor",
+        "icon": "🔌",
+        "badge": "MCP",
+        "desc": "AI ajanlarının Godot sahne ağacını, scriptlerini ve editörünü MCP üzerinden yönetmesini sağlar.",
+        "requirements": "Godot + Node.js",
+        "chips": ["MCP", "Godot", "Oyun Motoru"],
+        "port": 0,
+        "repoUrl": "https://github.com/Coding-Solo/godot-mcp",
+        "installType": "git",
+        "gitUrl": "https://github.com/Coding-Solo/godot-mcp.git",
+        "dirName": "godot-mcp",
+    },
+    {
+        "id": "blender-mcp",
+        "name": "Blender MCP (3D AI Köprüsü)",
+        "category": "3d",
+        "categoryLabel": "3D & Motor",
+        "icon": "🧩",
+        "badge": "MCP",
+        "desc": "AI ajanlarının Blender içinde sahne, obje, materyal ve export işlemlerini doğrudan yürütmesini sağlar.",
+        "requirements": "Blender + Python",
+        "chips": ["MCP", "Blender", "3D"],
+        "port": 9876,
+        "repoUrl": "https://github.com/ahujasid/blender-mcp",
+        "installType": "git",
+        "gitUrl": "https://github.com/ahujasid/blender-mcp.git",
+        "dirName": "blender-mcp",
+    },
+    {
+        "id": "comfyui-manager",
+        "name": "ComfyUI Manager (Eklenti Yöneticisi)",
+        "category": "image",
+        "categoryLabel": "Görsel Üretim",
+        "icon": "🧰",
+        "badge": "ComfyUI",
+        "desc": "ComfyUI için eksik custom node ve modelleri tek tıkla indirip güncellemeyi sağlayan eklenti yöneticisi.",
+        "requirements": "ComfyUI",
+        "chips": ["ComfyUI", "Nodes", "Otomatik"],
+        "port": 0,
+        "repoUrl": "https://github.com/ltdrdata/ComfyUI-Manager",
+        "installType": "git",
+        "gitUrl": "https://github.com/ltdrdata/ComfyUI-Manager.git",
+        "dirName": "ComfyUI-Manager",
+    },
+    # --- Ek AI Ajan SKILL.md Paketleri (Tasarım / Oyun / Kod / 3D / Araştırma) ---
+    {
+        "id": "hallmark-design",
+        "name": "Hallmark Design (SKILL.md)",
+        "kind": "skill",
+        "category": "image",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🏛️",
+        "badge": "SKILL.md",
+        "desc": "AI-şablon gibi durmayan, özgün tipografi ve görsel kimliğe sahip web/uygulama arayüzleri tasarlar.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Tasarım", "Web UI"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "hallmark",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\hallmark\SKILL.md",
+    },
+    {
+        "id": "code-review-skill",
+        "name": "Code Review (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🧐",
+        "badge": "SKILL.md",
+        "desc": "Kod, PR, güvenlik ve kalite denetimi için yapılandırılmış bulgu ve düzeltme önerisi iş akışı.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "QA", "Security"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "code-review",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\coderabbit\skills\code-review\SKILL.md",
+    },
+    {
+        "id": "context7-docs",
+        "name": "Context7 Docs (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "📖",
+        "badge": "SKILL.md",
+        "desc": "Güncel kütüphane, framework ve API dokümantasyonunu doğrulayarak kod üretme iş akışı.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Docs", "API"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "context7-mcp",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\context7\skills\context7-mcp\SKILL.md",
+    },
+    {
+        "id": "using-unity-skill",
+        "name": "Unity Dev Suite (SKILL.md)",
+        "kind": "skill",
+        "category": "3d",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🎮",
+        "badge": "SKILL.md",
+        "desc": "Unity oyun geliştirme (gameplay, grafik, UI, performans, multiplayer, build) uzmanlık rehberi.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Unity", "C#"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "using-unity",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\unity\skills\using-unity\SKILL.md",
+    },
+    {
+        "id": "trello-use-skill",
+        "name": "Trello Workflow (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🗂️",
+        "badge": "SKILL.md",
+        "desc": "Trello panoları, kartlar, kontrol listeleri ve sprint tarihlerini hatasız yönetme kuralları.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Trello", "Planlama"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "trello-use",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\trello\skills\trello-use\SKILL.md",
+    },
+    {
+        "id": "tripo-3d-skill",
+        "name": "Tripo 3D Pipeline (SKILL.md)",
+        "kind": "skill",
+        "category": "3d",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🗿",
+        "badge": "SKILL.md",
+        "desc": "Metin/görselden 3D model üretimi, doku, rig, animasyon ve export iş akışı rehberi.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "3D", "Rig/Export"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "tripo-studio-mcp",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\plugins\tripo-studio-mcp\skills\tripo-studio-mcp\SKILL.md",
+    },
+    {
+        "id": "academic-paper-skill",
+        "name": "Academic Paper (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "📝",
+        "badge": "SKILL.md",
+        "desc": "Yapılandırılmış teknik/akademik rapor, alıntı doğrulama ve revizyon yazım hattı.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Yazım", "Rapor"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "academic-paper",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-paper\SKILL.md",
+    },
+    {
+        "id": "academic-reviewer-skill",
+        "name": "Multi-Perspective Reviewer (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "⚖️",
+        "badge": "SKILL.md",
+        "desc": "5 perspektifli eleştirel değerlendirme ve devil's advocate mantık denetimi yeteneği.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Eleştiri", "QA"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "academic-paper-reviewer",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-paper-reviewer\SKILL.md",
+    },
+    {
+        "id": "academic-pipeline-skill",
+        "name": "Research Pipeline (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🔄",
+        "badge": "SKILL.md",
+        "desc": "Araştırma → yazım → doğrulama → inceleme → revizyon uçtan uca orkestrasyon akışı.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Pipeline", "Araştırma"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "academic-pipeline",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\academic-pipeline\SKILL.md",
+    },
+    {
+        "id": "sr-screener-skill",
+        "name": "Systematic Screener (SKILL.md)",
+        "kind": "skill",
+        "category": "llm",
+        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
+        "icon": "🔎",
+        "badge": "SKILL.md",
+        "desc": "Kaynak ve belgeleri tanımlı kriterlere göre çift aşamalı eleme ve filtreleme protokolü.",
+        "requirements": "Markdown Skill",
+        "chips": ["SKILL.md", "Eleme", "Araştırma"],
+        "port": 0,
+        "installType": "skill",
+        "dirName": "sr-screener",
+        "skillSource": r"C:\Users\Little FAKO\.gemini\config\skills\sr-screener\SKILL.md",
+    },
 ]
 
 
@@ -1503,6 +2145,11 @@ def _detect_local_app(app):
             installed = True
             install_path = p
         running = running or bool(tool_app_control("status", "blender").get("running"))
+    elif app.get("installType") == "skill":
+        skill_md = os.path.join(LOCAL_SKILLS_DIR, app.get("dirName") or aid, "SKILL.md")
+        if os.path.isfile(skill_md):
+            installed = True
+            install_path = skill_md
     elif app.get("installType") == "pip":
         installed = _is_pip_installed(app.get("pipCheck") or app.get("pipPkg"))
         install_path = sys.executable if installed else ""
@@ -1531,6 +2178,37 @@ def _detect_local_app(app):
     return installed, running, install_path
 
 
+def _find_skill_md_path(app):
+    if not app:
+        return ""
+    dir_name = app.get("dirName") or app.get("id") or ""
+    cands = [
+        os.path.join(LOCAL_SKILLS_DIR, dir_name, "SKILL.md"),
+        os.path.join(LOCAL_APPS_DIR, dir_name, "SKILL.md"),
+    ]
+    for p in cands:
+        if p and os.path.isfile(p):
+            return p
+    return ""
+
+
+def read_skill_markdown(app_id, max_chars=3500):
+    app = next((a for a in LOCAL_APP_CATALOG if a["id"] == app_id), None)
+    if not app:
+        return ""
+    p = _find_skill_md_path(app)
+    if not p:
+        return ""
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            txt = f.read().strip()
+        if len(txt) > max_chars:
+            txt = txt[:max_chars].rstrip() + "\n... [SKILL.md kısaltıldı]"
+        return txt
+    except Exception:
+        return ""
+
+
 def get_local_apps_status():
     items = []
     with _INSTALL_LOCK:
@@ -1539,12 +2217,14 @@ def get_local_apps_status():
         installed, running, install_path = _detect_local_app(app)
         job = jobs_snap.get(app["id"])
         item = dict(app)
+        item["kind"] = app.get("kind") or ("skill" if app.get("installType") == "skill" else "app")
+        item["skillPath"] = _find_skill_md_path(app)
         item["installed"] = installed
         item["running"] = running
         item["installPath"] = install_path
         item["job"] = job
         items.append(item)
-    return {"ok": True, "apps": items, "installRoot": LOCAL_APPS_DIR}
+    return {"ok": True, "apps": items, "installRoot": LOCAL_APPS_DIR, "skillsRoot": LOCAL_SKILLS_DIR}
 
 
 def _set_job(app_id, **kw):
@@ -1559,10 +2239,33 @@ def _run_install_worker(app):
     itype = app.get("installType")
     try:
         os.makedirs(LOCAL_APPS_DIR, exist_ok=True)
-        if itype == "winget":
+        if itype == "skill":
+            os.makedirs(LOCAL_SKILLS_DIR, exist_ok=True)
+            target_dir = os.path.join(LOCAL_SKILLS_DIR, app.get("dirName") or aid)
+            os.makedirs(target_dir, exist_ok=True)
+            target_md = os.path.join(target_dir, "SKILL.md")
+            src_md = app.get("skillSource") or ""
+            _set_job(aid, state="installing", pct=30, stage="SKILL.md kuruluyor...", log=target_md)
+            if src_md and os.path.isfile(src_md):
+                shutil.copy2(src_md, target_md)
+            elif app.get("skillContent"):
+                with open(target_md, "w", encoding="utf-8") as f:
+                    f.write(app["skillContent"])
+            elif app.get("gitUrl"):
+                cmd = ["git", "clone", "--depth", "1", app["gitUrl"], target_dir]
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000)
+                rc = proc.wait()
+                if rc != 0:
+                    _set_job(aid, state="error", pct=0, stage="Skill git klonlama hatası", error=f"Çıkış kodu: {rc}")
+                    return
+            else:
+                _set_job(aid, state="error", pct=0, stage="SKILL.md kaynağı bulunamadı", error=src_md or "skillSource/skillContent eksik")
+                return
+            _set_job(aid, state="done", pct=100, stage="SKILL.md kurulumu tamamlandı", log=target_md, error="")
+        elif itype == "winget":
             _set_job(aid, state="installing", pct=15, stage="Winget ile kuruluyor...", log=f"winget install {app['wingetId']}")
             proc = subprocess.Popen(
-                ["winget", "install", "--id", app["wingetId"], "-e", "--accept-package-agreements", "--accept-source-agreements", "--silent"],
+                ["winget", "install", "--id", app["wingetId"], "-e", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements", "--silent"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", creationflags=0x08000000
             )
             last_line = ""
