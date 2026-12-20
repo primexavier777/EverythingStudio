@@ -6,7 +6,8 @@ Ayarlanmamışsa varsayılan: uygulamanın kendi klasörü (ör. D:\\EverythingS
 import os
 
 DASHBOARD_DIR = os.path.dirname(os.path.abspath(__file__))
-BASE_DIR = os.environ.get("EVERYTHING_STUDIO_HOME") or DASHBOARD_DIR
+_DEFAULT_BASE = os.path.dirname(DASHBOARD_DIR) if os.path.basename(DASHBOARD_DIR).lower() == "core" else DASHBOARD_DIR
+BASE_DIR = os.environ.get("EVERYTHING_STUDIO_HOME") or _DEFAULT_BASE
 HOME = os.path.expanduser("~")
 PROJECTS_DIR = os.path.join(BASE_DIR, "Projects")
 

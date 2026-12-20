@@ -179,6 +179,9 @@ static class Program
             {
                 if (File.Exists(Path.Combine(dir, "server.py")) || File.Exists(Path.Combine(dir, "server.ps1")))
                     return dir;
+                var coreDir = Path.Combine(dir, "core");
+                if (File.Exists(Path.Combine(coreDir, "server.py")) || File.Exists(Path.Combine(coreDir, "server.ps1")))
+                    return coreDir;
                 var parent = Directory.GetParent(dir);
                 if (parent == null) break;
                 dir = parent.FullName;
