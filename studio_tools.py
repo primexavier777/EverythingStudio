@@ -889,6 +889,34 @@ STUDIO_TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "manage_studio_agent",
+            "description": "Stüdyoda yeni uzman AI ajanı oluşturur, mevcut ajanları listeler, günceller veya açıp kapatır. Kullanıcı projesini/derdini anlatıp veya kullandığı programları sayıp 'buna göre ajan hazırla / oluştur' dediğinde kullan.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["list", "create", "update", "toggle"],
+                        "description": "list: mevcut ajanları gör, create: yeni ajan oluştur, update: mevcut ajanı güncelle, toggle: aç/kapat",
+                    },
+                    "id": {"type": "string", "description": "Güncelleme/toggle için ajan ID (opsiyonel)"},
+                    "name": {"type": "string", "description": "Kısa, net ajan adı (örn: 'Unreal Oynanış Mimarı', 'Blender Prop Sanatçısı')"},
+                    "title": {"type": "string", "description": "Ajanın rol başlığı / uzmanlık özeti"},
+                    "description": {"type": "string", "description": "Ajanın ayrıntılı sistem talimatı (hangi programları kullandığı, sorumlulukları, Türkçe/kısa yanıt kuralı)"},
+                    "linked_apps": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Bağlı programlar (örn: ['blender', 'unreal', 'unity', 'roblox', 'godot', 'swarmui', 'comfyui', 'modly'])",
+                    },
+                    "model": {"type": "string", "description": "Opsiyonel özel model ID (boş bırakılırsa varsayılan kullanılır)"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_dashboard_page",
             "description": "Durum Panosu sol menüsünde yeni bir özel sayfa/sekme açar veya günceller (GDD, Sprint panosu, rapor, tasarım sayfası vb.). Zengin HTML içerik verebilirsin (inline style desteklenir, script etiketi olmadan).",
             "parameters": {
@@ -2597,6 +2625,36 @@ def execute_tool(name, args):
             )
         if name == "trello_create_list":
             return tool_trello_create_list(args["board"], args["name"], args.get("pos", "bottom"))
+        if name == "manage_studio_agent":
+            import openbot_bridge as _ob
+            act = (args.get("action") or "list").strip().lower()
+            if act == "list":
+                cur = _ob.read_openbot_agents()
+                return {
+                    "ok": True,
+                    "count": len(cur),
+                    "agents": [
+                        {
+                            "id": a.get("id"),
+                            "name": a.get("name"),
+                            "title": a.get("title"),
+                            "enabled": a.get("enabled", True) is not False,
+                            "linkedApps": a.get("linkedApps") or [],
+                        }
+                        for a in cur
+                    ],
+                }
+            if act not in ("create", "update", "toggle"):
+                return {"ok": False, "error": "Desteklenmeyen ajan işlemi (sadece list/create/update/toggle)."}
+            return _ob.manage_studio_agent({
+                "action": act,
+                "id": args.get("id", ""),
+                "name": args.get("name", ""),
+                "title": args.get("title", ""),
+                "description": args.get("description", ""),
+                "linkedApps": args.get("linked_apps") if isinstance(args.get("linked_apps"), list) else None,
+                "model": args.get("model", ""),
+            })
         if name == "create_dashboard_page":
             return tool_create_dashboard_page(args["title"], args.get("subtitle", ""), args.get("icon", "📄"), args.get("content_html", ""))
         if name == "list_dashboard_pages":

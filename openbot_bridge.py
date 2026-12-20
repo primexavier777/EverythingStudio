@@ -1103,7 +1103,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
             "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
             "indir", "plan", "görev", "kod", "listele", "oku", "web", "internet", "kaynak",
-            "/browse", "/browser", "/research", "/goal", "http://", "https://",
+            "/browse", "/browser", "/research", "/goal", "http://", "https://", "ajan", "agent", "ekip", "rol",
         )
         _wants_tools = any(h in last_user_txt for h in _tool_hints)
         last_gerr = None
@@ -1673,6 +1673,7 @@ def cmd_chat(payload):
         + "ARAÇ YETKİLERİN (DOĞRUDAN KULLANABİLİRSİN):\n"
         "- Kullanıcı Trello hakkında soru sorduğunda veya 'Trello'ya bak / güncelle / kart aç / taşı / tamamla' dediğinde MUTLAKA `trello_sync_and_read`, `trello_create_card`, `trello_update_card`, `trello_create_list` araçlarını kullan; böylece kullanıcının Trello'da yaptığı son değişiklikleri anlık görürsün.\n"
         "- Kullanıcı 'yeni sayfa aç / dashboard sayfası oluştur / GDD sayfası yap' dediğinde `create_dashboard_page` aracını kullanarak sol menüde yeni sayfa aç.\n"
+        "- Kullanıcı derdini/projesini anlatıp veya kullandığı programları (Blender, Unreal, Unity, Roblox, Godot, SwarmUI, ComfyUI, Modly vb.) sayıp ajan kurmanı istediğinde `manage_studio_agent` aracını kullan (`action: 'list'` ile mevcutlara bak, ardından `action: 'create'` ile `name`, `title`, `description` ve `linked_apps` vererek ihtiyacına özel uzman ajanları doğrudan oluştur).\n"
         "- Proje dosyalarına bakmak, doküman/kod yazmak veya komut çalıştırmak için `list_files`, `read_file`, `write_file`, `run_command` araçlarını kullan.\n"
         "- Gerektiğinde Blender, Modly, Roblox Studio, Unity, Unreal gibi programları açmak, kapatmak veya açık mı diye kontrol etmek için `app_control` aracını kullan.\n"
         "- İnternette güncel bilgi, API dokümanı, oyun mekaniği/referans araştırmak için `web_search`, `web_fetch` ve gerçek tarayıcıyla (JS + ekran görüntüsü) incelemek için `browser_inspect` araçlarını kullan.\n"
