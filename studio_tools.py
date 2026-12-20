@@ -917,6 +917,26 @@ STUDIO_TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "save_project_memory",
+            "description": "Aktif projenin kalıcı hafızasına (`PROJECT_MEMORY.md`) karar, kural, tarz, motor veya hedef kaydeder ya da mevcut hafızayı okur. Böylece tüm modeller ve uzman ajanlar bu bilgiyi sonraki sohbet ve görevlerde hatırlar.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["read", "append", "replace"],
+                        "description": "read: hafızayı oku, append: yeni madde ekle, replace: hafızayı güncelle",
+                    },
+                    "project": {"type": "string", "description": "Hedef proje adı (örn: 'MechForge', 'Genel Stüdyo')"},
+                    "content": {"type": "string", "description": "Kaydedilecek kısa, net karar/kural/özet (append/replace için)"},
+                },
+                "required": ["action", "project"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_dashboard_page",
             "description": "Durum Panosu sol menüsünde yeni bir özel sayfa/sekme açar veya günceller (GDD, Sprint panosu, rapor, tasarım sayfası vb.). Zengin HTML içerik verebilirsin (inline style desteklenir, script etiketi olmadan).",
             "parameters": {
@@ -2655,6 +2675,16 @@ def execute_tool(name, args):
                 "linkedApps": args.get("linked_apps") if isinstance(args.get("linked_apps"), list) else None,
                 "model": args.get("model", ""),
             })
+        if name == "save_project_memory":
+            import openbot_bridge as _ob
+            act = (args.get("action") or "read").strip().lower()
+            proj = (args.get("project") or "Genel Stüdyo").strip()
+            if act == "read":
+                txt = _ob.load_project_memory(proj, max_chars=4000)
+                return {"ok": True, "project": proj, "path": _ob.get_project_memory_path(proj), "content": txt}
+            if act in ("append", "replace"):
+                return _ob.save_project_memory(proj, args.get("content", ""), mode=act)
+            return {"ok": False, "error": "Desteklenmeyen işlem (read/append/replace)."}
         if name == "create_dashboard_page":
             return tool_create_dashboard_page(args["title"], args.get("subtitle", ""), args.get("icon", "📄"), args.get("content_html", ""))
         if name == "list_dashboard_pages":

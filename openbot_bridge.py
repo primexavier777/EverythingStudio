@@ -16,6 +16,7 @@ from datetime import datetime
 AGENTS_PATH = os.path.join(BASE_DIR, r"Projects\studio_agents.json")
 PLAN_PATH = os.path.join(BASE_DIR, r"Projects\studio_plan.json")
 CHAT_PATH = os.path.join(BASE_DIR, r"Projects\studio_chats.json")
+PROJECT_MEMORIES_DIR = os.path.join(BASE_DIR, r"Projects\memory")
 USAGE_STATS_PATH = os.path.join(BASE_DIR, r"Projects\usage_stats.json")
 RUN_LOCK_PATH = os.path.join(BASE_DIR, r"Projects\studio_run.lock")
 AG_CONFIG_PATH = os.path.join(HOME, r".antigravity_tools\gui_config.json")
@@ -67,6 +68,125 @@ if hasattr(sys.stdin, "reconfigure"):
 
 def now_str():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _safe_project_slug(project):
+    raw = (project or "genel-studyo").strip().lower()
+    tr_map = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosucgiosu")
+    raw = raw.translate(tr_map)
+    slug = re.sub(r"[^a-z0-9_-]+", "-", raw).strip("-_")
+    return slug[:64] or "genel-studyo"
+
+
+def get_project_memory_path(project):
+    slug = _safe_project_slug(project)
+    return os.path.join(PROJECT_MEMORIES_DIR, slug, "PROJECT_MEMORY.md")
+
+
+def load_project_memory(project, max_chars=2400):
+    candidates = [get_project_memory_path(project)]
+    proj_name = (project or "").strip()
+    if proj_name and proj_name.lower() != "genel stüdyo":
+        candidates.insert(0, os.path.join(BASE_DIR, "Projects", _safe_project_slug(proj_name), "PROJECT_MEMORY.md"))
+    for path in candidates:
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    txt = f.read().strip()
+                if txt:
+                    return txt[:max_chars]
+            except Exception:
+                continue
+    return ""
+
+
+def save_project_memory(project, content, mode="append"):
+    text = (content or "").strip()
+    if not text:
+        return {"ok": False, "error": "Kaydedilecek hafıza notu boş olamaz."}
+    path = get_project_memory_path(project)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    act = (mode or "append").strip().lower()
+    try:
+        if act == "replace":
+            final_text = text[:12000]
+        else:
+            existing = ""
+            if os.path.isfile(path):
+                with open(path, "r", encoding="utf-8-sig") as f:
+                    existing = f.read().strip()
+            stamp = now_str()
+            entry = f"- [{stamp}] {text}"
+            if existing:
+                final_text = (existing + "\n" + entry)[-12000:]
+            else:
+                final_text = f"# {project or 'Genel Stüdyo'} — Proje Hafızası\n\n{entry}"
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(final_text + "\n")
+        os.replace(tmp, path)
+        return {"ok": True, "path": path, "mode": act, "length": len(final_text)}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+def _format_agent_routing_table(agents):
+    if not agents:
+        return "(Henüz tanımlı ajan yok.)"
+    lines = ["| Ajan | Rol | Bağlı Programlar | Kısa Görev |", "|---|---|---|---|"]
+    for a in agents:
+        name = (a.get("name") or "").replace("|", "/").strip()
+        title = (a.get("title") or "-").replace("|", "/").strip()[:48]
+        raw_apps = a.get("linkedApps") or []
+        apps = ", ".join(str(x).strip() for x in raw_apps if str(x).strip()) or "-"
+        desc = " ".join((a.get("description") or "").replace("|", "/").split())[:100] or "-"
+        lines.append(f"| {name} | {title} | {apps} | {desc} |")
+    return "\n".join(lines)
+
+
+def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_summary, agent_name, agent_title, linked_apps, project_memory="", compiler_model=None):
+    raw_detail = (task_detail or "").strip()
+    lower_det = raw_detail.lower()
+    already_structured = len(raw_detail) >= 220 and ("hedef" in lower_det or "bitti kriteri" in lower_det or "kısıt" in lower_det)
+    if already_structured:
+        return raw_detail
+    apps_txt = ", ".join(str(x).strip() for x in (linked_apps or []) if str(x).strip()) or "Belirtilmemiş"
+    mem_txt = (project_memory or "").strip()[:1000] or "(Kayıtlı proje hafızası yok.)"
+    sys_msg = (
+        "Sen bir görev derleyicisisin (Brief Compiler). Kısa veya belirsiz bir görev tarifini, uzman AI ajanının "
+        "hatasız uygulayabilmesi için net, somut ve kısa bir Türkçe iş emrine dönüştür.\n"
+        "Bilmediğin hiçbir teknik detayı uydurma; sadece verilen proje/hafıza/araç bağlamını kullan.\n"
+        "KESİN ÇIKTI FORMATI (yalnızca bu 5 satırı yaz, ekstra sohbet yok):\n"
+        "Hedef: ...\n"
+        "Bağlam: ...\n"
+        "Program/Araç: ...\n"
+        "Kısıtlar: ...\n"
+        "Bitti Kriteri: ..."
+    )
+    user_msg = (
+        f"Proje: {project}\n"
+        f"Proje Özeti: {plan_summary or '-'}\n"
+        f"Proje Hafızası:\n{mem_txt}\n\n"
+        f"Faz: {phase_name or '-'}\n"
+        f"Hedef Ajan: {agent_name} ({agent_title or '-'})\n"
+        f"Bağlı Araçlar: {apps_txt}\n"
+        f"Görev Başlığı: {task_title}\n"
+        f"Ham Görev Detayı: {raw_detail or task_title}"
+    )
+    try:
+        model_pref = (compiler_model or "").strip() or None
+        compiled, _ = call_planner_llm(
+            [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
+            temperature=0.15,
+            max_tokens=420,
+            preferred_model=model_pref,
+        )
+        compiled = (compiled or "").strip()
+        if compiled and len(compiled) >= 40 and "hedef:" in compiled.lower():
+            return compiled[:1800]
+    except Exception:
+        pass
+    return raw_detail
 
 
 def load_plan():
@@ -1538,10 +1658,8 @@ def cmd_chat(payload):
         history.append(msg_entry)
 
     agents = read_openbot_agents()
-    agent_lines = "\n".join(
-        f"- {a['name']}" + (f": {a['description'][:140]}" if a["description"] else "")
-        for a in agents
-    )
+    agent_lines = _format_agent_routing_table(agents)
+    project_memory = load_project_memory(project, max_chars=2400)
     cfg = studio_tools.load_settings()
     ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
     mod_dir = cfg.get("modelsDir") or r"D:\AI Models"
@@ -1663,7 +1781,8 @@ def cmd_chat(payload):
         + "STÜDYO ALTYAPISI: RTX 4060 Ti (8 GB VRAM), Modly 3D (:8766), Blender, UE 5.8 / Unity / Roblox Studio, Trello.\n"
         f"REFERANS KLASÖRÜ: `{ref_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{ref_dir}\\MechForge`). Referans sorulduğunda `list_files` / `read_file` / `inspect_image` ile burayı oku.\n"
         f"ÜRETİLEN MODELLER KLASÖRÜ: `{mod_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{mod_dir}\\MechForge`). Üretilen 3D modeller ve asset çıktıları oyuna göre buraya ayrışır.\n\n"
-        f"GÖREV DAĞITABİLECEĞİN 9 UZMAN AJAN:\n{agent_lines}\n\n"
+        f"GÖREV DAĞITABİLECEĞİN {len(agents)} UZMAN AJAN (YETENEK & YÖNLENDİRME TABLOSU):\n{agent_lines}\n\n"
+        + (f"PROJE KALICI HAFIZASI (`PROJECT_MEMORY.md`):\n{project_memory}\n\n" if project_memory else "")
         + (f"CANLI STÜDYO DURUMU:\n{snapshot}\n\n" if snapshot else "")
         + (
             f"ÖNCEKİ SOHBET HAFIZA ÖZETİ (Otomatik Compact — 1..{compacted_count}. mesajlar):\n{compact_summary}\n\n"
@@ -1671,6 +1790,8 @@ def cmd_chat(payload):
             else ""
         )
         + "ARAÇ YETKİLERİN (DOĞRUDAN KULLANABİLİRSİN):\n"
+        "- GÖREV ANLAMA VE NETLEŞTİRME KURALI: Kullanıcı 'şunu yap', 'bunu düzelt', 'devam et' gibi kısa veya belirsiz bir şey söylerse ve hangi dosya/obje/özellik olduğu bağlamdan veya proje hafızasından %100 belli değilse, ASLA kafandan uydurup yanlış ajan görevi başlatma; önce **tek kısa netleştirme sorusu** sor.\n"
+        "- Kullanıcı projeyle ilgili kalıcı bir karar, kural, tarz, motor veya hedef söylediğinde (veya 'bunu hafızaya al / unutma' dediğinde) `save_project_memory` aracını (`action: 'append'`) kullanarak `PROJECT_MEMORY.md` içine kaydet.\n"
         "- Kullanıcı Trello hakkında soru sorduğunda veya 'Trello'ya bak / güncelle / kart aç / taşı / tamamla' dediğinde MUTLAKA `trello_sync_and_read`, `trello_create_card`, `trello_update_card`, `trello_create_list` araçlarını kullan; böylece kullanıcının Trello'da yaptığı son değişiklikleri anlık görürsün.\n"
         "- Kullanıcı 'yeni sayfa aç / dashboard sayfası oluştur / GDD sayfası yap' dediğinde `create_dashboard_page` aracını kullanarak sol menüde yeni sayfa aç.\n"
         "- Kullanıcı derdini/projesini anlatıp veya kullandığı programları (Blender, Unreal, Unity, Roblox, Godot, SwarmUI, ComfyUI, Modly vb.) sayıp ajan kurmanı istediğinde `manage_studio_agent` aracını kullan (`action: 'list'` ile mevcutlara bak, ardından `action: 'create'` ile `name`, `title`, `description` ve `linked_apps` vererek ihtiyacına özel uzman ajanları doğrudan oluştur).\n"
@@ -1716,7 +1837,7 @@ def cmd_chat(payload):
             "content": "Şimdiye kadar konuştuklarımıza göre YALNIZCA konuştuğumuz aktif fazı/işi (tüm oyunu değil, sadece istenen fazı) ve görevlerini <STUDIO_PLAN>...</STUDIO_PLAN> JSON bloğuyla çıkar."
         })
 
-    _tool_hints = ("trello", "pano", "kart", "dosya", "klasör", "oku", "yaz", "oluştur", "plan", "görev", "ajan", "görsel", "resim", "çiz", "blender", "roblox", "ara", "web", "sayfa", "kod", "hata", "test", "http", "://", "indir", "kur", "yükle", "uygulama", "kokoro", "piper", "comfyui", "ollama", "lm studio", "audacity", "rvc", "alltalk", "chatterbox", "godot", "forge", "fooocus")
+    _tool_hints = ("trello", "pano", "kart", "dosya", "klasör", "oku", "yaz", "oluştur", "plan", "görev", "ajan", "agent", "ekip", "rol", "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "görsel", "resim", "çiz", "blender", "roblox", "ara", "araştır", "arastir", "web", "internet", "kaynak", "sayfa", "kod", "hata", "test", "http", "://", "/browse", "/browser", "/research", "/goal", "indir", "kur", "yükle", "uygulama", "kokoro", "piper", "comfyui", "ollama", "lm studio", "audacity", "rvc", "alltalk", "chatterbox", "godot", "forge", "fooocus")
     _is_casual = (
         not force_plan
         and not slash_cmd
@@ -1968,14 +2089,34 @@ def _cmd_run_locked():
                     meta_parts.append(f"yol={linfo['installPath']}")
                 linked_context_lines.append(f"- {linfo.get('name', lid)} (id={lid}): {', '.join(meta_parts)}")
 
+        project_memory = load_project_memory(plan.get("project") or "", max_chars=1800)
+        cfg_run = studio_tools.load_settings()
+        global_agent_model = (cfg_run.get("agentDefaultModel") or "freellmapi/auto").strip()
+        raw_ag_model = (ag_info.get("model") or "").strip()
+        chosen_agent_model = raw_ag_model if (raw_ag_model and raw_ag_model != "freellmapi/auto") else global_agent_model
+        compiled_detail = compile_agent_task_brief(
+            project=plan.get("project") or "",
+            phase_name=ph.get("name", ""),
+            task_title=t.get("title", ""),
+            task_detail=t.get("detail", ""),
+            plan_summary=plan.get("summary", ""),
+            agent_name=t.get("agent", ""),
+            agent_title=ag_info.get("title", ""),
+            linked_apps=linked_ids,
+            project_memory=project_memory,
+            compiler_model=chosen_agent_model,
+        )
         sys_prompt = (
             f"Sen '{t.get('agent')}' rolündeki stüdyo AI ajanısın. "
             f"Uzmanlık: {ag_info.get('title', '')}. {ag_info.get('description', '')}\n"
             f"Proje: {plan.get('title', '')} ({plan.get('project', '')}).\n"
             "KURAL: Çok kısa ve öz Türkçe yanıt ver (en fazla 4-6 kısa satır). "
+            "Bilmediğin veya doğrulayamadığın hiçbir şeyi uydurma; emin değilsen açıkça 'Bilmiyorum' de. "
             "Asla chat'e uzun kod blokları, .bat komutları, markdown tabloları veya öğretici rehber yapıştırma; "
             "sadece yapılan işi, varsa üretilen dosya yolunu ve sonucu yaz."
         )
+        if project_memory:
+            sys_prompt += f"\n\nProje Kalıcı Hafızası (`PROJECT_MEMORY.md`):\n{project_memory}"
         if linked_context_lines:
             sys_prompt += (
                 "\n\nBağlı Yerel Araçlar & Yetenekler (bu ajan için yetkilendirildi):\n"
@@ -1989,14 +2130,10 @@ def _cmd_run_locked():
         user_prompt = (
             f"Faz: {ph.get('name', '')}\n"
             f"Görev: {t.get('title', '')}\n"
-            f"Detay: {t.get('detail', '')}\n"
+            f"Yapılandırılmış İş Emri:\n{compiled_detail}\n"
             f"Genel Proje Özeti: {plan.get('summary', '')}"
         )
         try:
-            cfg_run = studio_tools.load_settings()
-            global_agent_model = (cfg_run.get("agentDefaultModel") or "freellmapi/auto").strip()
-            raw_ag_model = (ag_info.get("model") or "").strip()
-            chosen_agent_model = raw_ag_model if (raw_ag_model and raw_ag_model != "freellmapi/auto") else global_agent_model
             is_research_task = ("araştır" in ag_low) or any(k in tk_low for k in ("araştır", "web", "referans", "moodboard", "rakip"))
             is_blender_task = linked_has_blender or ("blender" in ag_low) or ("birleştir" in tk_low) or ("fbx" in tk_low)
             if is_blender_task:
