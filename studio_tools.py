@@ -2381,7 +2381,7 @@ def start_local_app_install(app_id):
     return {"ok": True, "started": True, "appId": app_id}
 
 
-def launch_local_app(app_id):
+def launch_local_app(app_id, allow_open_folder=True):
     app = next((a for a in LOCAL_APP_CATALOG if a["id"] == app_id), None)
     if not app:
         return {"ok": False, "error": f"Bilinmeyen uygulama: {app_id}"}
@@ -2403,6 +2403,8 @@ def launch_local_app(app_id):
         subprocess.Popen([sys.executable, "-m", "piper_tts.http_server"], creationflags=0x08000000, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return {"ok": True, "started": True, "message": "Piper TTS HTTP sunucusu (:5000) başlatıldı."}
     if install_path and os.path.isdir(install_path):
+        if not allow_open_folder:
+            return {"ok": False, "skipped": True, "error": f"{app['name']} bir klasör/CLI aracı; toplu başlatmada atlandı."}
         os.startfile(install_path)
         return {"ok": True, "openedFolder": True, "path": install_path, "message": f"Klasör açıldı: {install_path}"}
     return {"ok": False, "error": f"{app['name']} henüz kurulu görünmüyor."}
@@ -2437,14 +2439,18 @@ def launch_all_installed():
     skipped = []
     errors = []
     for app in LOCAL_APP_CATALOG:
+        # Yalnızca gerçek arka plan servislerini/portlu sunucuları başlat; klasör veya GUI spam yapma.
+        if app.get("installType") == "skill" or (not app.get("port") and app.get("id") not in ("fooocus", "piper-tts")):
+            continue
         installed, running, _ = _detect_local_app(app)
         if not installed or running:
             continue
-        # Masaüstü editörleri yerine servis/sunucu veya kurulu olanları başlat
         try:
-            res = launch_local_app(app["id"])
+            res = launch_local_app(app["id"], allow_open_folder=False)
             if res.get("ok"):
                 started.append(app["name"])
+            elif res.get("skipped"):
+                skipped.append(app["name"])
             else:
                 errors.append(f"{app['name']}: {res.get('error', 'hata')}")
         except Exception as exc:
