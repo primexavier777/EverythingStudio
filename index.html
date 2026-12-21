@@ -9361,6 +9361,13 @@
         const slashPill = (isUser && m.slashCmd)
           ? `<div class="slash-cmd-pill">/${esc(m.slashCmd)}</div>`
           : '';
+        let displayContent = m.content || '';
+        if (isUser && m.slashCmd && typeof displayContent === 'string') {
+          const escCmd = String(m.slashCmd).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const patCmd = escCmd.toLowerCase() === 'browse' ? '(?:browse|browser)' : escCmd;
+          const reCmd = new RegExp(`^/${patCmd}\\b\\s*`, 'i');
+          displayContent = displayContent.replace(reCmd, '');
+        }
         const cNoteHtml = m.compactedNote
           ? `<div style="font-size:11px;color:#FBBF24;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.2);border-radius:8px;padding:5px 10px;margin-bottom:8px">🗜️ ${esc(m.compactedNote)}</div>`
           : '';
@@ -9370,7 +9377,7 @@
         const senderName = isUser ? 'Kullanıcı' : (isRep ? (m.agent || 'AI Ajan') : 'MetaNova');
         const badgeTxt = (!isUser && !isRep && m.agent) ? m.agent : (isRep && m.taskTitle ? m.taskTitle : '');
         const metaHdr = `<div class="tl-meta"><b>${esc(senderName)}</b>${badgeTxt ? `<span class="tl-role-badge">${esc(badgeTxt)}</span>` : ''}${tsStr ? `<span class="tl-time">• ${esc(tsStr)}</span>` : ''}</div>`;
-        return `<div class="chat-msg ${cls}">${metaHdr}${cNoteHtml}${slashPill}${repHdr}${toolsHtml}${fmtChat(m.content)}${imgsHtml}${appHtml}</div>`;
+        return `<div class="chat-msg ${cls}">${metaHdr}${cNoteHtml}${slashPill}${repHdr}${toolsHtml}${fmtChat(displayContent)}${imgsHtml}${appHtml}</div>`;
       }).join('') + (isChatTyping ? `<div class="chat-msg assistant"><div class="typing-dots"><span></span><span></span><span></span></div></div>` : '');
       box.scrollTop = box.scrollHeight;
     }

@@ -196,11 +196,12 @@ def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_
         compiled, _ = call_planner_llm(
             [{"role": "system", "content": sys_msg}, {"role": "user", "content": user_msg}],
             temperature=0.15,
-            max_tokens=420,
+            max_tokens=1400,
             preferred_model=model_pref,
         )
         compiled = (compiled or "").strip()
-        if compiled and len(compiled) >= 40 and "hedef:" in compiled.lower():
+        compiled_low = compiled.lower()
+        if compiled and len(compiled) >= 60 and "hedef:" in compiled_low and "bitti kriteri:" in compiled_low:
             return compiled[:1800]
     except Exception:
         pass
@@ -1876,7 +1877,7 @@ def cmd_chat(payload):
         "- Kullanıcı sadece sohbet ediyorsa öneri veya plan sunma; yalnızca iş/proje konuştuğunda ve fikir henüz net değilse kısa sorular sor (hemen plan basma).\n"
         "- Kullanıcı 'planla', 'onaya sun', 'olur', 'başlayalım' dediğinde (veya kapsam netleştiğinde) `submit_for_approval` aracını çağır veya cevabının en sonuna şu JSON'u koy:\n"
         "<STUDIO_PLAN>{\"project\":\"Oyun Adı (örn: MechForge)\",\"title\":\"Başlık\",\"summary\":\"Özet\",\"phases\":[{\"name\":\"Faz 1: ...\",\"tasks\":[{\"title\":\"Görev\",\"agent\":\"Ajan Adı\",\"detail\":\"Detay\"}]}]}</STUDIO_PLAN>\n"
-        "- `agent` alanı yukarıdaki 9 ajan adından biriyle birebir aynı olmalı."
+        "- `agent` alanı yukarıdaki ajan adlarından biriyle birebir aynı olmalı."
     )
 
     window_msgs = _trim_history_window(
