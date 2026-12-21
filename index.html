@@ -5829,6 +5829,142 @@
       gap: 10px !important;
       flex-shrink: 0 !important;
     }
+    /* === 06. TRAJECTORY FLOW RAIL — WORKSPACE V2 === */
+    #workspaceView.tfr-root {
+      display: flex; flex-direction: column; height: 100%; overflow: hidden;
+      background:
+        radial-gradient(900px 420px at 50% 42%, rgba(45, 212, 191, 0.06), transparent 70%),
+        radial-gradient(600px 300px at 18% 14%, rgba(56, 189, 248, 0.06), transparent 68%),
+        linear-gradient(180deg, #070C14 0%, #050911 100%);
+      color: #E2E8F0; font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+    .tfr-topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 12px 18px; border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      background: rgba(8, 13, 22, 0.85); flex-shrink: 0; flex-wrap: wrap;
+    }
+    .tfr-brand { display: flex; align-items: center; gap: 9px; font-size: 12px; font-weight: 800; letter-spacing: 0.1em; color: #F1F5F9; }
+    .tfr-brand-dot { width: 8px; height: 8px; border-radius: 50%; background: #2DD4BF; box-shadow: 0 0 12px rgba(45,212,191,0.8); }
+    .tfr-pills { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .tfr-pill {
+      font-family: ui-monospace, Consolas, monospace; font-size: 10px; font-weight: 700;
+      padding: 4px 10px; border-radius: 6px; letter-spacing: 0.05em;
+      background: rgba(30, 41, 59, 0.65); border: 1px solid rgba(148, 163, 184, 0.18); color: #CBD5E1;
+    }
+    .tfr-pill.ok { background: rgba(16, 185, 129, 0.14); border-color: rgba(52, 211, 153, 0.42); color: #6EE7B7; }
+    .tfr-pill.warn { background: rgba(245, 158, 11, 0.14); border-color: rgba(251, 191, 36, 0.4); color: #FCD34D; }
+    .tfr-pill.sky { background: rgba(56, 189, 248, 0.14); border-color: rgba(56, 189, 248, 0.42); color: #7DD3FC; }
+    .tfr-btn {
+      font-family: ui-monospace, Consolas, monospace; font-size: 10px; font-weight: 700;
+      padding: 4px 10px; border-radius: 6px; cursor: pointer;
+      background: rgba(30, 41, 59, 0.72); border: 1px solid rgba(148, 163, 184, 0.24); color: #E2E8F0;
+      transition: all 0.15s ease;
+    }
+    .tfr-btn:hover { border-color: rgba(45, 212, 191, 0.6); color: #5EEAD4; background: rgba(45, 212, 191, 0.1); }
+    .tfr-main { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 10px; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; }
+    .tfr-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; flex-shrink: 0; }
+    @media (max-width: 960px) { .tfr-cards { grid-template-columns: 1fr; } }
+    .tfr-card {
+      background: linear-gradient(180deg, rgba(15, 23, 38, 0.88), rgba(10, 16, 28, 0.92));
+      border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 12px;
+      padding: 12px 14px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);
+      min-width: 0;
+    }
+    .tfr-card-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .tfr-card-title { font-size: 10px; font-weight: 800; letter-spacing: 0.1em; color: #94A3B8; text-transform: uppercase; }
+    .tfr-sys-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .tfr-sys-meta { flex: 1; min-width: 0; }
+    .tfr-sys-big { font-size: 16px; font-weight: 800; color: #F8FAFC; font-variant-numeric: tabular-nums; }
+    .tfr-sys-sub { font-size: 10.5px; color: #64748B; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tfr-bar-bg { height: 5px; border-radius: 999px; background: rgba(30, 41, 59, 0.85); margin-top: 9px; overflow: hidden; }
+    .tfr-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #14B8A6, #38BDF8); transition: width 0.35s ease; }
+    .tfr-ring-wrap { position: relative; width: 52px; height: 52px; flex-shrink: 0; }
+    .tfr-ring-val { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #5EEAD4; font-family: ui-monospace, Consolas, monospace; }
+    .tfr-rail-steps { display: flex; align-items: center; justify-content: space-between; padding: 6px 4px 2px; }
+    .tfr-step { display: flex; flex-direction: column; align-items: center; gap: 5px; flex: 1; position: relative; min-width: 0; }
+    .tfr-step:not(:last-child)::after {
+      content: ""; position: absolute; top: 14px; left: calc(50% + 16px); width: calc(100% - 32px); height: 2px;
+      background: rgba(51, 65, 85, 0.75);
+    }
+    .tfr-step.on:not(:last-child)::after { background: linear-gradient(90deg, #2DD4BF, #38BDF8); box-shadow: 0 0 8px rgba(45,212,191,0.45); }
+    .tfr-step-dot {
+      width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; font-family: ui-monospace, Consolas, monospace;
+      background: rgba(15, 23, 42, 0.9); border: 1.5px solid rgba(100, 116, 139, 0.45); color: #64748B; z-index: 1;
+    }
+    .tfr-step.on .tfr-step-dot {
+      background: rgba(20, 184, 166, 0.16); border-color: #2DD4BF; color: #5EEAD4;
+      box-shadow: 0 0 14px rgba(45, 212, 191, 0.35);
+    }
+    .tfr-step-lbl { font-size: 9.5px; color: #94A3B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 68px; }
+    .tfr-step.on .tfr-step-lbl { color: #E2E8F0; }
+    .tfr-tbl { display: flex; flex-direction: column; gap: 5px; }
+    .tfr-tbl-row { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: 10.5px; padding: 3px 0; border-bottom: 1px solid rgba(148,163,184,0.06); }
+    .tfr-tbl-row:last-child { border-bottom: 0; }
+    .tfr-tbl-name { color: #E2E8F0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tfr-tbl-port { color: #64748B; font-family: ui-monospace, Consolas, monospace; font-size: 10px; }
+    .tfr-tbl-st { font-family: ui-monospace, Consolas, monospace; font-size: 9.5px; font-weight: 700; color: #94A3B8; }
+    .tfr-tbl-st.on { color: #5EEAD4; }
+    .tfr-canvas-card {
+      position: relative; flex: 1; min-height: 290px; border-radius: 12px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      background-color: #060B13;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 32px 32px;
+      overflow-x: auto; overflow-y: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .tfr-svg-stage { width: 100%; min-width: 780px; max-width: 1120px; height: 100%; min-height: 280px; display: block; }
+    .tfr-wire { fill: none; stroke: rgba(100, 116, 139, 0.4); stroke-width: 1.8; stroke-dasharray: 5 5; }
+    .tfr-wire.on { stroke: url(#tfrWireGrad); stroke-width: 2; stroke-dasharray: none; filter: drop-shadow(0 0 5px rgba(45, 212, 191, 0.4)); }
+    .tfr-wire-pulse { fill: none; stroke: #99F6E4; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 10 90; animation: tfrFlow 2.4s linear infinite; }
+    @keyframes tfrFlow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+    .tfr-node-g { cursor: pointer; }
+    .tfr-node-card {
+      fill: rgba(13, 21, 35, 0.94); stroke: rgba(148, 163, 184, 0.28); stroke-width: 1.2;
+      transition: stroke 0.15s ease, fill 0.15s ease;
+    }
+    .tfr-node-g:hover .tfr-node-card { stroke: rgba(45, 212, 191, 0.72); fill: rgba(16, 28, 46, 0.98); }
+    .tfr-node-g.selected .tfr-node-card { stroke: #2DD4BF; stroke-width: 1.8; fill: rgba(15, 29, 46, 0.99); filter: drop-shadow(0 0 12px rgba(45,212,191,0.28)); }
+    .tfr-node-badge { font-family: ui-monospace, Consolas, monospace; font-size: 9px; font-weight: 700; }
+    .tfr-drawer {
+      position: absolute; top: 12px; right: 12px; bottom: 12px; width: 272px; z-index: 25;
+      background: rgba(9, 14, 24, 0.97); border: 1px solid rgba(45, 212, 191, 0.35);
+      border-radius: 12px; box-shadow: -12px 0 36px rgba(0,0,0,0.62);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .tfr-drawer-hdr {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 14px; border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 10.5px; font-weight: 800; letter-spacing: 0.09em; color: #5EEAD4;
+    }
+    .tfr-drawer-body { padding: 12px 14px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+    .tfr-kv { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; padding: 5px 0; border-bottom: 1px solid rgba(148,163,184,0.08); }
+    .tfr-kv span:first-child { color: #64748B; font-family: ui-monospace, Consolas, monospace; font-size: 10px; }
+    .tfr-kv span:last-child { color: #E2E8F0; font-weight: 600; text-align: right; }
+    .tfr-drawer-foot { padding: 11px 14px; border-top: 1px solid rgba(148,163,184,0.12); display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .tfr-chart-card {
+      flex-shrink: 0; border-radius: 12px; padding: 10px 14px 8px;
+      background: linear-gradient(180deg, rgba(13, 20, 34, 0.88), rgba(8, 13, 24, 0.94));
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    .tfr-chart-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+    .tfr-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 6px 18px; border-top: 1px solid rgba(148,163,184,0.1);
+      background: rgba(6, 10, 18, 0.92); font-family: ui-monospace, Consolas, monospace;
+      font-size: 9.5px; color: #64748B; flex-shrink: 0;
+    }
+    .tfr-extra-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .tfr-extra-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 7px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(148, 163, 184, 0.18);
+      font-size: 10px; color: #CBD5E1; cursor: pointer;
+    }
+    .tfr-extra-chip.on { border-color: rgba(45, 212, 191, 0.5); color: #5EEAD4; }
+    .tfr-extra-chip:hover { border-color: #2DD4BF; }
   </style>
 </head>
 <body>
@@ -6603,6 +6739,10 @@
        ============================================================ */
     let bpSelectedId = 'metanova';
     let bpAddMenuOpen = false;
+    let bpInspectorOpen = false;
+    let bpChartMetric = 'vram';
+    let bpVramHist = [];
+    let bpRamHist = [];
     const BP_POS_KEY = 'es_bp_node_pos_v2';
     const BP_PINNED_KEY = 'es_bp_pinned_apps_v1';
     const BP_NODE_W = 212;
@@ -6922,129 +7062,319 @@
       out.style.color = ok ? '#6EE7B7' : '#FCD34D';
     }
 
+    function _tfrPushSample(vramPct, ramPct) {
+      if (!bpVramHist.length) {
+        const baseV = Math.max(8, Math.min(92, vramPct || 24));
+        const baseR = Math.max(15, Math.min(95, ramPct || 58));
+        for (let i = 0; i < 20; i++) {
+          bpVramHist.push(Math.round(Math.max(4, Math.min(98, baseV + Math.sin(i * 0.55) * 6 + Math.cos(i * 0.25) * 3))));
+          bpRamHist.push(Math.round(Math.max(10, Math.min(98, baseR + Math.cos(i * 0.45) * 4 + Math.sin(i * 0.3) * 2))));
+        }
+      } else {
+        bpVramHist.push(Math.round(Math.max(2, Math.min(100, vramPct || bpVramHist[bpVramHist.length - 1]))));
+        bpRamHist.push(Math.round(Math.max(2, Math.min(100, ramPct || bpRamHist[bpRamHist.length - 1]))));
+        if (bpVramHist.length > 28) bpVramHist.shift();
+        if (bpRamHist.length > 28) bpRamHist.shift();
+      }
+    }
+
+    function _tfrSparkSvg(vals, strokeColor) {
+      const w = 900, h = 76, padX = 12, padY = 10;
+      const n = Math.max(2, vals.length);
+      const pts = vals.map((v, i) => {
+        const x = padX + (i / (n - 1)) * (w - padX * 2);
+        const y = h - padY - (Math.max(0, Math.min(100, v)) / 100) * (h - padY * 2);
+        return [x, y];
+      });
+      let lineD = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) {
+        const cx = ((pts[i - 1][0] + pts[i][0]) / 2).toFixed(1);
+        lineD += ` C ${cx} ${pts[i - 1][1].toFixed(1)}, ${cx} ${pts[i][1].toFixed(1)}, ${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;
+      }
+      const areaD = `${lineD} L ${pts[pts.length - 1][0].toFixed(1)} ${h - 2} L ${pts[0][0].toFixed(1)} ${h - 2} Z`;
+      const gridLines = [0, 25, 50, 75, 100].map(pct => {
+        const y = (h - padY - (pct / 100) * (h - padY * 2)).toFixed(1);
+        return `<line x1="${padX}" y1="${y}" x2="${w - padX}" y2="${y}" stroke="rgba(148,163,184,0.08)" stroke-width="1"/>`;
+      }).join('');
+      return `
+        <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:78px;display:block">
+          <defs>
+            <linearGradient id="tfrAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="${strokeColor}" stop-opacity="0.28"/>
+              <stop offset="100%" stop-color="${strokeColor}" stop-opacity="0.01"/>
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${areaD}" fill="url(#tfrAreaGrad)"/>
+          <path d="${lineD}" fill="none" stroke="${strokeColor}" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 6px ${strokeColor}66)"/>
+          ${pts.length ? `<circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="3.6" fill="${strokeColor}" style="filter:drop-shadow(0 0 8px ${strokeColor})"/>` : ''}
+        </svg>`;
+    }
+
+    function openTfrNode(id) {
+      bpSelectedId = id;
+      bpInspectorOpen = true;
+      renderWorkspaceBlueprint();
+    }
+
     function renderWorkspaceBlueprint() {
       const wv = document.getElementById('workspaceView');
       if (!wv) return;
+      wv.classList.add('tfr-root');
       _syncBpNodes();
       const sel = BP_NODES.find(x => x.id === bpSelectedId) || BP_NODES[0];
       const selOn = _bpNodeOnline(sel);
-      const activeCnt = BP_NODES.filter(_bpNodeOnline).length;
       const clockTxt = (document.getElementById('clock')?.textContent || '--:--:--').replace('SYNC ', '');
-      const agRunning = (studioAgents || []).filter(a => getAgentVisualState(a) === 'running').length;
+      const ags = studioAgents || [];
+      const agActive = ags.filter(a => !a.hidden && a.enabled !== false).length;
+      const agTotal = ags.length;
+      const agRunning = ags.filter(a => getAgentVisualState(a) === 'running').length;
+      const hw = (typeof lastStatusData !== 'undefined' && lastStatusData && lastStatusData.hardware) ? lastStatusData.hardware : {};
+      const vramPct = Number(hw.vramPct || parseInt(document.getElementById('cp09VramPct')?.textContent || '25', 10) || 25);
+      const ramPct = Number(hw.ramPct || parseInt(document.getElementById('cp09RamPct')?.textContent || '62', 10) || 62);
+      const vramSub = document.getElementById('cp09VramGb')?.textContent || '2.0 / 8.0 GB';
+      const ramSub = document.getElementById('cp09RamGb')?.textContent || '9.8 / 15.9 GB';
+      _tfrPushSample(vramPct, ramPct);
+
+      const freeOn = _bpNodeOnline(BP_NODES.find(n => n.id === 'freellmapi') || { svcKey: 'freellmapi' });
+      const metaOn = true;
+      const blenOn = _bpNodeOnline(BP_NODES.find(n => n.id === 'blender') || { svcKey: 'blender' });
+      const agsOn = agActive > 0;
+      const vaultCnt = (typeof vaultData !== 'undefined' && vaultData)
+        ? ((vaultData.models?.length || 0) + (vaultData.images?.length || 0) + (vaultData.ui?.length || 0) + (vaultData.audio?.length || 0))
+        : (Number(lastStatusData?.assets?.glb || 0) + Number(lastStatusData?.assets?.fbx || 0));
+      const vaultOn = vaultCnt > 0;
+      const activeCoreCnt = [freeOn, metaOn, blenOn, agsOn, vaultOn].filter(Boolean).length;
       const pinnedIds = _getBpPinnedIds();
-      const maxNodeY = BP_NODES.reduce((mx, n) => Math.max(mx, (n.y || 0) + 170), 520);
-      const maxNodeX = BP_NODES.reduce((mx, n) => Math.max(mx, (n.x || 0) + BP_NODE_W + 40), 840);
-      const activeInMap = {};
-      const activeOutMap = {};
-      BP_LINKS.forEach(l => {
-        activeOutMap[`${l.from}:${l.fromPin || 'OUT'}`] = true;
-        activeInMap[`${l.to}:${l.toPin || 'IN'}`] = true;
-      });
       const addableApps = (localAppsList || []).filter(a => a && a.id !== 'blender' && a.id !== 'freellmapi').slice(0, 40);
+      const extraNodes = BP_NODES.filter(n => !['freellmapi', 'metanova', 'blender', 'agents'].includes(n.id));
+      const activeModelShort = String(studioSettings?.defaultModel || 'gemini-3.5-flash').split('/').pop();
+
+      const ringR = 20, ringC = 2 * Math.PI * ringR;
+      const ringOff = ringC - (Math.max(0, Math.min(100, vramPct)) / 100) * ringC;
+
+      const tfrNode = (id, x, y, w, h, title, k1, v1, k2, v2, on, stateTxt) => {
+        const isSel = bpInspectorOpen && sel && sel.id === id;
+        const stColor = on ? '#5EEAD4' : '#F5B041';
+        const stBg = on ? 'rgba(20,184,166,0.16)' : 'rgba(245,158,11,0.14)';
+        return `
+          <g class="tfr-node-g ${isSel ? 'selected' : ''}" transform="translate(${x},${y})" onclick="openTfrNode('${id}')">
+            <rect class="tfr-node-card" width="${w}" height="${h}" rx="10" ry="10"/>
+            <line x1="12" y1="26" x2="${w - 12}" y2="26" stroke="rgba(148,163,184,0.12)" stroke-width="1"/>
+            <circle cx="14" cy="14" r="3.5" fill="${on ? '#2DD4BF' : '#F59E0B'}"/>
+            <text x="24" y="18" fill="#F1F5F9" font-size="11.5" font-weight="700" font-family="Segoe UI, sans-serif">${esc(title)}</text>
+            <text x="14" y="43" fill="#64748B" font-size="9.5" font-family="Consolas, monospace">${esc(k1)}</text>
+            <text x="${w - 14}" y="43" fill="#CBD5E1" font-size="9.5" text-anchor="end" font-family="Consolas, monospace">${esc(v1)}</text>
+            <text x="14" y="59" fill="#64748B" font-size="9.5" font-family="Consolas, monospace">${esc(k2)}</text>
+            <text x="${w - 14}" y="59" fill="#CBD5E1" font-size="9.5" text-anchor="end" font-family="Consolas, monospace">${esc(v2)}</text>
+            <rect x="${w - 72}" y="${h - 24}" width="60" height="16" rx="4" fill="${stBg}"/>
+            <text class="tfr-node-badge" x="${w - 42}" y="${h - 13}" fill="${stColor}" text-anchor="middle">${esc(stateTxt)}</text>
+            <text x="14" y="${h - 13}" fill="#64748B" font-size="8.5" font-family="Consolas, monospace">İNCELE →</text>
+            <circle cx="0" cy="${h / 2}" r="3.5" fill="#0B1220" stroke="${on ? '#2DD4BF' : '#64748B'}" stroke-width="1.5"/>
+            <circle cx="${w}" cy="${h / 2}" r="3.5" fill="#0B1220" stroke="${on ? '#2DD4BF' : '#64748B'}" stroke-width="1.5"/>
+          </g>`;
+      };
+
+      const chartVals = bpChartMetric === 'ram' ? bpRamHist : bpVramHist;
+      const chartColor = bpChartMetric === 'ram' ? '#A78BFA' : '#2DD4BF';
+      const chartCur = bpChartMetric === 'ram' ? `${ramPct}% (${ramSub})` : `${vramPct}% (${vramSub})`;
+
+      const vaultMetaNode = sel && sel.id === 'vault_out'
+        ? { id: 'vault_out', modId: 'EX-OUT-05', name: 'Üretim Kasası', proto: 'FS / GLB / IMG', bind: 'D:\\AI Models', inDesc: '3D, Görsel, Ses ve UI çıktıları', outDesc: 'Onaylı oyun varlıkları', cap: `${vaultCnt} DOSYA`, isVault: true }
+        : null;
+      const dSel = vaultMetaNode || sel;
+      const dOn = vaultMetaNode ? vaultOn : selOn;
 
       wv.innerHTML = `
-        <div class="bp-topbar">
-          <div style="color:#F5EFE6;font-weight:700">WORKSPACE // CAD SCHEMATIC CONSOLE</div>
-          <div class="bp-top-pills">
-            <span class="bp-chip ok">SYS: ${activeCnt > 0 ? 'NOMINAL' : 'STANDBY'}</span>
-            <span class="bp-chip">NODES: ${activeCnt}/${BP_NODES.length}</span>
-            <span class="bp-chip">AUTO-SYNC</span>
+        <div class="tfr-topbar">
+          <div class="tfr-brand">
+            <span class="tfr-brand-dot"></span>
+            <span>WORKSPACE</span><span style="color:#475569">//</span><span style="color:#5EEAD4">TRAJECTORY FLOW RAIL</span>
+          </div>
+          <div class="tfr-pills">
+            <span class="tfr-pill ok">AKTİF: ${activeCoreCnt}/5</span>
+            <span class="tfr-pill sky">AJAN: ${agActive}/${agTotal}</span>
+            <span class="tfr-pill ${freeOn ? 'ok' : 'warn'}">API: ${freeOn ? 'CANLI' : 'BEKLEMEDE'}</span>
             <div class="bp-add-wrap">
-              <button type="button" class="bp-reset-btn" onclick="bpAddMenuOpen=!bpAddMenuOpen;renderWorkspaceBlueprint()">+ NODE EKLE</button>
+              <button type="button" class="tfr-btn" onclick="bpAddMenuOpen=!bpAddMenuOpen;renderWorkspaceBlueprint()">+ NODE EKLE</button>
               ${bpAddMenuOpen ? `
                 <div class="bp-add-menu">
                   ${addableApps.length ? addableApps.map(a => {
                     const isP = pinnedIds.has(a.id);
                     return `<button type="button" class="bp-add-item ${isP ? 'pinned' : ''}" onclick="toggleBpPinApp('${esc(a.id)}')">
-                      <span>${esc(a.name || a.id)}</span>
-                      <span>${isP ? '✓' : '+'}</span>
+                      <span>${esc(a.name || a.id)}</span><span>${isP ? '✓' : '+'}</span>
                     </button>`;
                   }).join('') : `<div style="font-size:10.5px;color:#64748B;padding:6px">Uygulama listesi yükleniyor...</div>`}
                 </div>
               ` : ''}
             </div>
-            <button type="button" class="bp-reset-btn" onclick="resetBpLayout()">DÜZENİ SIFIRLA</button>
+            <button type="button" class="tfr-btn" onclick="bpInspectorOpen=!bpInspectorOpen;renderWorkspaceBlueprint()">${bpInspectorOpen ? 'DETAYI GİZLE' : 'DETAY PANELİ'}</button>
+            <button type="button" class="tfr-btn" onclick="resetBpLayout()">HİZALA</button>
           </div>
         </div>
-        <div class="bp-body">
-          <div class="bp-canvas" style="overflow:auto">
-            <div class="bp-stage" id="bpStageEl" style="min-width:${maxNodeX}px;min-height:${maxNodeY}px">
-              <div class="bp-orbit-ring" style="width:360px;height:360px"></div>
-              <div class="bp-orbit-ring" style="width:620px;height:620px;border-color:rgba(139,92,246,0.10)"></div>
-              <svg class="bp-wires" id="bpWiresSvg" viewBox="0 0 ${maxNodeX} ${maxNodeY}">
-                ${_bpComputeWiresSvg()}
-              </svg>
-              ${BP_NODES.map(n => {
-                const on = _bpNodeOnline(n);
-                const stateTxt = n.isAgents ? `${agRunning} AKTİF` : (n.isMetaNova ? 'CORE ONLINE' : (on ? 'ACTIVE' : 'OFFLINE'));
-                const hubStyle = n.isMetaNova ? 'border-color:rgba(125,211,252,0.68);background:rgba(14,22,48,0.96);' : '';
-                const inPins = n.inPins || ['IN'];
-                const outPins = n.outPins || ['OUT'];
-                return `
-                  <div class="bp-node ${n.id === sel.id ? 'selected' : ''}" data-bp-id="${n.id}" style="left:${n.x}px;top:${n.y}px;${hubStyle}" onpointerdown="_bpStartDrag(event,'${n.id}')">
-                    <div class="bp-node-hdr">
-                      <span>${esc(n.name)}</span>
-                      <span style="color:#7DD3FC">${n.isMetaNova ? '◈' : '+'}</span>
-                    </div>
-                    <div class="bp-node-tags">
-                      ${n.tags.map(t => `<span class="bp-node-tag">${esc(t)}</span>`).join('')}
-                    </div>
-                    <div class="bp-pins">
-                      <div class="bp-pin-col left">
-                        ${inPins.map(p => `<span class="bp-pin in ${activeInMap[n.id + ':' + p] ? 'active' : ''}" data-pin="${p}"><span class="bp-pin-sq"></span>${p}</span>`).join('')}
-                      </div>
-                      <div class="bp-pin-col right">
-                        ${outPins.map(p => `<span class="bp-pin out ${activeOutMap[n.id + ':' + p] ? 'active' : ''}" data-pin="${p}">${p}<span class="bp-pin-sq"></span></span>`).join('')}
-                      </div>
-                    </div>
-                    <div class="bp-node-foot">
-                      <span>${n.io}</span>
-                      <span class="bp-state ${on ? 'on' : ''}">${stateTxt}</span>
-                    </div>
+
+        <div class="tfr-main">
+          <div class="tfr-cards">
+            <div class="tfr-card">
+              <div class="tfr-card-hdr">
+                <span class="tfr-card-title">Sistem &amp; GPU Özeti</span>
+                <span style="font-size:9.5px;color:#5EEAD4;font-family:Consolas,monospace">${esc(activeModelShort)}</span>
+              </div>
+              <div class="tfr-sys-row">
+                <div class="tfr-sys-meta">
+                  <div class="tfr-sys-big">${esc(vramSub)}</div>
+                  <div class="tfr-sys-sub">RAM: ${esc(ramSub)} (${ramPct}%)</div>
+                  <div class="tfr-bar-bg"><div class="tfr-bar-fill" style="width:${Math.min(100, Math.max(4, vramPct))}%"></div></div>
+                </div>
+                <div class="tfr-ring-wrap">
+                  <svg width="52" height="52" viewBox="0 0 52 52">
+                    <circle cx="26" cy="26" r="${ringR}" fill="none" stroke="rgba(51,65,85,0.65)" stroke-width="5"/>
+                    <circle cx="26" cy="26" r="${ringR}" fill="none" stroke="#2DD4BF" stroke-width="5" stroke-linecap="round"
+                      stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOff.toFixed(1)}" transform="rotate(-90 26 26)"/>
+                  </svg>
+                  <div class="tfr-ring-val">${vramPct}%</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="tfr-card">
+              <div class="tfr-card-hdr">
+                <span class="tfr-card-title">Akış Aşamaları</span>
+                <span style="font-size:9.5px;color:#7DD3FC;font-family:Consolas,monospace">${activeCoreCnt}/5 HAZIR</span>
+              </div>
+              <div class="tfr-rail-steps">
+                ${[
+                  ['01', 'API', freeOn],
+                  ['02', 'Çekirdek', metaOn],
+                  ['03', 'Blender', blenOn],
+                  ['04', 'Ajanlar', agsOn],
+                  ['05', 'Kasa', vaultOn],
+                ].map(([num, lbl, ok]) => `
+                  <div class="tfr-step ${ok ? 'on' : ''}">
+                    <div class="tfr-step-dot">${ok ? '✓' : num}</div>
+                    <div class="tfr-step-lbl">${lbl}</div>
                   </div>
-                `;
-              }).join('')}
+                `).join('')}
+              </div>
             </div>
-            <div class="bp-legend">
-              <span><b>● IN</b> GİRİŞ</span>
-              <span><span class="ok">● OUT</span> ÇIKIŞ</span>
-              <span><b>→</b> VERİ AKIŞ YÖNÜ</span>
+
+            <div class="tfr-card">
+              <div class="tfr-card-hdr">
+                <span class="tfr-card-title">Canlı Düğümler</span>
+                <span style="font-size:9.5px;color:#64748B;font-family:Consolas,monospace">PORT / DURUM</span>
+              </div>
+              <div class="tfr-tbl">
+                <div class="tfr-tbl-row"><span class="tfr-tbl-name">FreeLLMAPI</span><span class="tfr-tbl-port">:3001</span><span class="tfr-tbl-st ${freeOn ? 'on' : ''}">${freeOn ? 'CANLI' : 'BEKLEMEDE'}</span></div>
+                <div class="tfr-tbl-row"><span class="tfr-tbl-name">Blender Bridge</span><span class="tfr-tbl-port">:9876</span><span class="tfr-tbl-st ${blenOn ? 'on' : ''}">${blenOn ? 'CANLI' : 'KAPALI'}</span></div>
+                <div class="tfr-tbl-row"><span class="tfr-tbl-name">AI Agents</span><span class="tfr-tbl-port">${agRunning} çalışıyor</span><span class="tfr-tbl-st ${agsOn ? 'on' : ''}">${agActive}/${agTotal} AKTİF</span></div>
+              </div>
             </div>
           </div>
-          <aside class="bp-inspector">
-            <div class="bp-insp-hdr">PROPERTY INSPECTOR // SPEC</div>
-            <div class="bp-insp-rows">
-              <div class="bp-insp-row"><span class="bp-insp-k">MODULE ID</span><span class="bp-insp-v">${esc(sel.modId)}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">NAME</span><span class="bp-insp-v">${esc(sel.name)}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">PROTOCOL</span><span class="bp-insp-v">${esc(sel.proto)}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">PORT / BIND</span><span class="bp-insp-v">${esc(sel.bind)}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">STATUS</span><span class="bp-insp-v" style="color:${selOn ? '#6EE7B7' : '#F5B041'}">${selOn ? 'NOMINAL [ONLINE]' : 'STANDBY'}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">GİRİŞ (IN)</span><span class="bp-insp-v" style="color:#F5B041">${esc(sel.inDesc || '-')}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">ÇIKIŞ (OUT)</span><span class="bp-insp-v" style="color:#6EE7B7">${esc(sel.outDesc || '-')}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">PROFILE</span><span class="bp-insp-v">${esc(sel.cap)}</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">SANDBOX</span><span class="bp-insp-v">ENABLED</span></div>
-              <div class="bp-insp-row"><span class="bp-insp-k">AUTO-SYNC</span><span class="bp-insp-v">TRUE</span></div>
-              <div id="bpLinkResult" style="font-size:10px;color:#A89F92;padding:8px 0 2px;min-height:18px"></div>
+
+          <div class="tfr-canvas-card">
+            <svg class="tfr-svg-stage" viewBox="0 0 980 284" preserveAspectRatio="xMidYMid meet">
+              <defs>
+                <linearGradient id="tfrWireGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#2DD4BF"/>
+                  <stop offset="100%" stop-color="#38BDF8"/>
+                </linearGradient>
+              </defs>
+              <!-- Inbound & outbound rails -->
+              <path d="M 10 142 L 62 142" class="tfr-wire ${freeOn ? 'on' : ''}"/>
+              <path d="M 918 142 L 970 142" class="tfr-wire ${vaultOn ? 'on' : ''}"/>
+
+              <!-- FreeLLMAPI -> MetaNova -->
+              <path d="M 244 142 L 298 142" class="tfr-wire ${freeOn ? 'on' : ''}"/>
+              ${freeOn ? `<path d="M 244 142 L 298 142" class="tfr-wire-pulse"/>` : ''}
+
+              <!-- MetaNova -> Blender Bridge (top branch) -->
+              <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire ${blenOn ? 'on' : ''}"/>
+              ${blenOn ? `<path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire-pulse"/>` : ''}
+
+              <!-- MetaNova -> AI Agents (bottom branch) -->
+              <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire ${agsOn ? 'on' : ''}"/>
+              ${agsOn ? `<path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire-pulse"/>` : ''}
+
+              <!-- Blender Bridge -> Üretim Kasası -->
+              <path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire ${blenOn ? 'on' : ''}"/>
+              ${blenOn ? `<path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire-pulse"/>` : ''}
+
+              <!-- AI Agents -> Üretim Kasası -->
+              <path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire ${agsOn ? 'on' : ''}"/>
+              ${agsOn ? `<path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire-pulse"/>` : ''}
+
+              ${tfrNode('freellmapi', 62, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', freeOn, freeOn ? 'CANLI' : 'BEKLEMEDE')}
+              ${tfrNode('metanova', 298, 92, 182, 100, 'MetaNova', 'MODEL', activeModelShort.slice(0, 18), 'PORT', ':4173', metaOn, 'ÇEKİRDEK')}
+              ${tfrNode('blender', 546, 24, 182, 100, 'Blender Bridge', 'PROTOKOL', 'MCP / TCP', 'PORT', ':9876', blenOn, blenOn ? 'CANLI' : 'KAPALI')}
+              ${tfrNode('agents', 546, 160, 182, 100, 'AI Agents', 'HAVUZ', `${agActive}/${agTotal} AJAN`, 'ÇALIŞAN', String(agRunning), agsOn, agsOn ? 'HAZIR' : 'BOŞ')}
+              ${tfrNode('vault_out', 790, 92, 128, 100, 'Kasa', 'VARLIK', String(vaultCnt), 'DİZİN', 'AI Models', vaultOn, vaultOn ? 'SENKRON' : 'BOŞ')}
+            </svg>
+
+            ${bpInspectorOpen && dSel ? `
+              <aside class="tfr-drawer">
+                <div class="tfr-drawer-hdr">
+                  <span>${esc(dSel.name)} // DETAY</span>
+                  <button type="button" class="tfr-btn" style="padding:2px 7px" onclick="bpInspectorOpen=false;renderWorkspaceBlueprint()">×</button>
+                </div>
+                <div class="tfr-drawer-body">
+                  <div class="tfr-kv"><span>MODULE ID</span><span>${esc(dSel.modId)}</span></div>
+                  <div class="tfr-kv"><span>DURUM</span><span style="color:${dOn ? '#5EEAD4' : '#FCD34D'}">${dOn ? 'CANLI [ONLINE]' : 'BEKLEMEDE'}</span></div>
+                  <div class="tfr-kv"><span>PROTOKOL</span><span>${esc(dSel.proto)}</span></div>
+                  <div class="tfr-kv"><span>PORT / YOL</span><span>${esc(dSel.bind)}</span></div>
+                  <div class="tfr-kv"><span>GİRİŞ</span><span>${esc(dSel.inDesc || '-')}</span></div>
+                  <div class="tfr-kv"><span>ÇIKIŞ</span><span>${esc(dSel.outDesc || '-')}</span></div>
+                  <div class="tfr-kv"><span>PROFİL</span><span>${esc(dSel.cap)}</span></div>
+                  <div id="bpLinkResult" style="font-size:10px;color:#94A3B8;padding-top:6px;min-height:16px"></div>
+                </div>
+                <div class="tfr-drawer-foot">
+                  ${dSel.isVault
+                    ? `<button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="switchView('vault')">ÜRETİM KASASINI AÇ</button>`
+                    : `
+                      <button type="button" class="tfr-btn" onclick="testBpLink('${dSel.id}')">BAĞLANTI TEST</button>
+                      ${dSel.svcKey
+                        ? `<button type="button" class="tfr-btn" onclick="toggleService('${dSel.svcKey}').then(()=>setTimeout(renderWorkspaceBlueprint,450))">${dOn ? 'DURDUR' : 'BAŞLAT'}</button>`
+                        : dSel.isMetaNova
+                          ? `<button type="button" class="tfr-btn" onclick="switchView('chat')">SOHBETE GİT</button>`
+                          : dSel.isAgents
+                            ? `<button type="button" class="tfr-btn" onclick="switchView('overview')">GÖREV MERKEZİ</button>`
+                            : `<button type="button" class="tfr-btn" onclick="activeSettingsCat='localapps';openSettingsModal()">ARAÇLAR</button>`}
+                      <button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="activeSettingsCat='localapps';openSettingsModal()">TÜM LOCAL ARAÇLAR</button>
+                    `}
+                </div>
+              </aside>
+            ` : ''}
+          </div>
+
+          ${extraNodes.length ? `
+            <div class="tfr-extra-row">
+              ${extraNodes.map(en => {
+                const eon = _bpNodeOnline(en);
+                return `<button type="button" class="tfr-extra-chip ${eon ? 'on' : ''}" onclick="openTfrNode('${esc(en.id)}')">
+                  <span>${eon ? '●' : '○'}</span><span>${esc(en.name)}</span>
+                </button>`;
+              }).join('')}
+            </div>` : ''}
+
+          <div class="tfr-chart-card">
+            <div class="tfr-chart-hdr">
+              <div style="display:flex;align-items:center;gap:10px">
+                <span class="tfr-card-title">Canlı Telemetri</span>
+                <span style="font-size:10px;color:${chartColor};font-family:Consolas,monospace">${esc(chartCur)}</span>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="tfr-btn" style="${bpChartMetric === 'vram' ? 'border-color:#2DD4BF;color:#5EEAD4' : ''}" onclick="bpChartMetric='vram';renderWorkspaceBlueprint()">VRAM %</button>
+                <button type="button" class="tfr-btn" style="${bpChartMetric === 'ram' ? 'border-color:#A78BFA;color:#C4B5FD' : ''}" onclick="bpChartMetric='ram';renderWorkspaceBlueprint()">RAM %</button>
+              </div>
             </div>
-            <div class="bp-insp-actions">
-              <button type="button" class="bp-btn" onclick="testBpLink('${sel.id}')">TEST LINK</button>
-              ${sel.svcKey
-                ? `<button type="button" class="bp-btn" onclick="toggleService('${sel.svcKey}').then(()=>setTimeout(renderWorkspaceBlueprint,450))">${selOn ? 'STOP' : 'START'}</button>`
-                : sel.isMetaNova
-                  ? `<button type="button" class="bp-btn" onclick="switchView('chat')">METANOVA AÇ</button>`
-                  : sel.isAgents
-                    ? `<button type="button" class="bp-btn" onclick="switchView('overview')">GÖREV MERKEZİ</button>`
-                    : `<button type="button" class="bp-btn" onclick="activeSettingsCat='localapps';openSettingsModal()">INSPECT</button>`}
-              <button type="button" class="bp-btn full" onclick="activeSettingsCat='localapps';openSettingsModal()">LOCAL ARAÇLARI AÇ</button>
-            </div>
-          </aside>
+            ${_tfrSparkSvg(chartVals, chartColor)}
+          </div>
         </div>
-        <div class="bp-foot">
-          <span id="bpCoordReadout">X: 0000.00  Y: 0000.00  SCALE 1:1</span>
-          <span>BUS LOAD: ${activeCnt > 0 ? Math.min(92, activeCnt * 14) : 0}% // BUFFER: OK // SYS CLOCK: ${esc(clockTxt)}</span>
+
+        <div class="tfr-foot">
+          <span>TRAJECTORY FLOW // RAIL 1.0 • ${activeCoreCnt}/5 DÜĞÜM AKTİF</span>
+          <span>AJAN: ${agActive}/${agTotal} • SAAT: ${esc(clockTxt)}</span>
         </div>
       `;
-      requestAnimationFrame(_bpUpdateWiresDom);
     }
 
     function renderVaultImgCard(im) {
