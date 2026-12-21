@@ -354,45 +354,49 @@
     @media (max-width: 1200px) { .agent-prog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 780px) { .agent-prog-grid { grid-template-columns: 1fr; } }
     .ag-card {
-      --ag-col: #38BDF8;
-      --ag-acc: #818CF8;
-      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 9%, rgba(13, 19, 40, 0.86)) 0%, rgba(8, 12, 26, 0.92) 100%);
-      border: 1px solid color-mix(in srgb, var(--ag-col) 28%, rgba(148, 163, 255, 0.14));
-      border-top: 2px solid color-mix(in srgb, var(--ag-col) 68%, transparent);
-      box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ag-col) 62%, transparent), 0 8px 22px rgba(0, 0, 0, 0.30);
+      --ag-col: #FBBF24;
+      --ag-acc: #F59E0B;
+      background: linear-gradient(145deg, rgba(251, 191, 36, 0.07) 0%, rgba(8, 12, 26, 0.92) 100%);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      border-top: 2px solid #FBBF24;
+      box-shadow: inset 3px 0 0 #FBBF24, 0 8px 22px rgba(0, 0, 0, 0.30);
       border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 8px;
       transition: transform .15s, border-color .15s, box-shadow .15s;
     }
     .ag-card:hover {
       transform: translateY(-2px);
-      border-color: color-mix(in srgb, var(--ag-col) 68%, transparent);
-      box-shadow: inset 3px 0 0 var(--ag-col), 0 12px 26px color-mix(in srgb, var(--ag-col) 18%, rgba(0,0,0,0.42));
+      border-color: rgba(251, 191, 36, 0.78);
+      box-shadow: inset 3px 0 0 #FBBF24, 0 12px 26px rgba(251, 191, 36, 0.16);
     }
     .ag-card.focused {
       border-color: var(--ag-col);
       box-shadow: inset 3px 0 0 var(--ag-col), 0 0 20px color-mix(in srgb, var(--ag-col) 28%, transparent);
     }
     .ag-card.st-running {
-      border-color: color-mix(in srgb, var(--ag-col) 82%, transparent);
-      border-top-color: var(--ag-col);
-      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 22px color-mix(in srgb, var(--ag-col) 28%, transparent);
+      --ag-col: #22C55E;
+      --ag-acc: #34D399;
+      background: linear-gradient(145deg, rgba(34, 197, 94, 0.14) 0%, rgba(8, 18, 22, 0.92) 100%);
+      border-color: rgba(34, 197, 94, 0.80);
+      border-top-color: #22C55E;
+      box-shadow: inset 3px 0 0 #22C55E, 0 0 22px rgba(34, 197, 94, 0.26);
       animation: hudAgentRowGlow 2.2s ease-in-out infinite;
     }
     .ag-card.st-running .agent-dot { animation: hudAgentPulse 1.6s ease-out infinite; }
-    .ag-card.st-done { border-color: var(--emerald); border-top-color: var(--emerald); }
-    .ag-card.st-waiting { border-color: var(--amber); border-top-color: var(--amber); }
-    .ag-card.st-error { border-color: var(--rose); border-top-color: var(--rose); }
+    .ag-card.st-done { --ag-col: #22C55E; --ag-acc: #34D399; border-color: #22C55E; border-top-color: #22C55E; box-shadow: inset 3px 0 0 #22C55E; }
+    .ag-card.st-waiting { --ag-col: #FBBF24; --ag-acc: #F59E0B; border-color: #FBBF24; border-top-color: #FBBF24; box-shadow: inset 3px 0 0 #FBBF24; }
+    .ag-card.st-error { --ag-col: #F43F5E; --ag-acc: #FB7185; border-color: #F43F5E; border-top-color: #F43F5E; box-shadow: inset 3px 0 0 #F43F5E; }
+    .ag-card.st-disabled { --ag-col: #64748B; --ag-acc: #475569; border-color: rgba(148, 163, 184, 0.22); border-top-color: #475569; box-shadow: inset 3px 0 0 #475569; background: rgba(12, 16, 28, 0.65); opacity: 0.52; }
     .ag-card .ag-halo {
-      border-color: color-mix(in srgb, var(--ag-col) 50%, transparent);
-      box-shadow: 0 0 10px color-mix(in srgb, var(--ag-col) 18%, transparent);
+      border-color: color-mix(in srgb, var(--ag-col) 55%, transparent);
+      box-shadow: 0 0 10px color-mix(in srgb, var(--ag-col) 20%, transparent);
     }
-    .ag-role-tag { font-size: 11.5px; color: color-mix(in srgb, var(--ag-col) 45%, #CBD5E1); font-weight: 500; }
+    .ag-role-tag { font-size: 11.5px; color: color-mix(in srgb, var(--ag-col) 35%, #CBD5E1); font-weight: 500; }
     .ag-chip {
       font-family: Consolas, monospace; font-size: 10px; font-weight: 700;
       padding: 2px 7px; border-radius: 999px;
-      color: color-mix(in srgb, var(--ag-col) 76%, #F8FAFC);
+      color: color-mix(in srgb, var(--ag-col) 78%, #F8FAFC);
       background: color-mix(in srgb, var(--ag-col) 14%, transparent);
-      border: 1px solid color-mix(in srgb, var(--ag-col) 34%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 36%, transparent);
     }
     .empty-flow {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
@@ -3627,40 +3631,56 @@
       50% { border-color: color-mix(in srgb, var(--ag-col, #38BDF8) 92%, #FFFFFF); }
     }
     .hud-drawer-item {
-      --ag-col: #38BDF8;
-      --ag-acc: #818CF8;
+      --ag-col: #FBBF24;
+      --ag-acc: #F59E0B;
       position: relative;
       width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 7px;
       padding: 6px 8px 6px 9px; border-radius: 10px;
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 9%, rgba(12, 18, 38, 0.88)) 0%, rgba(10, 15, 32, 0.78) 100%);
-      border: 1px solid color-mix(in srgb, var(--ag-col) 20%, rgba(148, 163, 255, 0.08));
-      box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--ag-col) 68%, transparent);
+      background: linear-gradient(90deg, rgba(251, 191, 36, 0.08) 0%, rgba(10, 15, 32, 0.84) 100%);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      box-shadow: inset 3px 0 0 #FBBF24;
       color: #E6ECF8; font-size: 11.5px; font-weight: 600;
       cursor: pointer; text-align: left; font-family: inherit;
       transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
     }
     .hud-drawer-item:hover {
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 18%, rgba(15, 23, 48, 0.92)) 0%, rgba(14, 21, 44, 0.86) 100%);
-      border-color: color-mix(in srgb, var(--ag-col) 58%, transparent);
-      box-shadow: inset 3px 0 0 var(--ag-col), 0 4px 14px color-mix(in srgb, var(--ag-col) 18%, transparent);
+      background: linear-gradient(90deg, rgba(251, 191, 36, 0.16) 0%, rgba(14, 21, 44, 0.90) 100%);
+      border-color: rgba(251, 191, 36, 0.78);
+      box-shadow: inset 3px 0 0 #FBBF24, 0 4px 14px rgba(251, 191, 36, 0.20);
       transform: translateX(-1px);
     }
     .hud-drawer-item.active {
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 24%, rgba(15, 23, 48, 0.95)) 0%, color-mix(in srgb, var(--ag-acc) 12%, rgba(12, 18, 40, 0.92)) 100%);
-      border-color: color-mix(in srgb, var(--ag-col) 78%, transparent);
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 22%, rgba(15, 23, 48, 0.95)) 0%, rgba(12, 18, 40, 0.92) 100%);
+      border-color: var(--ag-col);
       box-shadow: inset 3px 0 0 var(--ag-col), 0 0 16px color-mix(in srgb, var(--ag-col) 28%, transparent);
       color: #FFFFFF;
     }
     .hud-drawer-item.is-running {
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 22%, rgba(15, 23, 48, 0.94)) 0%, color-mix(in srgb, var(--ag-acc) 10%, rgba(10, 16, 36, 0.92)) 100%);
-      border-color: color-mix(in srgb, var(--ag-col) 72%, transparent);
-      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 18px color-mix(in srgb, var(--ag-col) 24%, transparent);
+      --ag-col: #22C55E;
+      --ag-acc: #34D399;
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.18) 0%, rgba(10, 16, 36, 0.92) 100%);
+      border-color: rgba(34, 197, 94, 0.78);
+      box-shadow: inset 3px 0 0 #22C55E, 0 0 18px rgba(34, 197, 94, 0.26);
       animation: hudAgentRowGlow 2.2s ease-in-out infinite;
     }
     .hud-drawer-item.is-running .hud-agent-av .hud-drawer-dot {
       animation: hudAgentPulse 1.6s ease-out infinite;
     }
-    .hud-drawer-item.is-disabled { opacity: 0.45; filter: grayscale(0.55); }
+    .hud-drawer-item.is-error {
+      --ag-col: #F43F5E;
+      --ag-acc: #FB7185;
+      border-color: rgba(244, 63, 94, 0.65);
+      box-shadow: inset 3px 0 0 #F43F5E;
+    }
+    .hud-drawer-item.is-disabled {
+      --ag-col: #64748B;
+      --ag-acc: #475569;
+      border-color: rgba(148, 163, 184, 0.20);
+      box-shadow: inset 3px 0 0 #475569;
+      background: rgba(12, 16, 28, 0.60);
+      opacity: 0.48;
+      filter: grayscale(0.55);
+    }
     .hud-drawer-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .hud-agent-av {
       position: relative;
@@ -6597,22 +6617,21 @@
         if (agCnt) agCnt.textContent = runningCnt > 0 ? `${runningCnt}/${visible.length}` : `${visible.length}`;
         agBox.innerHTML = visible.map(a => {
           const vst = getAgentVisualState(a);
-          const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
-          const agCol = spec.color || '#38BDF8';
-          const agAcc = spec.accent || '#818CF8';
           const isRunning = vst === 'running';
           const isDisabled = vst === 'disabled' || a.enabled === false;
-          const dotColor = isRunning ? agCol : (vst === 'done' ? '#34D399' : (vst === 'waiting' ? '#FBBF24' : (vst === 'error' ? '#F43F5E' : (isDisabled ? '#475569' : agCol))));
-          const dotOpacity = (isRunning || vst === 'done' || vst === 'waiting' || vst === 'error') ? '1' : (isDisabled ? '0.45' : '0.72');
+          const isError = vst === 'error';
+          const stCol = isRunning ? '#22C55E' : (isError ? '#F43F5E' : (isDisabled ? '#64748B' : '#FBBF24'));
+          const stAcc = isRunning ? '#34D399' : (isError ? '#FB7185' : (isDisabled ? '#475569' : '#F59E0B'));
+          const dotOpacity = isDisabled ? '0.45' : '1';
           const isAct = hudActiveAgent === a.name;
           const avSvg = (typeof openbotAvatarSvg === 'function') ? openbotAvatarSvg(a, 20) : '';
-          const stateCls = isRunning ? 'is-running' : (isDisabled ? 'is-disabled' : '');
+          const stateCls = isRunning ? 'is-running' : (isError ? 'is-error' : (isDisabled ? 'is-disabled' : ''));
           const rightHtml = isRunning
             ? `<span class="hud-drawer-state-pill">AKTİF</span>`
             : `<span class="hud-drawer-meta">${a.totalTasks ? `${a.doneTasks}/${a.totalTasks}` : ''}</span>`;
-          return `<button type="button" class="hud-drawer-item ${isAct ? 'active' : ''} ${stateCls}" style="--ag-col:${agCol};--ag-acc:${agAcc}" onclick="selectHudAgent('${esc(a.name).replace(/'/g, "\\'")}')">
+          return `<button type="button" class="hud-drawer-item ${isAct ? 'active' : ''} ${stateCls}" style="--ag-col:${stCol};--ag-acc:${stAcc}" onclick="selectHudAgent('${esc(a.name).replace(/'/g, "\\'")}')">
             <span class="hud-drawer-left">
-              <span class="hud-agent-av">${avSvg}<span class="hud-drawer-dot" style="background:${dotColor};opacity:${dotOpacity};box-shadow:0 0 ${isRunning ? '10' : '6'}px ${dotColor}"></span></span>
+              <span class="hud-agent-av">${avSvg}<span class="hud-drawer-dot" style="background:${stCol};opacity:${dotOpacity};box-shadow:0 0 ${isRunning ? '10' : '7'}px ${stCol}"></span></span>
               <span class="hud-drawer-name">${esc(a.name)}</span>
             </span>
             ${rightHtml}
@@ -9259,18 +9278,23 @@
         const myTasks = tasksByAgent[a.name] || [];
         const vst = getAgentVisualState(a);
         const roleTag = AGENT_ROLES[a.name] || 'Stüdyo Ajanı';
-        const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
-        const agCol = spec.color || '#38BDF8';
-        const agAcc = spec.accent || '#818CF8';
-        const stBadge = vst === 'running'
-          ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:${agCol}"><i class="agent-dot running" style="width:6.5px;height:6.5px;background:${agCol};box-shadow:0 0 8px ${agCol}"></i>Çalışıyor</span>`
-          : (vst === 'done'
-            ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#34D399"><i class="agent-dot done" style="width:6.5px;height:6.5px"></i>Bitti</span>'
-            : (vst === 'waiting'
-              ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#FBBF24"><i class="agent-dot waiting" style="width:6.5px;height:6.5px"></i>Bekliyor</span>'
-              : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:color-mix(in srgb, ${agCol} 62%, #CBD5E1)"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:${agCol};opacity:0.78;box-shadow:0 0 6px ${agCol}"></i>Hazır</span>`));
+        const isRun = vst === 'running';
+        const isDone = vst === 'done';
+        const isErr = vst === 'error';
+        const isDis = vst === 'disabled' || a.enabled === false;
+        const stCol = (isRun || isDone) ? '#22C55E' : (isErr ? '#F43F5E' : (isDis ? '#64748B' : '#FBBF24'));
+        const stAcc = (isRun || isDone) ? '#34D399' : (isErr ? '#FB7185' : (isDis ? '#475569' : '#F59E0B'));
+        const stBadge = isRun
+          ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#22C55E"><i class="agent-dot running" style="width:6.5px;height:6.5px;background:#22C55E;box-shadow:0 0 8px #22C55E"></i>Çalışıyor</span>`
+          : (isDone
+            ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#22C55E"><i class="agent-dot done" style="width:6.5px;height:6.5px;background:#22C55E;box-shadow:0 0 7px #22C55E"></i>Bitti</span>'
+            : (isErr
+              ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#F43F5E"><i class="agent-dot" style="width:6.5px;height:6.5px;background:#F43F5E;box-shadow:0 0 7px #F43F5E"></i>Hata</span>'
+              : (isDis
+                ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:#94A3B8"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:#64748B"></i>Kapalı</span>'
+                : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#FBBF24"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:#FBBF24;box-shadow:0 0 7px #FBBF24"></i>${vst === 'waiting' ? 'Bekliyor' : 'Hazır'}</span>`)));
         return `
-          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}" style="--ag-col:${agCol};--ag-acc:${agAcc}">
+          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}" style="--ag-col:${stCol};--ag-acc:${stAcc}">
             <div class="ag-card-head">
               <div class="ag-title">
                 <span class="ag-halo">${openbotAvatarSvg(a, 32)}</span>
@@ -9281,10 +9305,10 @@
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
                 ${stBadge}
-                <span style="font-family:Consolas,monospace;font-size:11.5px;color:${agCol};font-weight:700;font-variant-numeric:tabular-nums">%${a.pct} (${a.doneTasks}/${a.totalTasks})</span>
+                <span style="font-family:Consolas,monospace;font-size:11.5px;color:${stCol};font-weight:700;font-variant-numeric:tabular-nums">%${a.pct} (${a.doneTasks}/${a.totalTasks})</span>
               </div>
             </div>
-            <div class="bar-track" style="height:5px;background:rgba(255,255,255,0.08)"><div class="bar-fill" style="width:${a.pct}%;background:linear-gradient(90deg, ${agCol}, ${agAcc})"></div></div>
+            <div class="bar-track" style="height:5px;background:rgba(255,255,255,0.08)"><div class="bar-fill" style="width:${a.pct}%;background:linear-gradient(90deg, ${stCol}, ${stAcc})"></div></div>
             <div class="ag-task-list">
               ${myTasks.length ? myTasks.map(t => {
                 const [lbl, cls] = statusLabel(t.status);
@@ -12647,17 +12671,17 @@
       grid.innerHTML = top4.length ? top4.map(a => {
         const st = getAgentVisualState(a);
         const isRun = st === 'running';
-        const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
-        const agCol = spec.color || '#38BDF8';
-        const agAcc = spec.accent || '#818CF8';
-        const dotStyle = `background:${isRun ? agCol : (st === 'done' ? '#34D399' : (st === 'error' ? '#F43F5E' : agCol))};box-shadow:0 0 ${isRun ? '12' : '7'}px ${agCol};opacity:${isRun ? '1' : '0.78'}`;
+        const isErr = st === 'error';
+        const stCol = isRun ? '#22C55E' : (isErr ? '#F43F5E' : '#FBBF24');
+        const stAcc = isRun ? '#34D399' : (isErr ? '#FB7185' : '#F59E0B');
+        const dotStyle = `background:${stCol};box-shadow:0 0 ${isRun ? '12' : '7'}px ${stCol}`;
         return `
-          <div class="cp09-agent-card ${isRun ? 'is-running' : ''}" onclick="focusAgent('${esc(a.name)}')" style="cursor:pointer;--ag-col:${agCol};--ag-acc:${agAcc}">
+          <div class="cp09-agent-card ${isRun ? 'is-running' : ''}" onclick="focusAgent('${esc(a.name)}')" style="cursor:pointer;--ag-col:${stCol};--ag-acc:${stAcc}">
             <div class="cp09-item-hdr">
               <span class="cp09-item-name">${esc(a.name)}</span>
               <span class="cp09-dot" style="${dotStyle}"></span>
             </div>
-            <span class="cp09-chip" style="border-color:color-mix(in srgb, ${agCol} 36%, transparent);color:${agCol}">${esc((typeof AGENT_SPECS !== 'undefined' && AGENT_SPECS[a.name]) ? AGENT_SPECS[a.name] : (a.role || a.specialty || 'AI Ajan'))}</span>
+            <span class="cp09-chip" style="border-color:color-mix(in srgb, ${stCol} 38%, transparent);color:${stCol}">${esc((typeof AGENT_SPECS !== 'undefined' && AGENT_SPECS[a.name]) ? AGENT_SPECS[a.name] : (a.role || a.specialty || 'AI Ajan'))}</span>
             <span class="cp09-item-sub">${isRun ? '● Görev yürütülüyor...' : 'Beklemede • Hazır'}</span>
           </div>
         `;
