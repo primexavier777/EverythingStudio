@@ -702,11 +702,6 @@ static class Program
     {
         bool needFreeLlm = !IsFreeLlmOpen() && HasFreeLlmInstall();
         bool needStudio = !IsPortOpen(4173);
-        if (!needFreeLlm && !needStudio)
-        {
-            EnsureServerRunning();
-            return;
-        }
 
         using var splash = new Form
         {
@@ -813,20 +808,29 @@ static class Program
         }
         else
         {
-            SetProgress("API sunucusu zaten aktif. Stüdyo başlatılıyor...", 65);
+            SetProgress(IsFreeLlmOpen() ? "API sunucusu hazır (FreeLLMAPI)..." : "Stüdyo başlatılıyor...", 55);
+            Thread.Sleep(320);
         }
 
-        var studioTask = Task.Run(EnsureServerRunning);
-        int sTick = 0;
-        while (!studioTask.IsCompleted)
+        if (needStudio)
         {
-            sTick++;
-            SetProgress("Everything Studio sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
-            Thread.Sleep(60);
+            var studioTask = Task.Run(EnsureServerRunning);
+            int sTick = 0;
+            while (!studioTask.IsCompleted)
+            {
+                sTick++;
+                SetProgress("Everything Studio sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
+                Thread.Sleep(60);
+            }
+            try { studioTask.GetAwaiter().GetResult(); } catch { }
         }
-        try { studioTask.GetAwaiter().GetResult(); } catch { }
+        else
+        {
+            SetProgress("Everything Studio bağlantısı doğrulandı...", 88);
+            Thread.Sleep(260);
+        }
         SetProgress("Hazır!", 100);
-        Thread.Sleep(180);
+        Thread.Sleep(220);
         splash.Close();
     }
 

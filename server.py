@@ -395,15 +395,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
         pass
 
     def send_bytes(self, data, content_type, status=200, extra_headers=None):
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Connection", "close")
-        if extra_headers:
-            for k, v in extra_headers.items():
-                self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(data)
+        self.close_connection = True
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
 
     def send_json(self, obj, status=200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -488,6 +493,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(get_status_payload())
             elif path == "/api/agents":
                 self.send_json(openbot_bridge.build_state())
+            elif path == "/api/studio/plan":
+                self.send_json({"ok": True, "plan": openbot_bridge.load_plan()})
             elif path == "/api/studio/chat":
                 store = openbot_bridge.load_chats()
                 self.send_json({"ok": True, "tabs": store["tabs"], "models": openbot_bridge.list_planner_models()})
@@ -538,6 +545,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 idx_path = os.path.join(ROOT, "index.html")
                 with open(idx_path, "rb") as f:
                     self.send_bytes(f.read(), "text/html; charset=utf-8", extra_headers={"Cache-Control": "no-cache"})
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
         except Exception as exc:
             self.send_json({"ok": False, "error": str(exc)}, status=500)
 
@@ -576,6 +585,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 body = json.loads(self.read_body() or "{}")
                 res = openbot_bridge.cmd_plan(body)
                 self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/plan":
+                self.send_json({"ok": True, "plan": openbot_bridge.load_plan()})
             elif path == "/api/studio/chat":
                 body = json.loads(self.read_body() or "{}")
                 res = openbot_bridge.cmd_chat(body)
@@ -1008,6 +1019,11 @@ if __name__ == "__main__":
             peer_mesh.start_p2p()
     except Exception:
         pass
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), DashboardHandler)
+    class FastThreadingHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        request_queue_size = 128
+        daemon_threads = True
+
+    server = FastThreadingHTTPServer(("127.0.0.1", PORT), DashboardHandler)
     print(f"Game Studio Mission Control (Threaded): http://127.0.0.1:{PORT}/", flush=True)
     server.serve_forever()
