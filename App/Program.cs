@@ -216,6 +216,7 @@ static class Program
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
     private static Process? _serverProc;
+    private static Process? _freeLlmProc;
     private static bool _allowExit = false;
 
     // Dashboard klasoru (server.py / server.ps1 oldugu klasor) - exe'den yukari dogru aranir
@@ -265,7 +266,7 @@ static class Program
 
         using var exitEv = new EventWaitHandle(false, EventResetMode.ManualReset, exitEventName);
         ApplicationConfiguration.Initialize();
-        EnsureServerRunning();
+        RunStartupSplash();
 
         var form = new BorderlessForm
         {
@@ -633,6 +634,200 @@ static class Program
         exitThread.Start();
 
         Application.Run(form);
+    }
+
+    private static bool IsFreeLlmOpen() => IsPortOpen(3001) || IsPortOpen(31415);
+
+    private static void StartFreeLlmBackground()
+    {
+        if (IsFreeLlmOpen()) return;
+        try
+        {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var scratchDir = Path.Combine(userProfile, ".gemini", "antigravity", "scratch", "freellmapi");
+            var pkgJson = Path.Combine(scratchDir, "package.json");
+            var desktopExe = Path.Combine(localApp, "Programs", "freellmapi-desktop", "FreeLLMAPI.exe");
+            var desktopBat = Path.Combine(userProfile, "Desktop", "FreeLLMAPI-Baslat.bat");
+
+            if (File.Exists(pkgJson))
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = "/c npm.cmd run dev",
+                    WorkingDirectory = scratchDir,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    UseShellExecute = false
+                };
+                psi.EnvironmentVariables["NODE_OPTIONS"] = "--use-system-ca";
+                _freeLlmProc = Process.Start(psi);
+            }
+            else if (File.Exists(desktopExe))
+            {
+                _freeLlmProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = desktopExe,
+                    WorkingDirectory = Path.GetDirectoryName(desktopExe)!,
+                    UseShellExecute = false
+                });
+            }
+            else if (File.Exists(desktopBat))
+            {
+                _freeLlmProc = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c \"{desktopBat}\"",
+                    WorkingDirectory = Path.GetDirectoryName(desktopBat)!,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    UseShellExecute = false
+                });
+            }
+        }
+        catch { }
+    }
+
+    private static bool HasFreeLlmInstall()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return File.Exists(Path.Combine(userProfile, ".gemini", "antigravity", "scratch", "freellmapi", "package.json"))
+            || File.Exists(Path.Combine(localApp, "Programs", "freellmapi-desktop", "FreeLLMAPI.exe"))
+            || File.Exists(Path.Combine(userProfile, "Desktop", "FreeLLMAPI-Baslat.bat"));
+    }
+
+    private static void RunStartupSplash()
+    {
+        bool needFreeLlm = !IsFreeLlmOpen() && HasFreeLlmInstall();
+        bool needStudio = !IsPortOpen(4173);
+        if (!needFreeLlm && !needStudio)
+        {
+            EnsureServerRunning();
+            return;
+        }
+
+        using var splash = new Form
+        {
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.CenterScreen,
+            Width = 420,
+            Height = 148,
+            BackColor = Color.FromArgb(14, 11, 9),
+            ShowInTaskbar = false,
+            TopMost = true
+        };
+        try
+        {
+            int dark = 1;
+            DwmSetWindowAttribute(splash.Handle, 20, ref dark, sizeof(int));
+            int round = 2; // DWMWCP_ROUND
+            DwmSetWindowAttribute(splash.Handle, 33, ref round, sizeof(int));
+        }
+        catch { }
+
+        splash.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Color.FromArgb(60, 245, 158, 11), 1f);
+            e.Graphics.DrawRectangle(pen, 0, 0, splash.Width - 1, splash.Height - 1);
+        };
+
+        var titleLbl = new Label
+        {
+            Text = "Everything Studio",
+            ForeColor = Color.FromArgb(245, 242, 237),
+            Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
+            Location = new Point(26, 26),
+            Size = new Size(368, 30),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var statusLbl = new Label
+        {
+            Text = needFreeLlm ? "API anahtarları sunucusu başlatılıyor..." : "Yerel sunucu hazırlanıyor...",
+            ForeColor = Color.FromArgb(168, 159, 149),
+            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
+            Location = new Point(26, 62),
+            Size = new Size(368, 22),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        var barBg = new Panel
+        {
+            Location = new Point(26, 102),
+            Size = new Size(368, 6),
+            BackColor = Color.FromArgb(40, 34, 29)
+        };
+        var barFill = new Panel
+        {
+            Location = new Point(0, 0),
+            Size = new Size(16, 6),
+            BackColor = Color.FromArgb(245, 158, 11)
+        };
+        barBg.Controls.Add(barFill);
+        var hintLbl = new Label
+        {
+            Text = "FreeLLMAPI → Everything Studio",
+            ForeColor = Color.FromArgb(115, 108, 100),
+            Font = new Font("Consolas", 8f, FontStyle.Regular),
+            Location = new Point(26, 114),
+            Size = new Size(368, 18),
+            TextAlign = ContentAlignment.MiddleRight
+        };
+
+        splash.Controls.AddRange(new Control[] { titleLbl, statusLbl, barBg, hintLbl });
+        splash.Show();
+        Application.DoEvents();
+
+        void SetProgress(string text, int pct)
+        {
+            if (splash.IsDisposed) return;
+            statusLbl.Text = text;
+            barFill.Width = Math.Max(12, (int)(barBg.Width * (Math.Clamp(pct, 0, 100) / 100.0)));
+            Application.DoEvents();
+        }
+
+        if (needFreeLlm)
+        {
+            SetProgress("API anahtarları sunucusu başlatılıyor (FreeLLMAPI)...", 12);
+            var startTask = Task.Run(() =>
+            {
+                StartFreeLlmBackground();
+                for (int i = 0; i < 60; i++)
+                {
+                    if (IsFreeLlmOpen()) return true;
+                    Thread.Sleep(250);
+                }
+                return IsFreeLlmOpen();
+            });
+            int tick = 0;
+            while (!startTask.IsCompleted)
+            {
+                tick++;
+                int pct = Math.Min(68, 12 + (tick / 2));
+                SetProgress("API anahtarları sunucusu başlatılıyor (FreeLLMAPI)...", pct);
+                Thread.Sleep(60);
+            }
+            bool up = false;
+            try { up = startTask.GetAwaiter().GetResult(); } catch { }
+            SetProgress(up ? "API sunucusu hazır. Stüdyo başlatılıyor..." : "API sunucusu zaman aşımına uğradı, devam ediliyor...", 74);
+        }
+        else
+        {
+            SetProgress("API sunucusu zaten aktif. Stüdyo başlatılıyor...", 65);
+        }
+
+        var studioTask = Task.Run(EnsureServerRunning);
+        int sTick = 0;
+        while (!studioTask.IsCompleted)
+        {
+            sTick++;
+            SetProgress("Everything Studio sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
+            Thread.Sleep(60);
+        }
+        try { studioTask.GetAwaiter().GetResult(); } catch { }
+        SetProgress("Hazır!", 100);
+        Thread.Sleep(180);
+        splash.Close();
     }
 
     private static bool IsPortOpen(int port)
