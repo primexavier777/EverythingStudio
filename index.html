@@ -354,19 +354,46 @@
     @media (max-width: 1200px) { .agent-prog-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 780px) { .agent-prog-grid { grid-template-columns: 1fr; } }
     .ag-card {
-      background: linear-gradient(180deg, rgba(255,255,255,0.045) 0%, rgba(255,255,255,0.015) 100%);
-      border: 1px solid var(--border); border-top: 2px solid rgba(148,163,184,0.22);
-      border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px;
+      --ag-col: #38BDF8;
+      --ag-acc: #818CF8;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 9%, rgba(13, 19, 40, 0.86)) 0%, rgba(8, 12, 26, 0.92) 100%);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 28%, rgba(148, 163, 255, 0.14));
+      border-top: 2px solid color-mix(in srgb, var(--ag-col) 68%, transparent);
+      box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ag-col) 62%, transparent), 0 8px 22px rgba(0, 0, 0, 0.30);
+      border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 8px;
       transition: transform .15s, border-color .15s, box-shadow .15s;
     }
-    .ag-card:hover { transform: translateY(-2px); border-color: rgba(245,158,11,0.35); box-shadow: 0 10px 24px rgba(0,0,0,0.3); }
-    .ag-card.focused { border-color: var(--cyan); box-shadow: 0 0 18px rgba(245,158,11,0.16); }
-    .ag-card.st-running { border-color: #F59E0B; border-top-color: #F59E0B; }
+    .ag-card:hover {
+      transform: translateY(-2px);
+      border-color: color-mix(in srgb, var(--ag-col) 68%, transparent);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 12px 26px color-mix(in srgb, var(--ag-col) 18%, rgba(0,0,0,0.42));
+    }
+    .ag-card.focused {
+      border-color: var(--ag-col);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 20px color-mix(in srgb, var(--ag-col) 28%, transparent);
+    }
+    .ag-card.st-running {
+      border-color: color-mix(in srgb, var(--ag-col) 82%, transparent);
+      border-top-color: var(--ag-col);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 22px color-mix(in srgb, var(--ag-col) 28%, transparent);
+      animation: hudAgentRowGlow 2.2s ease-in-out infinite;
+    }
+    .ag-card.st-running .agent-dot { animation: hudAgentPulse 1.6s ease-out infinite; }
     .ag-card.st-done { border-color: var(--emerald); border-top-color: var(--emerald); }
     .ag-card.st-waiting { border-color: var(--amber); border-top-color: var(--amber); }
     .ag-card.st-error { border-color: var(--rose); border-top-color: var(--rose); }
-    .ag-role-tag { font-size: 11.5px; color: var(--muted); font-weight: 400; }
-    .ag-chip { font-family: Consolas, monospace; font-size: 10.5px; color: var(--muted); }
+    .ag-card .ag-halo {
+      border-color: color-mix(in srgb, var(--ag-col) 50%, transparent);
+      box-shadow: 0 0 10px color-mix(in srgb, var(--ag-col) 18%, transparent);
+    }
+    .ag-role-tag { font-size: 11.5px; color: color-mix(in srgb, var(--ag-col) 45%, #CBD5E1); font-weight: 500; }
+    .ag-chip {
+      font-family: Consolas, monospace; font-size: 10px; font-weight: 700;
+      padding: 2px 7px; border-radius: 999px;
+      color: color-mix(in srgb, var(--ag-col) 76%, #F8FAFC);
+      background: color-mix(in srgb, var(--ag-col) 14%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 34%, transparent);
+    }
     .empty-flow {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
       padding: 8px 4px;
@@ -2925,18 +2952,18 @@
     #chatView .chat-composer {
       position: relative;
       width: 100% !important; max-width: none !important; margin: 0 !important;
-      padding: 7px 8px 7px 10px !important;
+      padding: 8px 9px 8px 12px !important;
       border-radius: 999px !important;
       background:
-        linear-gradient(135deg, rgba(16, 26, 54, 0.88) 0%, rgba(8, 12, 28, 0.94) 60%, rgba(18, 14, 42, 0.92) 100%) !important;
-      border: 1px solid rgba(56, 189, 248, 0.24) !important;
-      border-top-color: rgba(186, 230, 253, 0.38) !important;
-      backdrop-filter: none;
+        linear-gradient(135deg, rgba(20, 32, 68, 0.90) 0%, rgba(10, 15, 34, 0.95) 55%, rgba(28, 19, 58, 0.92) 100%) !important;
+      border: 1px solid rgba(99, 179, 255, 0.30) !important;
+      border-top-color: rgba(196, 232, 255, 0.48) !important;
+      backdrop-filter: blur(18px);
       box-shadow:
-        0 18px 48px rgba(0, 0, 0, 0.62),
-        0 0 28px rgba(56, 189, 248, 0.10),
-        0 0 56px rgba(99, 102, 241, 0.08),
-        inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+        0 18px 50px rgba(0, 0, 0, 0.66),
+        0 0 32px rgba(56, 189, 248, 0.14),
+        0 0 64px rgba(124, 58, 237, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
       display: flex !important; flex-direction: column !important; gap: 6px !important;
       transition: border-radius 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
@@ -2945,12 +2972,13 @@
       padding: 10px 10px 10px 12px !important;
     }
     #chatView .chat-composer:focus-within {
-      border-color: rgba(56, 189, 248, 0.62) !important;
+      border-color: rgba(56, 189, 248, 0.72) !important;
       box-shadow:
-        0 20px 54px rgba(0, 0, 0, 0.68),
-        0 0 0 3px rgba(56, 189, 248, 0.12),
-        0 0 36px rgba(56, 189, 248, 0.16),
-        0 0 60px rgba(99, 102, 241, 0.14) !important;
+        0 20px 56px rgba(0, 0, 0, 0.70),
+        0 0 0 3px rgba(56, 189, 248, 0.14),
+        0 0 42px rgba(56, 189, 248, 0.22),
+        0 0 70px rgba(139, 92, 246, 0.18),
+        inset 0 1px 0 rgba(224, 242, 254, 0.22) !important;
     }
     #chatView .chat-row {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0;
@@ -3005,18 +3033,19 @@
       max-width: 175px; display: inline-block;
     }
     #chatView #btnSendChat {
-      width: 36px !important; height: 36px !important; min-width: 36px !important;
+      width: 38px !important; height: 38px !important; min-width: 38px !important;
       padding: 0 !important; border-radius: 50% !important;
-      background: linear-gradient(135deg, #38BDF8 0%, #6366F1 100%) !important;
+      background: linear-gradient(135deg, #38BDF8 0%, #6366F1 55%, #A855F7 100%) !important;
       color: #F8FAFC !important; font-size: 16px !important; font-weight: 800 !important;
-      line-height: 1 !important; border: 0 !important; flex-shrink: 0;
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.34), 0 4px 14px rgba(79, 70, 229, 0.38) !important;
+      line-height: 1 !important; border: 1px solid rgba(224, 242, 254, 0.35) !important; flex-shrink: 0;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.42), 0 4px 16px rgba(99, 102, 241, 0.45) !important;
       display: inline-flex; align-items: center; justify-content: center;
-      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
     }
     #chatView #btnSendChat:hover {
-      transform: scale(1.06);
-      box-shadow: 0 0 24px rgba(56, 189, 248, 0.52), 0 6px 18px rgba(79, 70, 229, 0.46) !important;
+      transform: scale(1.07) translateY(-1px);
+      filter: brightness(1.08);
+      box-shadow: 0 0 28px rgba(56, 189, 248, 0.62), 0 6px 20px rgba(139, 92, 246, 0.55) !important;
     }
     #chatView .chat-meta-bar {
       display: flex; align-items: center; justify-content: flex-start; gap: 10px;
@@ -3588,26 +3617,59 @@
     }
     .hud-drawer-sec-body { display: flex; flex-direction: column; gap: 4px; padding: 0 6px 7px; }
     .hud-drawer-sec.shut .hud-drawer-sec-body { display: none; }
+    @keyframes hudAgentPulse {
+      0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ag-col, #38BDF8) 70%, transparent), 0 0 8px var(--ag-col, #38BDF8); }
+      70% { box-shadow: 0 0 0 6px transparent, 0 0 12px var(--ag-col, #38BDF8); }
+      100% { box-shadow: 0 0 0 0 transparent, 0 0 8px var(--ag-col, #38BDF8); }
+    }
+    @keyframes hudAgentRowGlow {
+      0%, 100% { border-color: color-mix(in srgb, var(--ag-col, #38BDF8) 58%, transparent); }
+      50% { border-color: color-mix(in srgb, var(--ag-col, #38BDF8) 92%, #FFFFFF); }
+    }
     .hud-drawer-item {
-      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 5px 8px; border-radius: 10px;
-      background: rgba(255, 255, 255, 0.025); border: 1px solid transparent;
-      color: #E2E8F0; font-size: 11.5px; font-weight: 600;
+      --ag-col: #38BDF8;
+      --ag-acc: #818CF8;
+      position: relative;
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 7px;
+      padding: 6px 8px 6px 9px; border-radius: 10px;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 9%, rgba(12, 18, 38, 0.88)) 0%, rgba(10, 15, 32, 0.78) 100%);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 20%, rgba(148, 163, 255, 0.08));
+      box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--ag-col) 68%, transparent);
+      color: #E6ECF8; font-size: 11.5px; font-weight: 600;
       cursor: pointer; text-align: left; font-family: inherit;
-      transition: background 0.14s ease, border-color 0.14s ease;
+      transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
     }
-    .hud-drawer-item:hover { background: rgba(99, 102, 241, 0.14); border-color: rgba(148, 163, 255, 0.30); }
+    .hud-drawer-item:hover {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 18%, rgba(15, 23, 48, 0.92)) 0%, rgba(14, 21, 44, 0.86) 100%);
+      border-color: color-mix(in srgb, var(--ag-col) 58%, transparent);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 4px 14px color-mix(in srgb, var(--ag-col) 18%, transparent);
+      transform: translateX(-1px);
+    }
     .hud-drawer-item.active {
-      background: rgba(56, 189, 248, 0.16); border-color: rgba(125, 211, 252, 0.48); color: #F8FAFC;
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 24%, rgba(15, 23, 48, 0.95)) 0%, color-mix(in srgb, var(--ag-acc) 12%, rgba(12, 18, 40, 0.92)) 100%);
+      border-color: color-mix(in srgb, var(--ag-col) 78%, transparent);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 16px color-mix(in srgb, var(--ag-col) 28%, transparent);
+      color: #FFFFFF;
     }
+    .hud-drawer-item.is-running {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 22%, rgba(15, 23, 48, 0.94)) 0%, color-mix(in srgb, var(--ag-acc) 10%, rgba(10, 16, 36, 0.92)) 100%);
+      border-color: color-mix(in srgb, var(--ag-col) 72%, transparent);
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 18px color-mix(in srgb, var(--ag-col) 24%, transparent);
+      animation: hudAgentRowGlow 2.2s ease-in-out infinite;
+    }
+    .hud-drawer-item.is-running .hud-agent-av .hud-drawer-dot {
+      animation: hudAgentPulse 1.6s ease-out infinite;
+    }
+    .hud-drawer-item.is-disabled { opacity: 0.45; filter: grayscale(0.55); }
     .hud-drawer-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .hud-agent-av {
       position: relative;
-      width: 24px;
-      height: 24px;
+      width: 25px;
+      height: 25px;
       border-radius: 8px;
-      background: rgba(15, 23, 48, 0.78);
-      border: 1px solid rgba(148, 163, 255, 0.18);
+      background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--ag-col) 22%, #0F172A), #090E20);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 48%, rgba(148, 163, 255, 0.22));
+      box-shadow: 0 0 10px color-mix(in srgb, var(--ag-col) 16%, transparent);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -3616,15 +3678,23 @@
     .hud-agent-av svg { width: 20px; height: 20px; display: block; }
     .hud-agent-av .hud-drawer-dot {
       position: absolute;
-      right: -2px;
-      bottom: -2px;
-      width: 7px;
-      height: 7px;
+      right: -2.5px;
+      bottom: -2.5px;
+      width: 7.5px;
+      height: 7.5px;
       border: 1.5px solid #090E22;
     }
     .hud-drawer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .hud-drawer-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
-    .hud-drawer-meta { font-size: 10px; font-family: ui-monospace, Consolas, monospace; color: #94A3B8; flex-shrink: 0; }
+    .hud-drawer-meta { font-size: 9.5px; font-family: ui-monospace, Consolas, monospace; color: #B8C5DB; flex-shrink: 0; }
+    .hud-drawer-state-pill {
+      padding: 1.5px 5px; border-radius: 999px;
+      font-size: 8.5px; font-weight: 800; letter-spacing: 0.04em;
+      color: var(--ag-col);
+      background: color-mix(in srgb, var(--ag-col) 18%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-col) 48%, transparent);
+      flex-shrink: 0;
+    }
     .hud-drawer-toggle {
       width: 100%; border: 0; background: transparent; color: #94A3B8;
       font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em;
@@ -4576,12 +4646,26 @@
       background: linear-gradient(90deg, #38BDF8, #818CF8) !important;
     }
     #studioView .cp09-agent-card {
-      background: rgba(13, 19, 40, 0.76) !important;
-      border: 1px solid rgba(148, 163, 255, 0.12) !important;
+      --ag-col: #38BDF8;
+      --ag-acc: #818CF8;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 10%, rgba(13, 19, 40, 0.86)) 0%, rgba(9, 14, 32, 0.90) 100%) !important;
+      border: 1px solid color-mix(in srgb, var(--ag-col) 28%, rgba(148, 163, 255, 0.12)) !important;
+      box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ag-col) 70%, transparent) !important;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease !important;
     }
     #studioView .cp09-agent-card:hover {
-      border-color: rgba(125, 211, 252, 0.42) !important;
-      background: rgba(20, 28, 58, 0.86) !important;
+      border-color: color-mix(in srgb, var(--ag-col) 68%, transparent) !important;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 18%, rgba(18, 26, 56, 0.92)) 0%, rgba(12, 18, 40, 0.94) 100%) !important;
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 8px 22px color-mix(in srgb, var(--ag-col) 18%, transparent) !important;
+      transform: translateY(-1px);
+    }
+    #studioView .cp09-agent-card.is-running {
+      border-color: color-mix(in srgb, var(--ag-col) 78%, transparent) !important;
+      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 22px color-mix(in srgb, var(--ag-col) 26%, transparent) !important;
+      animation: hudAgentRowGlow 2.2s ease-in-out infinite;
+    }
+    #studioView .cp09-agent-card.is-running .cp09-dot {
+      animation: hudAgentPulse 1.6s ease-out infinite;
     }
     #studioView .cp09-agent-pct, #studioView .cp09-spec-row b { color: #E2E8F0 !important; }
     #studioView .cp09-cta, #studioView .cp09-btn-main {
@@ -4651,102 +4735,188 @@
        ============================================================ */
     #chatView #chatHistory {
       position: relative;
-      max-width: 760px !important;
-      padding: 20px 20px 24px 12px !important;
-      gap: 14px !important;
+      max-width: 780px !important;
+      padding: 22px 20px 28px 14px !important;
+      gap: 16px !important;
     }
     #chatView.has-messages #chatHistory::before {
       content: "";
       position: absolute;
-      left: 24px;
-      top: 12px;
-      bottom: 12px;
-      width: 1.5px;
-      background: linear-gradient(180deg, rgba(125, 211, 252, 0.08) 0%, rgba(56, 189, 248, 0.55) 28%, rgba(129, 140, 248, 0.45) 72%, rgba(56, 189, 248, 0.08) 100%);
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+      left: 26px;
+      top: 14px;
+      bottom: 14px;
+      width: 2px;
+      background: linear-gradient(180deg, rgba(167, 139, 250, 0.15) 0%, #38BDF8 24%, #818CF8 54%, #C084FC 78%, rgba(56, 189, 248, 0.12) 100%);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.35), 0 0 24px rgba(129, 140, 248, 0.20);
       pointer-events: none;
     }
     #chatView #chatHistory .chat-msg {
+      --ag-col: #38BDF8;
+      --ag-acc: #818CF8;
       position: relative;
       align-self: stretch !important;
       max-width: none !important;
-      margin: 0 0 0 42px !important;
-      padding: 13px 16px !important;
-      border-radius: 14px !important;
-      background: rgba(13, 19, 38, 0.78) !important;
-      border: 1px solid rgba(148, 163, 255, 0.16) !important;
-      backdrop-filter: blur(16px);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36) !important;
-      color: #E2E8F0 !important;
+      margin: 0 0 0 46px !important;
+      padding: 14px 18px 15px 18px !important;
+      border-radius: 16px !important;
+      background: rgba(13, 19, 38, 0.82) !important;
+      border: 1px solid rgba(148, 163, 255, 0.18) !important;
+      backdrop-filter: blur(18px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+      color: #E8EEF8 !important;
+      font-size: 13.75px !important;
+      line-height: 1.62 !important;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
     #chatView #chatHistory .chat-msg.user {
-      background: linear-gradient(135deg, rgba(67, 56, 138, 0.72) 0%, rgba(34, 44, 96, 0.78) 100%) !important;
-      border-color: rgba(167, 139, 250, 0.38) !important;
-      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), 0 0 18px rgba(139, 92, 246, 0.12) !important;
+      background: linear-gradient(135deg, rgba(99, 68, 214, 0.38) 0%, rgba(49, 46, 129, 0.48) 52%, rgba(20, 25, 60, 0.82) 100%) !important;
+      border-color: rgba(167, 139, 250, 0.42) !important;
+      border-top-color: rgba(221, 214, 254, 0.42) !important;
+      box-shadow:
+        inset 3px 0 0 #A78BFA,
+        inset 0 1px 0 rgba(237, 233, 254, 0.18),
+        0 12px 30px rgba(0, 0, 0, 0.40),
+        0 0 24px rgba(139, 92, 246, 0.14) !important;
+    }
+    #chatView #chatHistory .chat-msg.user:hover {
+      border-color: rgba(196, 181, 253, 0.62) !important;
     }
     #chatView #chatHistory .chat-msg.assistant {
-      background: linear-gradient(180deg, rgba(10, 26, 48, 0.90) 0%, rgba(7, 16, 34, 0.92) 100%) !important;
-      border-color: rgba(56, 189, 248, 0.32) !important;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), 0 0 22px rgba(56, 189, 248, 0.09) !important;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 12%, rgba(10, 26, 52, 0.92)) 0%, rgba(8, 17, 38, 0.95) 55%, color-mix(in srgb, var(--ag-acc) 10%, rgba(12, 16, 40, 0.94)) 100%) !important;
+      border-color: color-mix(in srgb, var(--ag-col) 38%, rgba(148, 163, 255, 0.14)) !important;
+      border-top-color: color-mix(in srgb, var(--ag-col) 48%, rgba(224, 242, 254, 0.25)) !important;
+      box-shadow:
+        inset 3px 0 0 var(--ag-col),
+        inset 0 1px 0 rgba(186, 230, 253, 0.16),
+        0 14px 36px rgba(0, 0, 0, 0.48),
+        0 0 28px color-mix(in srgb, var(--ag-col) 14%, transparent) !important;
+    }
+    #chatView #chatHistory .chat-msg.assistant:hover {
+      border-color: color-mix(in srgb, var(--ag-col) 62%, transparent) !important;
     }
     #chatView #chatHistory .chat-msg.agent-report {
-      border-color: rgba(52, 211, 153, 0.28) !important;
+      background: linear-gradient(145deg, color-mix(in srgb, var(--ag-col) 15%, rgba(9, 20, 40, 0.92)) 0%, rgba(8, 15, 32, 0.95) 100%) !important;
+      border-color: color-mix(in srgb, var(--ag-col) 44%, transparent) !important;
+      box-shadow:
+        inset 3px 0 0 var(--ag-col),
+        inset 0 1px 0 color-mix(in srgb, var(--ag-col) 22%, transparent),
+        0 12px 32px rgba(0, 0, 0, 0.46),
+        0 0 24px color-mix(in srgb, var(--ag-col) 16%, transparent) !important;
+    }
+    #chatView #chatHistory .chat-msg strong { color: #FFFFFF; font-weight: 700; }
+    #chatView #chatHistory .chat-msg code:not(pre code) {
+      padding: 1.5px 6px;
+      border-radius: 6px;
+      font-size: 12px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(125, 211, 252, 0.24);
+      color: #BAE6FD;
+    }
+    #chatView #chatHistory .chat-msg pre {
+      background: rgba(4, 8, 20, 0.88) !important;
+      border: 1px solid rgba(56, 189, 248, 0.22) !important;
+      border-left: 3px solid #38BDF8 !important;
+      border-radius: 10px !important;
+      padding: 10px 12px !important;
     }
     /* Timeline Node Dots */
     #chatView #chatHistory .chat-msg::before {
       content: "";
       position: absolute;
-      left: -30px;
-      top: 15px;
-      width: 10px;
-      height: 10px;
+      left: -34px;
+      top: 16px;
+      width: 13px;
+      height: 13px;
       border-radius: 50%;
-      background: #E2E8F0;
-      box-shadow: 0 0 0 4px rgba(148, 163, 255, 0.12), 0 0 10px rgba(226, 232, 240, 0.55);
+      background: radial-gradient(circle at 35% 32%, #F5F3FF 0%, #A78BFA 62%, #4C1D95 100%);
+      border: 2px solid #EDE9FE;
+      box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.18), 0 0 14px rgba(167, 139, 250, 0.72);
       transform: translateX(-50%);
     }
     #chatView #chatHistory .chat-msg.assistant::before {
-      width: 22px;
-      height: 22px;
+      width: 26px;
+      height: 26px;
       top: 10px;
-      background: radial-gradient(circle at 35% 32%, #38BDF8 0%, #312E81 62%, #0F172A 100%);
-      border: 1.5px solid rgba(125, 211, 252, 0.88);
-      box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.14), 0 0 18px rgba(56, 189, 248, 0.52);
+      background: radial-gradient(circle at 32% 28%, #E0F2FE 0%, var(--ag-col) 36%, #1E1B4B 74%, #090E20 100%);
+      border: 1.5px solid color-mix(in srgb, var(--ag-col) 92%, #FFFFFF);
+      box-shadow: 0 0 0 5px color-mix(in srgb, var(--ag-col) 16%, transparent), 0 0 22px color-mix(in srgb, var(--ag-col) 62%, transparent);
     }
     #chatView #chatHistory .chat-msg.agent-report::before {
-      width: 20px;
-      height: 20px;
+      width: 24px;
+      height: 24px;
       top: 11px;
-      background: radial-gradient(circle at 35% 32%, #34D399 0%, #064E3B 68%, #071318 100%);
-      border: 1.5px solid rgba(110, 231, 183, 0.85);
-      box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.14), 0 0 14px rgba(52, 211, 153, 0.44);
+      background: radial-gradient(circle at 32% 28%, #FFFFFF 0%, var(--ag-col) 45%, #0F172A 82%);
+      border: 1.5px solid color-mix(in srgb, var(--ag-col) 92%, #FFFFFF);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--ag-col) 18%, transparent), 0 0 18px color-mix(in srgb, var(--ag-col) 58%, transparent);
     }
     .tl-meta {
       display: flex;
       align-items: center;
-      gap: 7px;
-      margin-bottom: 6px;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 255, 0.10);
       font-size: 11.5px;
       color: #94A3B8;
     }
     .tl-meta b {
-      color: #F1F5F9;
-      font-weight: 700;
-      font-size: 12px;
+      color: #F8FAFC;
+      font-weight: 800;
+      font-size: 12.5px;
+      letter-spacing: 0.01em;
+    }
+    #chatView #chatHistory .chat-msg.assistant .tl-meta b {
+      background: linear-gradient(90deg, #F0F9FF 0%, var(--ag-col) 58%, var(--ag-acc) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    #chatView #chatHistory .chat-msg.agent-report .tl-meta b {
+      color: var(--ag-col);
     }
     .tl-meta .tl-role-badge {
-      padding: 1px 7px;
+      padding: 1.5px 8px;
       border-radius: 999px;
-      font-size: 10px;
-      font-weight: 700;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(125, 211, 252, 0.30);
-      color: #7DD3FC;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: color-mix(in srgb, var(--ag-col, #38BDF8) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-col, #38BDF8) 42%, transparent);
+      color: color-mix(in srgb, var(--ag-col, #38BDF8) 72%, #FFFFFF);
+    }
+    #chatView #chatHistory .chat-msg.user .tl-meta .tl-role-badge {
+      background: rgba(167, 139, 250, 0.18);
+      border-color: rgba(196, 181, 253, 0.42);
+      color: #EDE9FE;
     }
     .tl-meta .tl-time {
+      margin-left: auto;
       font-family: ui-monospace, Consolas, monospace;
       font-size: 10.5px;
-      color: #64748B;
+      color: #7C8BB0;
+    }
+    .tl-copy-btn {
+      opacity: 0;
+      border: 1px solid rgba(148, 163, 255, 0.22);
+      background: rgba(15, 23, 48, 0.72);
+      color: #CBD5E1;
+      border-radius: 7px;
+      padding: 2px 7px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease, border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+    }
+    #chatView #chatHistory .chat-msg:hover .tl-copy-btn { opacity: 1; }
+    .tl-copy-btn:hover {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.14);
+      color: #F0F9FF;
+    }
+    #chatView #chatHistory .typing-dots span {
+      background: linear-gradient(135deg, #38BDF8, #818CF8);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
     }
 
     /* ============================================================
@@ -6423,18 +6593,29 @@
       const agCnt = document.getElementById('hudAgentsCount');
       if (agBox && Array.isArray(studioAgents)) {
         const visible = studioAgents.filter(a => !a.hidden);
-        if (agCnt) agCnt.textContent = `${visible.length}`;
+        const runningCnt = visible.filter(a => getAgentVisualState(a) === 'running').length;
+        if (agCnt) agCnt.textContent = runningCnt > 0 ? `${runningCnt}/${visible.length}` : `${visible.length}`;
         agBox.innerHTML = visible.map(a => {
           const vst = getAgentVisualState(a);
-          const dotColor = vst === 'running' ? '#38BDF8' : (vst === 'done' ? '#34D399' : (vst === 'error' ? '#F43F5E' : '#64748B'));
+          const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
+          const agCol = spec.color || '#38BDF8';
+          const agAcc = spec.accent || '#818CF8';
+          const isRunning = vst === 'running';
+          const isDisabled = vst === 'disabled' || a.enabled === false;
+          const dotColor = isRunning ? agCol : (vst === 'done' ? '#34D399' : (vst === 'waiting' ? '#FBBF24' : (vst === 'error' ? '#F43F5E' : (isDisabled ? '#475569' : agCol))));
+          const dotOpacity = (isRunning || vst === 'done' || vst === 'waiting' || vst === 'error') ? '1' : (isDisabled ? '0.45' : '0.72');
           const isAct = hudActiveAgent === a.name;
           const avSvg = (typeof openbotAvatarSvg === 'function') ? openbotAvatarSvg(a, 20) : '';
-          return `<button type="button" class="hud-drawer-item ${isAct ? 'active' : ''}" onclick="selectHudAgent('${esc(a.name).replace(/'/g, "\\'")}')">
+          const stateCls = isRunning ? 'is-running' : (isDisabled ? 'is-disabled' : '');
+          const rightHtml = isRunning
+            ? `<span class="hud-drawer-state-pill">AKTİF</span>`
+            : `<span class="hud-drawer-meta">${a.totalTasks ? `${a.doneTasks}/${a.totalTasks}` : ''}</span>`;
+          return `<button type="button" class="hud-drawer-item ${isAct ? 'active' : ''} ${stateCls}" style="--ag-col:${agCol};--ag-acc:${agAcc}" onclick="selectHudAgent('${esc(a.name).replace(/'/g, "\\'")}')">
             <span class="hud-drawer-left">
-              <span class="hud-agent-av">${avSvg}<span class="hud-drawer-dot" style="background:${dotColor};box-shadow:0 0 6px ${dotColor}"></span></span>
+              <span class="hud-agent-av">${avSvg}<span class="hud-drawer-dot" style="background:${dotColor};opacity:${dotOpacity};box-shadow:0 0 ${isRunning ? '10' : '6'}px ${dotColor}"></span></span>
               <span class="hud-drawer-name">${esc(a.name)}</span>
             </span>
-            <span class="hud-drawer-meta">${a.totalTasks ? `${a.doneTasks}/${a.totalTasks}` : ''}</span>
+            ${rightHtml}
           </button>`;
         }).join('');
       }
@@ -9078,15 +9259,18 @@
         const myTasks = tasksByAgent[a.name] || [];
         const vst = getAgentVisualState(a);
         const roleTag = AGENT_ROLES[a.name] || 'Stüdyo Ajanı';
+        const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
+        const agCol = spec.color || '#38BDF8';
+        const agAcc = spec.accent || '#818CF8';
         const stBadge = vst === 'running'
-          ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#FBBF24"><i class="agent-dot running" style="width:6px;height:6px"></i>Çalışıyor</span>'
+          ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:${agCol}"><i class="agent-dot running" style="width:6.5px;height:6.5px;background:${agCol};box-shadow:0 0 8px ${agCol}"></i>Çalışıyor</span>`
           : (vst === 'done'
-            ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#34D399"><i class="agent-dot done" style="width:6px;height:6px"></i>Bitti</span>'
+            ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#34D399"><i class="agent-dot done" style="width:6.5px;height:6.5px"></i>Bitti</span>'
             : (vst === 'waiting'
-              ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:#F59E0B"><i class="agent-dot waiting" style="width:6px;height:6px"></i>Bekliyor</span>'
-              : '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:var(--muted)"><i class="agent-dot idle" style="width:6px;height:6px"></i>Hazır</span>'));
+              ? '<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#FBBF24"><i class="agent-dot waiting" style="width:6.5px;height:6.5px"></i>Bekliyor</span>'
+              : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:color-mix(in srgb, ${agCol} 62%, #CBD5E1)"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:${agCol};opacity:0.78;box-shadow:0 0 6px ${agCol}"></i>Hazır</span>`));
         return `
-          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}">
+          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}" style="--ag-col:${agCol};--ag-acc:${agAcc}">
             <div class="ag-card-head">
               <div class="ag-title">
                 <span class="ag-halo">${openbotAvatarSvg(a, 32)}</span>
@@ -9097,10 +9281,10 @@
               </div>
               <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px">
                 ${stBadge}
-                <span style="font-family:Consolas,monospace;font-size:11.5px;color:var(--cyan);font-weight:700;font-variant-numeric:tabular-nums">%${a.pct} (${a.doneTasks}/${a.totalTasks})</span>
+                <span style="font-family:Consolas,monospace;font-size:11.5px;color:${agCol};font-weight:700;font-variant-numeric:tabular-nums">%${a.pct} (${a.doneTasks}/${a.totalTasks})</span>
               </div>
             </div>
-            <div class="bar-track" style="height:5px;background:rgba(255,255,255,0.07)"><div class="bar-fill" style="width:${a.pct}%"></div></div>
+            <div class="bar-track" style="height:5px;background:rgba(255,255,255,0.08)"><div class="bar-fill" style="width:${a.pct}%;background:linear-gradient(90deg, ${agCol}, ${agAcc})"></div></div>
             <div class="ag-task-list">
               ${myTasks.length ? myTasks.map(t => {
                 const [lbl, cls] = statusLabel(t.status);
@@ -9733,11 +9917,35 @@
           ? new Date(m.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
           : '';
         const senderName = isUser ? 'Kullanıcı' : (isRep ? (m.agent || 'AI Ajan') : 'MetaNova');
-        const badgeTxt = (!isUser && !isRep && m.agent) ? m.agent : (isRep && m.taskTitle ? m.taskTitle : '');
-        const metaHdr = `<div class="tl-meta"><b>${esc(senderName)}</b>${badgeTxt ? `<span class="tl-role-badge">${esc(badgeTxt)}</span>` : ''}${tsStr ? `<span class="tl-time">• ${esc(tsStr)}</span>` : ''}</div>`;
-        return `<div class="chat-msg ${cls}">${metaHdr}${cNoteHtml}${slashPill}${repHdr}${toolsHtml}${fmtChat(displayContent)}${imgsHtml}${appHtml}</div>`;
-      }).join('') + (isChatTyping ? `<div class="chat-msg assistant"><div class="typing-dots"><span></span><span></span><span></span></div></div>` : '');
+        const badgeTxt = isUser ? 'SEN' : ((!isRep && m.agent) ? m.agent : (isRep && m.taskTitle ? m.taskTitle : 'AI'));
+        const agSpec = (!isUser && m.agent && typeof getAgentRoleSpec === 'function')
+          ? getAgentRoleSpec({ name: m.agent })
+          : { color: isRep ? '#34D399' : '#38BDF8', accent: isRep ? '#22D3EE' : '#818CF8' };
+        const msgStyle = !isUser ? ` style="--ag-col:${agSpec.color};--ag-acc:${agSpec.accent}"` : '';
+        const copyBtn = `<button type="button" class="tl-copy-btn" onclick="copyChatMsgByIdx(${msgIdx}, this)" title="Mesajı kopyala">Kopyala</button>`;
+        const metaHdr = `<div class="tl-meta"><b>${esc(senderName)}</b>${badgeTxt ? `<span class="tl-role-badge">${esc(badgeTxt)}</span>` : ''}${tsStr ? `<span class="tl-time">${esc(tsStr)}</span>` : ''}${copyBtn}</div>`;
+        return `<div class="chat-msg ${cls}"${msgStyle}>${metaHdr}${cNoteHtml}${slashPill}${repHdr}${toolsHtml}${fmtChat(displayContent)}${imgsHtml}${appHtml}</div>`;
+      }).join('') + (isChatTyping ? `<div class="chat-msg assistant" style="--ag-col:#38BDF8;--ag-acc:#818CF8"><div class="tl-meta"><b>MetaNova</b><span class="tl-role-badge">yazıyor</span></div><div class="typing-dots"><span></span><span></span><span></span></div></div>` : '');
       box.scrollTop = box.scrollHeight;
+    }
+
+    function copyChatMsgByIdx(idx, btn) {
+      const tabObj = typeof currentTabObj === 'function' ? currentTabObj() : null;
+      const msgs = tabObj?.messages || [];
+      const m = Array.isArray(msgs) ? msgs[idx] : null;
+      if (!m || !m.content) return;
+      if (typeof copyTextToClipboard === 'function') copyTextToClipboard(m.content, '');
+      if (btn) {
+        const prev = btn.textContent;
+        btn.textContent = '✓';
+        btn.style.color = '#34D399';
+        btn.style.borderColor = 'rgba(52,211,153,0.5)';
+        setTimeout(() => {
+          btn.textContent = prev;
+          btn.style.color = '';
+          btn.style.borderColor = '';
+        }, 1200);
+      }
     }
 
     function openLightbox(url, cap) {
@@ -12438,15 +12646,19 @@
       const top4 = (studioAgents || []).slice(0, 4);
       grid.innerHTML = top4.length ? top4.map(a => {
         const st = getAgentVisualState(a);
-        const dotCls = st === 'running' ? 'coral' : 'amber';
+        const isRun = st === 'running';
+        const spec = (typeof getAgentRoleSpec === 'function') ? getAgentRoleSpec(a) : { color: '#38BDF8', accent: '#818CF8' };
+        const agCol = spec.color || '#38BDF8';
+        const agAcc = spec.accent || '#818CF8';
+        const dotStyle = `background:${isRun ? agCol : (st === 'done' ? '#34D399' : (st === 'error' ? '#F43F5E' : agCol))};box-shadow:0 0 ${isRun ? '12' : '7'}px ${agCol};opacity:${isRun ? '1' : '0.78'}`;
         return `
-          <div class="cp09-agent-card" onclick="focusAgent('${esc(a.name)}')" style="cursor:pointer">
+          <div class="cp09-agent-card ${isRun ? 'is-running' : ''}" onclick="focusAgent('${esc(a.name)}')" style="cursor:pointer;--ag-col:${agCol};--ag-acc:${agAcc}">
             <div class="cp09-item-hdr">
               <span class="cp09-item-name">${esc(a.name)}</span>
-              <span class="cp09-dot ${dotCls}"></span>
+              <span class="cp09-dot" style="${dotStyle}"></span>
             </div>
-            <span class="cp09-chip">${esc((typeof AGENT_SPECS !== 'undefined' && AGENT_SPECS[a.name]) ? AGENT_SPECS[a.name] : (a.role || a.specialty || 'AI Ajan'))}</span>
-            <span class="cp09-item-sub">${st === 'running' ? 'Görev yürütülüyor...' : 'Beklemede • Hazır'}</span>
+            <span class="cp09-chip" style="border-color:color-mix(in srgb, ${agCol} 36%, transparent);color:${agCol}">${esc((typeof AGENT_SPECS !== 'undefined' && AGENT_SPECS[a.name]) ? AGENT_SPECS[a.name] : (a.role || a.specialty || 'AI Ajan'))}</span>
+            <span class="cp09-item-sub">${isRun ? '● Görev yürütülüyor...' : 'Beklemede • Hazır'}</span>
           </div>
         `;
       }).join('') : `<div style="font-size:11.5px;color:#9C9488">Ajanlar yükleniyor...</div>`;
