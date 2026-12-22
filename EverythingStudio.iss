@@ -1,6 +1,6 @@
 ; MetaNova - Inno Setup Installer Script
 #define MyAppName "MetaNova"
-#define MyAppVersion "1.0.28"
+#define MyAppVersion "1.0.29"
 #define MyAppPublisher "MetaNova"
 #define MyAppExeName "MetaNova.exe"
 

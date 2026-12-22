@@ -290,6 +290,22 @@ def handle_incoming_peer_join(payload):
     cfg["peers"] = peers
     cfg["teamRole"] = "leader"
     studio_tools.save_settings(cfg)
+    # Trigger immediate background ping so latency & shared models populate right away
+    def _bg_ping_joined(mid):
+        try:
+            c2 = ensure_peer_identity()
+            ps2 = c2.get("peers") or []
+            ti = next((i for i, x in enumerate(ps2) if x.get("id") == mid), None)
+            if ti is not None:
+                res_p = ping_peer(ps2[ti])
+                res_p.pop("_roster", None)
+                res_p.pop("_teamName", None)
+                ps2[ti] = res_p
+                c2["peers"] = ps2
+                studio_tools.save_settings(c2)
+        except Exception:
+            pass
+    threading.Thread(target=_bg_ping_joined, args=(member_id,), daemon=True).start()
     return {
         "ok": True,
         "teamName": (cfg.get("teamName") or f"{cfg.get('peerDisplayName') or _default_name()} Takımı").strip(),

@@ -7150,6 +7150,9 @@
         const d = await r.json();
         if (!d || !d.ok) return;
         appUpdateState = d;
+        if (d.localVersion) {
+          document.querySelectorAll('.app-ver-badge').forEach(el => { el.textContent = 'v' + String(d.localVersion).replace(/^v/i, ''); });
+        }
         if (d.hasUpdate) {
           _appUpdateApplying = true;
           const ar = await fetch('/api/update/apply', { method: 'POST', body: '{}' });
