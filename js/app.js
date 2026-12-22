@@ -805,7 +805,7 @@
       const addableApps = (localAppsList || []).filter(a => a && a.id !== 'blender' && a.id !== 'freellmapi').slice(0, 40);
       const extraNodes = BP_NODES.filter(n => !['freellmapi', 'metanova', 'blender', 'agents'].includes(n.id));
       const _wsTab = (typeof chatTabs !== 'undefined' && Array.isArray(chatTabs)) ? (chatTabs.find(x => x.id === activeChatTab) || chatTabs[0]) : null;
-      const activeModelShort = String((_wsTab && _wsTab.model) || studioSettings?.defaultModel || 'gemini-3.5-flash').split('/').pop();
+      const activeModelShort = String((_wsTab && _wsTab.model) || studioSettings?.defaultModel || '').split('/').pop() || 'Yapılandırılmadı';
 
       const ringR = 20, ringC = 2 * Math.PI * ringR;
       const ringOff = ringC - (Math.max(0, Math.min(100, vramPct)) / 100) * ringC;
@@ -921,14 +921,17 @@
                 <span style="font-size:9.5px;color:#64748B;font-family:Consolas,monospace">PORT / DURUM</span>
               </div>
               <div class="tfr-tbl">
-                <div class="tfr-tbl-row"><span class="tfr-tbl-name">FreeLLMAPI</span><span class="tfr-tbl-port">:3001</span><span class="tfr-tbl-st ${freeOn ? 'on' : ''}">${freeOn ? 'CANLI' : 'BEKLEMEDE'}</span></div>
-                <div class="tfr-tbl-row"><span class="tfr-tbl-name">Blender Bridge</span><span class="tfr-tbl-port">:9876</span><span class="tfr-tbl-st ${blenOn ? 'on' : ''}">${blenOn ? 'CANLI' : 'KAPALI'}</span></div>
-                <div class="tfr-tbl-row"><span class="tfr-tbl-name">AI Agents</span><span class="tfr-tbl-port">${agRunning} çalışıyor</span><span class="tfr-tbl-st ${agsOn ? 'on' : ''}">${agActive}/${agTotal} AKTİF</span></div>
+                ${(freeOn || blenOn || agsOn) ? `
+                  ${freeOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">FreeLLMAPI</span><span class="tfr-tbl-port">:3001</span><span class="tfr-tbl-st on">CANLI</span></div>` : ''}
+                  ${blenOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">Blender Bridge</span><span class="tfr-tbl-port">:9876</span><span class="tfr-tbl-st on">CANLI</span></div>` : ''}
+                  ${agsOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">AI Agents</span><span class="tfr-tbl-port">${agRunning} çalışıyor</span><span class="tfr-tbl-st on">${agActive}/${agTotal} AKTİF</span></div>` : ''}
+                ` : `<div class="tfr-tbl-row"><span class="tfr-tbl-name" style="color:#64748B">Bağlı düğüm yok</span><span class="tfr-tbl-port">—</span><span class="tfr-tbl-st">BOŞ</span></div>`}
               </div>
             </div>
           </div>
 
           <div class="tfr-canvas-card ${bpInspectorOpen && dSel ? 'has-drawer' : ''}">
+            ${(freeOn || blenOn || agsOn || vaultOn) ? `
             <svg class="tfr-svg-stage" viewBox="0 0 980 284" preserveAspectRatio="xMidYMid meet">
               <defs>
                 <linearGradient id="tfrWireGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="980" y2="0">
@@ -936,36 +939,34 @@
                   <stop offset="100%" stop-color="#38BDF8"/>
                 </linearGradient>
               </defs>
-              <!-- Inbound & outbound rails -->
-              <path d="M 10 142 L 62 142" class="tfr-wire ${freeOn ? 'on' : ''}"/>
-              <path d="M 918 142 L 970 142" class="tfr-wire ${vaultOn ? 'on' : ''}"/>
-
-              <!-- FreeLLMAPI -> MetaNova -->
-              <path d="M 244 142 L 298 142" class="tfr-wire ${freeOn ? 'on' : ''}"/>
-              ${freeOn ? `<path d="M 244 142 L 298 142" class="tfr-wire-pulse"/>` : ''}
-
-              <!-- MetaNova -> Blender Bridge (top branch) -->
-              <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire ${blenOn ? 'on' : ''}"/>
-              ${blenOn ? `<path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire-pulse"/>` : ''}
-
-              <!-- MetaNova -> AI Agents (bottom branch) -->
-              <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire ${agsOn ? 'on' : ''}"/>
-              ${agsOn ? `<path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire-pulse"/>` : ''}
-
-              <!-- Blender Bridge -> Üretim Kasası -->
-              <path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire ${blenOn ? 'on' : ''}"/>
-              ${blenOn ? `<path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire-pulse"/>` : ''}
-
-              <!-- AI Agents -> Üretim Kasası -->
-              <path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire ${agsOn ? 'on' : ''}"/>
-              ${agsOn ? `<path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire-pulse"/>` : ''}
-
-              ${tfrNode('freellmapi', 62, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', freeOn, freeOn ? 'CANLI' : 'BEKLEMEDE')}
+              ${freeOn ? `
+                <path d="M 10 142 L 62 142" class="tfr-wire on"/>
+                <path d="M 244 142 L 298 142" class="tfr-wire on"/>
+                <path d="M 244 142 L 298 142" class="tfr-wire-pulse"/>
+                ${tfrNode('freellmapi', 62, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', true, 'CANLI')}
+              ` : ''}
               ${tfrNode('metanova', 298, 92, 182, 100, 'MetaNova', 'MODEL', activeModelShort.slice(0, 18), 'PORT', ':4173', metaOn, 'ÇEKİRDEK')}
-              ${tfrNode('blender', 546, 24, 182, 100, 'Blender Bridge', 'PROTOKOL', 'MCP / TCP', 'PORT', ':9876', blenOn, blenOn ? 'CANLI' : 'KAPALI')}
-              ${tfrNode('agents', 546, 160, 182, 100, 'AI Agents', 'HAVUZ', `${agActive}/${agTotal} AJAN`, 'ÇALIŞAN', String(agRunning), agsOn, agsOn ? 'HAZIR' : 'BOŞ')}
-              ${tfrNode('vault_out', 790, 92, 128, 100, 'Kasa', 'VARLIK', String(vaultCnt), 'DİZİN', 'AI Models', vaultOn, vaultOn ? 'SENKRON' : 'BOŞ')}
-            </svg>
+              ${blenOn ? `
+                <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire on"/>
+                <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire-pulse"/>
+                ${tfrNode('blender', 546, 24, 182, 100, 'Blender Bridge', 'PROTOKOL', 'MCP / TCP', 'PORT', ':9876', true, 'CANLI')}
+              ` : ''}
+              ${agsOn ? `
+                <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire on"/>
+                <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire-pulse"/>
+                ${tfrNode('agents', 546, 160, 182, 100, 'AI Agents', 'HAVUZ', `${agActive}/${agTotal} AJAN`, 'ÇALIŞAN', String(agRunning), true, 'HAZIR')}
+              ` : ''}
+              ${vaultOn ? `
+                ${blenOn ? `<path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire on"/>` : ''}
+                ${agsOn ? `<path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire on"/>` : ''}
+                <path d="M 918 142 L 970 142" class="tfr-wire on"/>
+                ${tfrNode('vault_out', 790, 92, 128, 100, 'Kasa', 'VARLIK', String(vaultCnt), 'DİZİN', 'AI Models', true, 'SENKRON')}
+              ` : ''}
+            </svg>` : `
+            <div style="min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#64748B;font-size:13px;">
+              <div>Henüz bağlı düğüm veya aktif servis yok.</div>
+              <button type="button" class="tfr-btn" onclick="openSettingsModal()">Ayarları Aç</button>
+            </div>`}
 
             ${bpInspectorOpen && dSel ? `
               <aside class="tfr-drawer">
