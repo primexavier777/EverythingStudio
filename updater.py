@@ -17,10 +17,20 @@ RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 # Files updated directly via hot-update from GitHub main
 MANAGED_FILES = [
     "index.html",
+    "manifest.json",
+    "css/app.css",
+    "js/app.js",
+    "js/sistem_modal.js",
+    "js/runtime.js",
+    "js/openbot_ext.js",
+    "js/voice.js",
     "server.py",
     "peer_mesh.py",
     "studio_tools.py",
     "studio_bridge.py",
+    "studio_collab.py",
+    "studio_governance.py",
+    "studio_runtime.py",
     "acp_bridge.py",
     "paths.py",
     "updater.py",
@@ -52,7 +62,7 @@ def _parse_ver(v):
 
 
 def _http_get_bytes(url, timeout=10, headers=None):
-    hdrs = {"User-Agent": "EverythingStudio-Updater/1.0", "Cache-Control": "no-cache"}
+    hdrs = {"User-Agent": "MetaNova-Updater/1.0", "Cache-Control": "no-cache"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs)
@@ -114,7 +124,7 @@ def apply_update():
     # Mode A: Installer (.exe) update from GitHub Releases
     if info.get("mode") == "installer" and info.get("downloadUrl"):
         try:
-            tmp_exe = os.path.join(tempfile.gettempdir(), "EverythingStudio-Update.exe")
+            tmp_exe = os.path.join(tempfile.gettempdir(), "MetaNova-Update.exe")
             data = _http_get_bytes(info["downloadUrl"], timeout=120)
             with open(tmp_exe, "wb") as f:
                 f.write(data)
@@ -145,6 +155,7 @@ def apply_update():
             raw = _http_get_bytes(f"{RAW_BASE}/{rel_path}", timeout=20)
             if not raw:
                 continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
             if os.path.isfile(dst):
                 shutil.copy2(dst, os.path.join(backup_dir, rel_path.replace("/", "_")))
             tmp = dst + ".upd"
