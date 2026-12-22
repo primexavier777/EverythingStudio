@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>MetaNova</title>
+  <style>
+    body{width:300px;margin:0;padding:12px;font-family:system-ui,sans-serif;background:#0B1120;color:#E2E8F0}
+    h3{margin:0 0 8px;font-size:13px;color:#FCD34D}
+    textarea,select,button{width:100%;box-sizing:border-box;border-radius:7px;font-size:12px;margin-top:6px}
+    textarea,select{background:#0F172A;color:#F1F5F9;border:1px solid #334155;padding:7px}
+    button{background:#0284C7;color:#fff;border:0;padding:8px;font-weight:700;cursor:pointer}
+    button:hover{background:#0369A1}
+    #msg{margin-top:8px;font-size:11.5px;color:#34D399}
+  </style>
+</head>
+<body>
+  <h3>⚡ MetaNova'ya Gönder</h3>
+  <div id="tabInfo" style="font-size:11px;color:#94A3B8;word-break:break-all"></div>
+  <select id="agent">
+    <option value="Araştırma Ajanı">Araştırma Ajanı</option>
+    <option value="Oyun Mimarı">Oyun Mimarı</option>
+    <option value="QA & Kod Denetçisi">QA & Kod Denetçisi</option>
+  </select>
+  <textarea id="note" rows="3" placeholder="Ajana verilecek talimat (örn. Bu sayfayı özetle)"></textarea>
+  <button id="sendBtn">Kuyruğa Gönder</button>
+  <div id="msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

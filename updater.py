@@ -20,7 +20,7 @@ MANAGED_FILES = [
     "server.py",
     "peer_mesh.py",
     "studio_tools.py",
-    "openbot_bridge.py",
+    "studio_bridge.py",
     "acp_bridge.py",
     "paths.py",
     "updater.py",

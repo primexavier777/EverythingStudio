@@ -1,4 +1,4 @@
-# Everything Studio
+# MetaNova
 
 Oyun geliştirme, 3D/ses/UI üretimi, yerel AI araçları ve çoklu ajan yönetimi için **Galaxy Deep Space** temalı taşınabilir masaüstü kontrol merkezi (**MetaNova** + **Görev Merkezi** + **Workspace CAD** + **Üretim Kasası** + **Takım & Ağ**).
 
@@ -31,7 +31,7 @@ Ardından tarayıcıda `http://127.0.0.1:4173/` adresini aç.
 ## Klasör Yapısı
 - `server.py` — Ana HTTP sunucusu (`127.0.0.1:4173`)
 - `peer_mesh.py` — Token korumalı Takım & Ağ sunucusu (`0.0.0.0:4174`)
-- `openbot_bridge.py` — Model yönlendirme, sohbet ve ajan orkestrasyonu
+- `studio_bridge.py` — Model yönlendirme, sohbet ve ajan orkestrasyonu
 - `studio_tools.py` — Dosya, medya, yerel uygulama ve ayar araçları
 - `index.html` — Tek dosyalı Galaxy Deep Space masaüstü arayüzü
 - `Skills/` — Ajan yetenek tanımları (`SKILL.md`)

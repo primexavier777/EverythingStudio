@@ -1,7 +1,7 @@
-; Everything Studio - Inno Setup Installer Script
-#define MyAppName "Everything Studio"
-#define MyAppVersion "1.0.20"
-#define MyAppPublisher "Everything Studio"
+; MetaNova - Inno Setup Installer Script
+#define MyAppName "MetaNova"
+#define MyAppVersion "1.0.21"
+#define MyAppPublisher "MetaNova"
 #define MyAppExeName "EverythingStudio.exe"
 
 [Setup]
@@ -35,7 +35,10 @@ Source: "D:\EverythingStudio\App\publish\EverythingStudio.exe"; DestDir: "{app}"
 ; Python backend & kopruler
 Source: "D:\EverythingStudio\server.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\studio_tools.py"; DestDir: "{app}"; Flags: ignoreversion
-Source: "D:\EverythingStudio\openbot_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_bridge.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_collab.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_governance.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_runtime.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\peer_mesh.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\updater.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\VERSION"; DestDir: "{app}"; Flags: ignoreversion
@@ -46,6 +49,9 @@ Source: "D:\EverythingStudio\sync_trello.py"; DestDir: "{app}"; Flags: ignorever
 Source: "D:\EverythingStudio\blender_autostart.py"; DestDir: "{app}"; Flags: ignoreversion
 ; Arayuz & dokumantasyon
 Source: "D:\EverythingStudio\index.html"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\manifest.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\css\*"; DestDir: "{app}\css"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "D:\EverythingStudio\js\*"; DestDir: "{app}\js"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "D:\EverythingStudio\DESIGN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\extreme_logo.png"; DestDir: "{app}"; Flags: ignoreversion

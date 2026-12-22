@@ -17,10 +17,210 @@ from urllib.parse import urlparse
 import urllib.parse
 
 import hmac
-import openbot_bridge
+import re
+import base64
+import tempfile
+import asyncio
+import studio_bridge
+import studio_runtime
+import studio_collab
+import studio_governance
 import studio_tools
 import peer_mesh
 import updater
+
+import io
+import wave
+from collections import OrderedDict
+
+_WHISPER_LOCK = threading.Lock()
+_WHISPER_MODELS = {}
+_WHISPER_DEFAULT_MODEL = "small"
+_SILERO_LOCK = threading.Lock()
+_SILERO_VAD = None
+
+
+def _get_silero_vad():
+    global _SILERO_VAD
+    if _SILERO_VAD is not None:
+        return _SILERO_VAD
+    with _SILERO_LOCK:
+        if _SILERO_VAD is None:
+            from silero_vad import load_silero_vad
+            _SILERO_VAD = load_silero_vad(onnx=True)
+    return _SILERO_VAD
+_PIPER_LOCK = threading.Lock()
+_PIPER_VOICE = None
+_PIPER_MODEL_PATH = os.path.join(_THIS_DIR, "models", "piper", "tr_TR-dfki-medium.onnx")
+_TRUSTSTORE_OK = False
+try:
+    import truststore as _truststore
+    _truststore.inject_into_ssl()
+    _TRUSTSTORE_OK = True
+except Exception:
+    _TRUSTSTORE_OK = False
+
+_TTS_CACHE_LOCK = threading.Lock()
+_TTS_CACHE = OrderedDict()  # (engine, voice, rate, text) -> (content_type, bytes)
+_TTS_CACHE_MAX = 64
+
+_VOICE_STATS_LOCK = threading.Lock()
+_VOICE_STATS = {
+    "last_stt_ms": 0,
+    "last_decode_ms": 0,
+    "last_stt_total_ms": 0,
+    "last_stt_filtered": False,
+    "stt_calls": 0,
+    "stt_filtered_count": 0,
+    "last_tts_ms": 0,
+    "last_tts_engine": "",
+    "tts_calls": 0,
+    "tts_cache_hits": 0,
+}
+
+_WHISPER_HALLUCINATION_RE = re.compile(
+    r"^\s*(?:"
+    r"bismillah(?:irrahmanirrahim)?|"
+    r"selamün\s*aleyküm|"
+    r"izlediğiniz için teşekkür(?:ler| ederim)|"
+    r"abone ol(?:mayı unutmayın)?|"
+    r"altyazı\s*(?:m\.?\s*k\.?|yapan|ekibi)?|"
+    r"teşekkür(?:ler| ederim)|"
+    r"görüşmek üzere|"
+    r"beğenmeyi unutmayın|"
+    r"thank you for watching|"
+    r"thanks for watching|"
+    r"subscribe to my channel|"
+    r"subtitles by"
+    r")[.!?\s]*$",
+    re.IGNORECASE,
+)
+
+
+def _strip_md_for_tts(text):
+    s = str(text or "")
+    s = re.sub(r"```[\s\S]*?```", " kod bloğu eklendi. ", s)
+    s = re.sub(r"`([^`]+)`", r"\1", s)
+    s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+    s = re.sub(r"https?://\S+", "", s)
+    s = re.sub(r"[*_~#>|•→✓🔁⚡🎙️🔊⏳🧠⏹]+", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s[:900]
+
+
+def _get_whisper_model(model_name=None):
+    name = str(model_name or _WHISPER_DEFAULT_MODEL).strip().lower()
+    if name not in ("base", "small"):
+        name = _WHISPER_DEFAULT_MODEL
+    if name in _WHISPER_MODELS:
+        return _WHISPER_MODELS[name], name
+    with _WHISPER_LOCK:
+        if name not in _WHISPER_MODELS:
+            from faster_whisper import WhisperModel
+            _WHISPER_MODELS[name] = WhisperModel(name, device="cpu", compute_type="int8")
+    return _WHISPER_MODELS[name], name
+
+
+def _get_piper_voice():
+    global _PIPER_VOICE
+    if _PIPER_VOICE is not None:
+        return _PIPER_VOICE
+    if not os.path.exists(_PIPER_MODEL_PATH):
+        return None
+    with _PIPER_LOCK:
+        if _PIPER_VOICE is None:
+            from piper import PiperVoice
+            _PIPER_VOICE = PiperVoice.load(_PIPER_MODEL_PATH)
+    return _PIPER_VOICE
+
+
+def _normalize_speech_f32(audio_np):
+    import numpy as np
+    if audio_np is None or len(audio_np) == 0:
+        return audio_np
+    audio_np = audio_np - float(np.mean(audio_np))
+    peak = float(np.max(np.abs(audio_np)))
+    if peak > 1e-4:
+        # Sadece hafif ve doğrusal kazanç (dynaudnorm gibi ilk ünsüzü ezmez)
+        gain = min(8.0, 0.85 / peak)
+        if gain > 1.05 or peak > 0.98:
+            audio_np = np.clip(audio_np * gain, -1.0, 1.0)
+    return audio_np.astype(np.float32, copy=False)
+
+
+def _decode_audio_to_f32(raw_audio, ext=".webm"):
+    import io
+    import numpy as np
+    import shutil
+    import wave
+    # Fast path: istemciden gelen 16kHz mono PCM WAV'ı ffmpeg olmadan doğrudan çöz (~1ms)
+    if ext == ".wav" and raw_audio[:4] == b"RIFF":
+        try:
+            with wave.open(io.BytesIO(raw_audio), "rb") as wf:
+                sr = wf.getframerate()
+                ch = wf.getnchannels()
+                sw = wf.getsampwidth()
+                if sr == 16000 and ch == 1 and sw == 2:
+                    frames = wf.readframes(wf.getnframes())
+                    if frames:
+                        arr = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+                        return _normalize_speech_f32(arr)
+        except Exception:
+            pass
+    ffmpeg_bin = shutil.which("ffmpeg") or "ffmpeg"
+    flags = 0x08000000 if os.name == "nt" else 0
+    # Sadece 80Hz altı uğultuyu kes; konuşma başını bozmamak için dynaudnorm yerine doğrusal kazanç kullan
+    af_chain = "highpass=f=80"
+    if ext in (".webm", ".ogg", ".wav"):
+        ff_res = subprocess.run(
+            [ffmpeg_bin, "-nostdin", "-v", "error", "-i", "pipe:0", "-af", af_chain, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
+            input=raw_audio,
+            capture_output=True,
+            timeout=20,
+            creationflags=flags,
+        )
+        if ff_res.returncode == 0 and ff_res.stdout:
+            return _normalize_speech_f32(np.frombuffer(ff_res.stdout, dtype=np.int16).astype(np.float32) / 32768.0)
+    # Fallback path: temp file for seek-required formats (e.g. mp4/m4a)
+    tmp_path = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(suffix=ext, prefix="mn_voice_")
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw_audio)
+        ff_res = subprocess.run(
+            [ffmpeg_bin, "-nostdin", "-v", "error", "-i", tmp_path, "-af", af_chain, "-f", "s16le", "-ac", "1", "-ar", "16000", "pipe:1"],
+            capture_output=True,
+            timeout=20,
+            creationflags=flags,
+        )
+        if ff_res.returncode != 0 or not ff_res.stdout:
+            err_txt = (ff_res.stderr or b"").decode("utf-8", errors="ignore").strip()
+            raise RuntimeError(f"Ses çözülemedi: {err_txt or 'ffmpeg boş çıktı'}")
+        return _normalize_speech_f32(np.frombuffer(ff_res.stdout, dtype=np.int16).astype(np.float32) / 32768.0)
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _tts_cache_get(key):
+    with _TTS_CACHE_LOCK:
+        hit = _TTS_CACHE.get(key)
+        if hit is not None:
+            _TTS_CACHE.move_to_end(key)
+        return hit
+
+
+def _tts_cache_put(key, content_type, data):
+    if not data or len(data) > 2_000_000:
+        return
+    with _TTS_CACHE_LOCK:
+        _TTS_CACHE[key] = (content_type, data)
+        _TTS_CACHE.move_to_end(key)
+        while len(_TTS_CACHE) > _TTS_CACHE_MAX:
+            _TTS_CACHE.popitem(last=False)
 
 ROOT = DASHBOARD_DIR
 PLUSH_DIR = os.path.join(ROOT, "plush")
@@ -29,7 +229,7 @@ TRELLO_STATS_PATH = os.path.join(BASE_DIR, r"Projects\trello_stats.json")
 TRELLO_BOARDS_PATH = os.path.join(BASE_DIR, r"Projects\trello_boards.json")
 TRELLO_AUTH_PATH = os.path.join(BASE_DIR, r"Projects\trello_auth.json")
 TRELLO_SYNC_SCRIPT = os.path.join(ROOT, "sync_trello.py")
-BRIDGE_SCRIPT = os.path.join(ROOT, "openbot_bridge.py")
+BRIDGE_SCRIPT = os.path.join(ROOT, "studio_bridge.py")
 STUDIO_PLAN_PATH = os.path.join(BASE_DIR, r"Projects\studio_plan.json")
 VAULT_APPROVED_PATH = os.path.join(BASE_DIR, r"Projects\vault_approved.json")
 VAULT_TRASH_DIR = os.path.join(BASE_DIR, r"Projects\vault_trash")
@@ -60,15 +260,148 @@ def count_ext(dirs, ext):
     return total
 
 
+_HW_PREV = {
+    "cpu_ts": 0.0,
+    "cpu_idle": 0,
+    "cpu_kern": 0,
+    "cpu_user": 0,
+    "cpu_pct": 0.0,
+    "net_ts": 0.0,
+    "net_rx": 0,
+    "net_tx": 0,
+    "net_down_kbps": 0.0,
+    "net_up_kbps": 0.0,
+}
+
+
+def _read_cpu_times():
+    import ctypes
+    from ctypes import wintypes
+
+    class FILETIME(ctypes.Structure):
+        _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+    idle, kern, user = FILETIME(), FILETIME(), FILETIME()
+    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+        return None
+    return (
+        (idle.dwHighDateTime << 32) | idle.dwLowDateTime,
+        (kern.dwHighDateTime << 32) | kern.dwLowDateTime,
+        (user.dwHighDateTime << 32) | user.dwLowDateTime,
+    )
+
+
+def _read_net_bytes():
+    import ctypes
+    from ctypes import wintypes
+
+    class MIB_IFROW(ctypes.Structure):
+        _fields_ = [
+            ("wszName", wintypes.WCHAR * 256),
+            ("dwIndex", wintypes.DWORD),
+            ("dwType", wintypes.DWORD),
+            ("dwMtu", wintypes.DWORD),
+            ("dwSpeed", wintypes.DWORD),
+            ("dwPhysAddrLen", wintypes.DWORD),
+            ("bPhysAddr", ctypes.c_ubyte * 8),
+            ("dwAdminStatus", wintypes.DWORD),
+            ("dwOperStatus", wintypes.DWORD),
+            ("dwLastChange", wintypes.DWORD),
+            ("dwInOctets", wintypes.DWORD),
+            ("dwInUcastPkts", wintypes.DWORD),
+            ("dwInNUcastPkts", wintypes.DWORD),
+            ("dwInDiscards", wintypes.DWORD),
+            ("dwInErrors", wintypes.DWORD),
+            ("dwInUnknownProtos", wintypes.DWORD),
+            ("dwOutOctets", wintypes.DWORD),
+            ("dwOutUcastPkts", wintypes.DWORD),
+            ("dwOutNUcastPkts", wintypes.DWORD),
+            ("dwOutDiscards", wintypes.DWORD),
+            ("dwOutErrors", wintypes.DWORD),
+            ("dwOutQLen", wintypes.DWORD),
+            ("dwDescrLen", wintypes.DWORD),
+            ("bDescr", ctypes.c_ubyte * 256),
+        ]
+
+    size = wintypes.DWORD(0)
+    ctypes.windll.iphlpapi.GetIfTable(None, ctypes.byref(size), False)
+    if size.value <= 0:
+        return None
+    buf = ctypes.create_string_buffer(size.value)
+    if ctypes.windll.iphlpapi.GetIfTable(buf, ctypes.byref(size), False) != 0:
+        return None
+    num = wintypes.DWORD.from_buffer(buf, 0).value
+    row_size = ctypes.sizeof(MIB_IFROW)
+    rx = 0
+    tx = 0
+    for i in range(num):
+        row = MIB_IFROW.from_buffer(buf, 4 + i * row_size)
+        if row.dwType == 24:  # loopback
+            continue
+        rx += int(row.dwInOctets)
+        tx += int(row.dwOutOctets)
+    return rx, tx
+
+
 def get_hardware_telemetry():
     import ctypes
     import shutil
+    app_drive = os.path.splitdrive(os.path.abspath(BASE_DIR))[0] or "C:"
     hw = {
+        "cpuPct": round(_HW_PREV["cpu_pct"], 1),
+        "cpuCores": os.cpu_count() or 0,
         "ramUsedGb": 0.0, "ramTotalGb": 16.0, "ramPct": 0,
         "vramUsedGb": 0.0, "vramTotalGb": 8.0, "vramPct": 0,
         "gpuLoad": 0, "gpuTemp": 0,
-        "diskFreeGb": 0.0, "diskTotalGb": 0.0, "diskPct": 0,
+        "diskDrive": app_drive,
+        "diskUsedGb": 0.0, "diskFreeGb": 0.0, "diskTotalGb": 0.0, "diskPct": 0,
+        "netDownKbps": round(_HW_PREV["net_down_kbps"], 1),
+        "netUpKbps": round(_HW_PREV["net_up_kbps"], 1),
     }
+    now = time.monotonic()
+    try:
+        ct = _read_cpu_times()
+        if ct is not None:
+            idle, kern, user = ct
+            if _HW_PREV["cpu_ts"] > 0 and (now - _HW_PREV["cpu_ts"]) >= 0.25:
+                di = idle - _HW_PREV["cpu_idle"]
+                dk = kern - _HW_PREV["cpu_kern"]
+                du = user - _HW_PREV["cpu_user"]
+                tot = dk + du
+                if tot > 0:
+                    pct = max(0.0, min(100.0, 100.0 * (1.0 - (di / tot))))
+                    _HW_PREV["cpu_pct"] = pct
+                    hw["cpuPct"] = round(pct, 1)
+                _HW_PREV["cpu_ts"] = now
+                _HW_PREV["cpu_idle"], _HW_PREV["cpu_kern"], _HW_PREV["cpu_user"] = idle, kern, user
+            elif _HW_PREV["cpu_ts"] == 0:
+                _HW_PREV["cpu_ts"] = now
+                _HW_PREV["cpu_idle"], _HW_PREV["cpu_kern"], _HW_PREV["cpu_user"] = idle, kern, user
+    except Exception:
+        pass
+    try:
+        nb = _read_net_bytes()
+        if nb is not None:
+            rx, tx = nb
+            dt = now - _HW_PREV["net_ts"]
+            if _HW_PREV["net_ts"] > 0 and dt >= 0.25:
+                drx = rx - _HW_PREV["net_rx"]
+                dtx = tx - _HW_PREV["net_tx"]
+                if drx < 0:
+                    drx = 0
+                if dtx < 0:
+                    dtx = 0
+                _HW_PREV["net_down_kbps"] = (drx / 1024.0) / dt
+                _HW_PREV["net_up_kbps"] = (dtx / 1024.0) / dt
+                hw["netDownKbps"] = round(_HW_PREV["net_down_kbps"], 1)
+                hw["netUpKbps"] = round(_HW_PREV["net_up_kbps"], 1)
+                _HW_PREV["net_ts"] = now
+                _HW_PREV["net_rx"], _HW_PREV["net_tx"] = rx, tx
+            elif _HW_PREV["net_ts"] == 0:
+                _HW_PREV["net_ts"] = now
+                _HW_PREV["net_rx"], _HW_PREV["net_tx"] = rx, tx
+    except Exception:
+        pass
     try:
         class MEMORYSTATUSEX(ctypes.Structure):
             _fields_ = [
@@ -93,8 +426,9 @@ def get_hardware_telemetry():
     except Exception:
         pass
     try:
-        du = shutil.disk_usage(os.path.splitdrive(BASE_DIR)[0] + "\\")
+        du = shutil.disk_usage(app_drive + "\\")
         hw["diskTotalGb"] = round(du.total / (1024 ** 3), 0)
+        hw["diskUsedGb"] = round(du.used / (1024 ** 3), 1)
         hw["diskFreeGb"] = round(du.free / (1024 ** 3), 1)
         hw["diskPct"] = int(round((du.used / du.total) * 100)) if du.total else 0
     except Exception:
@@ -163,7 +497,7 @@ def get_status_payload():
         "services": {
             "freellmapi": _detect_freellmapi_port() is not None,
             "modly": test_local_port(8766) or test_local_port(8765),
-            "blender": test_local_port(9876) or bool(studio_tools.tool_app_control("status", "blender").get("running")) or bool(studio_tools._resolve_app_path("blender")),
+            "blender": test_local_port(9876) or bool(studio_tools.tool_app_control("status", "blender").get("running")),
             "fooocus": test_local_port(7865),
         },
         "assets": {
@@ -345,6 +679,52 @@ def build_vault_payload():
                 if ext in img_exts or ext in ui_exts or ext in audio_exts:
                     _add_asset(fpath, proj, extra_src, "/vault-file/?p=" + urllib.parse.quote(os.path.abspath(fpath)))
 
+    # Modly workspace (.glb / .fbx / .blend)
+    modly_ws = os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "Modly", "workspace")
+    if os.path.isdir(modly_ws):
+        for rdir, _, files in os.walk(modly_ws):
+            rel_dir = os.path.relpath(rdir, modly_ws)
+            proj = f"Modly / {rel_dir.split(os.sep)[0]}" if rel_dir != "." else "Modly"
+            fset = set(files)
+            for fn in files:
+                ext = os.path.splitext(fn)[1].lower()
+                if ext not in model_exts:
+                    continue
+                fpath = os.path.join(rdir, fn)
+                if not os.path.isfile(fpath):
+                    continue
+                st = os.stat(fpath)
+                stem = os.path.splitext(fn)[0]
+                prev_url = None
+                for cand in (f"{stem}_preview.png", f"{stem}_preview.jpg", f"{stem}.png"):
+                    if cand in fset:
+                        prev_url = "/vault-file/?p=" + urllib.parse.quote(os.path.abspath(os.path.join(rdir, cand)))
+                        break
+                models.append({
+                    "name": fn,
+                    "ext": ext.lstrip(".").upper(),
+                    "project": proj,
+                    "source": "Modly",
+                    "sizeKb": round(st.st_size / 1024, 1),
+                    "mtime": int(st.st_mtime),
+                    "mtimeStr": datetime.fromtimestamp(st.st_mtime).strftime("%d.%m %H:%M"),
+                    "path": fpath,
+                    "url": "/vault-file/?p=" + urllib.parse.quote(os.path.abspath(fpath)),
+                    "previewUrl": prev_url,
+                })
+
+    # Fooocus outputs (.png / .jpg / .webp)
+    fooocus_out = r"D:\Fooocus\outputs"
+    if os.path.isdir(fooocus_out):
+        for rdir, _, files in os.walk(fooocus_out):
+            for fn in files:
+                ext = os.path.splitext(fn)[1].lower()
+                if ext not in img_exts:
+                    continue
+                fpath = os.path.join(rdir, fn)
+                if os.path.isfile(fpath):
+                    _add_asset(fpath, "Fooocus", "Fooocus", "/vault-file/?p=" + urllib.parse.quote(os.path.abspath(fpath)))
+
     app_map = load_vault_approved()
     for arr in (models, images, ui_items, audio_items):
         for it in arr:
@@ -390,25 +770,39 @@ def build_vault_payload():
 
 class DashboardHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 15
 
     def log_message(self, format, *args):
         pass
 
     def send_bytes(self, data, content_type, status=200, extra_headers=None):
-        self.close_connection = True
+        import gzip
+        ae = (self.headers.get("Accept-Encoding") or "").lower()
+        ct_l = (content_type or "").lower()
+        use_gzip = (
+            "gzip" in ae
+            and len(data) >= 2048
+            and any(t in ct_l for t in ("text/", "application/json", "javascript", "svg"))
+        )
+        if use_gzip:
+            data = gzip.compress(data, compresslevel=5)
         try:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(data)
+            view = memoryview(data)
+            for off in range(0, len(view), 65536):
+                self.wfile.write(view[off:off + 65536])
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            pass
+            self.close_connection = True
 
     def send_json(self, obj, status=200):
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -461,14 +855,30 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 raw_p = (qs.get("p") or [""])[0]
                 fpath = os.path.abspath(raw_p) if raw_p else ""
                 mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
+                modly_ws = os.path.abspath(os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "Modly", "workspace"))
+                fooocus_out = os.path.abspath(r"D:\Fooocus\outputs")
                 allowed_roots = [
                     mod_root,
                     os.path.abspath(studio_tools.MEDIA_DIR),
                     os.path.abspath(os.path.join(BASE_DIR, r"Exports")),
                     os.path.abspath(os.path.join(BASE_DIR, r"Audio")),
                     os.path.abspath(os.path.join(BASE_DIR, r"Projects\ui")),
+                    modly_ws,
+                    fooocus_out,
                 ]
-                is_allowed = any(os.path.commonpath([ar, fpath]) == ar for ar in allowed_roots if os.path.isdir(ar))
+                is_allowed = False
+                if fpath:
+                    fp_low = fpath.lower()
+                    for ar in allowed_roots:
+                        if not os.path.isdir(ar):
+                            continue
+                        try:
+                            ar_low = os.path.abspath(ar).lower()
+                            if os.path.commonpath([ar_low, fp_low]) == ar_low:
+                                is_allowed = True
+                                break
+                        except ValueError:
+                            continue
                 if fpath and is_allowed and os.path.isfile(fpath):
                     with open(fpath, "rb") as f:
                         data = f.read()
@@ -492,22 +902,132 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/status":
                 self.send_json(get_status_payload())
             elif path == "/api/agents":
-                self.send_json(openbot_bridge.build_state())
+                self.send_json(studio_bridge.build_state())
             elif path == "/api/studio/plan":
-                self.send_json({"ok": True, "plan": openbot_bridge.load_plan()})
+                self.send_json({"ok": True, "plan": studio_bridge.load_plan()})
             elif path == "/api/studio/chat":
-                store = openbot_bridge.load_chats()
-                self.send_json({"ok": True, "tabs": store["tabs"], "models": openbot_bridge.list_planner_models()})
+                store = studio_bridge.load_chats()
+                self.send_json({"ok": True, "tabs": store["tabs"], "models": studio_bridge.list_planner_models()})
             elif path == "/api/studio/usage":
-                self.send_json(openbot_bridge.get_antigravity_usage())
+                self.send_json(studio_bridge.get_antigravity_usage())
             elif path == "/api/studio/pages":
                 self.send_json({"ok": True, "pages": studio_tools.load_pages()})
             elif path == "/api/studio/settings":
                 self.send_json({"ok": True, "settings": studio_tools.load_settings()})
+            elif path == "/api/studio/failover":
+                self.send_json(studio_bridge.get_failover_status())
+            elif path == "/api/studio/approvals":
+                self.send_json(studio_runtime.list_approvals())
+            elif path == "/api/studio/queue":
+                self.send_json(studio_runtime.list_queue())
+            elif path == "/api/studio/routines":
+                self.send_json(studio_runtime.list_routines())
+            elif path == "/api/studio/runtime-summary":
+                q = studio_runtime.list_queue()
+                a = studio_runtime.list_approvals()
+                r = studio_runtime.list_routines()
+                self.send_json({
+                    "ok": True,
+                    "pendingApprovals": len(a.get("pending", [])),
+                    "recoveredPending": q.get("recoveredPending", 0),
+                    "queuedCount": q.get("counts", {}).get("queued", 0),
+                    "runningCount": q.get("counts", {}).get("running", 0),
+                    "enabledRoutines": sum(1 for x in r.get("routines", []) if x.get("enabled", True)),
+                })
+            elif path == "/manifest.json":
+                mp = os.path.join(ROOT, "manifest.json")
+                if os.path.isfile(mp):
+                    with open(mp, "rb") as f:
+                        self.send_bytes(f.read(), "application/manifest+json; charset=utf-8")
+                else:
+                    self.send_bytes(b"{}", "application/json", status=404)
+            elif path == "/api/studio/channels":
+                self.send_json(studio_collab.list_channels())
+            elif path == "/api/studio/a2a":
+                self.send_json(studio_collab.list_a2a_messages())
+            elif path == "/api/studio/agent-chat":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                self.send_json(studio_collab.get_agent_chat((qs.get("agentId") or [""])[0]))
+            elif path == "/api/studio/triggers":
+                self.send_json(studio_collab.list_triggers())
+            elif path == "/api/studio/skills/proposed":
+                self.send_json(studio_collab.list_proposed_skills())
+            elif path == "/api/studio/memory":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                self.send_json(studio_collab.list_user_memory((qs.get("q") or [""])[0], (qs.get("category") or [""])[0]))
+            elif path == "/api/studio/audit":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                self.send_json(studio_governance.list_audit(
+                    limit=int((qs.get("limit") or ["100"])[0] or 100),
+                    actor=(qs.get("actor") or [""])[0],
+                    action=(qs.get("action") or [""])[0],
+                ))
+            elif path == "/api/studio/audit/verify":
+                self.send_json(studio_governance.verify_audit_chain())
+            elif path == "/api/studio/audit/export":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                fmt = (qs.get("format") or ["json"])[0].lower()
+                ctype, data = studio_governance.export_audit(fmt)
+                ext = "csv" if fmt == "csv" else "json"
+                self.send_bytes(data.encode("utf-8"), ctype, extra_headers={"Content-Disposition": f'attachment; filename="audit_trail.{ext}"'})
+            elif path == "/api/studio/health":
+                self.send_json(studio_governance.check_local_health(auto_repair=False))
+            elif path in ("/api/studio/mcp/list", "/api/studio/mcp"):
+                self.send_json(studio_governance.list_mcp_servers())
+            elif path == "/api/studio/cli/list":
+                self.send_json(studio_governance.detect_cli_tools())
+            elif path == "/api/studio/providers/lifecycle":
+                self.send_json(studio_governance.get_provider_lifecycle())
+            elif path == "/api/studio/browser/sessions":
+                self.send_json(studio_governance.list_browser_sessions())
+            elif path == "/api/studio/connectors":
+                self.send_json(studio_governance.list_connectors())
+            elif path == "/api/studio/voice/status":
+                with _VOICE_STATS_LOCK:
+                    stats_snap = dict(_VOICE_STATS)
+                self.send_json({
+                    "ok": True,
+                    "truststore": _TRUSTSTORE_OK,
+                    "whisper_loaded": bool(_WHISPER_MODELS),
+                    "whisper_loaded_models": list(_WHISPER_MODELS.keys()),
+                    "whisper_model": _WHISPER_DEFAULT_MODEL,
+                    "piper_available": os.path.exists(_PIPER_MODEL_PATH),
+                    "piper_loaded": _PIPER_VOICE is not None,
+                    "piper_model": os.path.basename(_PIPER_MODEL_PATH) if os.path.exists(_PIPER_MODEL_PATH) else "",
+                    "silero_vad_loaded": _SILERO_VAD is not None,
+                    "edge_voices": [
+                        "tr-TR-EmelNeural",
+                        "tr-TR-AhmetNeural",
+                        "en-US-AvaMultilingualNeural",
+                        "en-US-AndrewMultilingualNeural",
+                        "en-US-EmmaMultilingualNeural",
+                        "en-US-BrianMultilingualNeural",
+                    ],
+                    "stats": stats_snap,
+                })
             elif path == "/api/studio/local-models":
-                self.send_json(openbot_bridge.discover_local_models())
+                self.send_json(studio_bridge.discover_local_models())
             elif path == "/api/studio/local-apps":
                 self.send_json(studio_tools.get_local_apps_status())
+            elif path == "/api/studio/skill":
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                sid = (qs.get("id") or [""])[0].strip()
+                if not sid:
+                    self.send_json({"ok": False, "error": "Skill id gerekli"}, 400)
+                else:
+                    app = next((a for a in studio_tools.LOCAL_APP_CATALOG if a.get("id") == sid), None)
+                    sp = studio_tools._find_skill_md_path(app) if app else ""
+                    txt = studio_tools.read_skill_markdown(sid, max_chars=40000)
+                    if not txt:
+                        self.send_json({"ok": False, "error": "SKILL.md bulunamadı"}, 404)
+                    else:
+                        self.send_json({
+                            "ok": True,
+                            "id": sid,
+                            "name": (app or {}).get("name", sid),
+                            "path": sp,
+                            "content": txt,
+                        })
             elif path == "/api/peer/status":
                 self.send_json(peer_mesh.build_status_payload())
             elif path == "/api/update/check":
@@ -541,6 +1061,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         self.send_bytes(f.read(), "image/png", extra_headers={"Cache-Control": "public, max-age=86400"})
                 else:
                     self.send_bytes(b"", "image/png", status=404)
+            elif path.startswith(("/css/", "/js/", "/assets/")):
+                rel = path.lstrip("/").replace("/", os.sep)
+                fpath = os.path.realpath(os.path.join(ROOT, rel))
+                root_real = os.path.realpath(ROOT)
+                if os.path.commonpath([root_real, fpath]).lower() == root_real.lower() and os.path.isfile(fpath):
+                    ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
+                    if fpath.endswith(".js"):
+                        ctype = "application/javascript; charset=utf-8"
+                    elif fpath.endswith(".css"):
+                        ctype = "text/css; charset=utf-8"
+                    with open(fpath, "rb") as f:
+                        self.send_bytes(f.read(), ctype, extra_headers={"Cache-Control": "no-store"})
+                else:
+                    self.send_bytes(b"Not found", "text/plain; charset=utf-8", status=404)
             else:
                 idx_path = os.path.join(ROOT, "index.html")
                 with open(idx_path, "rb") as f:
@@ -583,13 +1117,151 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self.send_bytes(proc.stdout.strip().encode("utf-8"), "application/json; charset=utf-8")
             elif path == "/api/studio/plan":
                 body = json.loads(self.read_body() or "{}")
-                res = openbot_bridge.cmd_plan(body)
+                res = studio_bridge.cmd_plan(body)
                 self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/plan":
-                self.send_json({"ok": True, "plan": openbot_bridge.load_plan()})
+                self.send_json({"ok": True, "plan": studio_bridge.load_plan()})
             elif path == "/api/studio/chat":
                 body = json.loads(self.read_body() or "{}")
-                res = openbot_bridge.cmd_chat(body)
+                res = studio_bridge.cmd_chat(body)
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/failover/clear":
+                studio_runtime.clear_failover_events()
+                self.send_json(studio_bridge.get_failover_status())
+            elif path == "/api/studio/approvals/decide":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.decide_approval(str(body.get("id") or ""), str(body.get("scope") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/approvals/revoke":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.revoke_always_approval(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/queue/enqueue":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.enqueue_task(
+                    title=body.get("title", ""),
+                    prompt=body.get("prompt", ""),
+                    agent_id=body.get("agentId", ""),
+                    agent_name=body.get("agentName", ""),
+                    source=body.get("source", "manual"),
+                    priority=body.get("priority", 5),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/queue/action":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.queue_action(
+                    task_id=str(body.get("id") or ""),
+                    action=str(body.get("action") or ""),
+                    agent_id=str(body.get("agentId") or ""),
+                    agent_name=str(body.get("agentName") or ""),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/queue/recover":
+                res = studio_runtime.recover_interrupted_tasks()
+                self.send_json({**res, **studio_runtime.list_queue()})
+            elif path == "/api/studio/routines/save":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.save_routine(body)
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/routines/toggle":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.toggle_routine(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/routines/delete":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.delete_routine(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/routines/run-now":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.trigger_routine_now(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/channels/create":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.create_channel(body.get("name", ""), body.get("description", ""), body.get("members"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/channels/post":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.post_channel_message(body.get("channelId", ""), body.get("sender", "Kullanıcı"), body.get("content", ""), body.get("attachments"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/channels/delete":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.delete_channel(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/a2a/send":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.send_a2a_message(body.get("fromAgent", ""), body.get("toAgent", ""), body.get("subject", ""), body.get("content", ""), body.get("type", "review"), bool(body.get("enqueue", True)))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/agent-chat/append":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.append_agent_chat(body.get("agentId", ""), body.get("role", "user"), body.get("content", ""))
+                self.send_json(res)
+            elif path == "/api/studio/agent-chat/clear":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.clear_agent_chat(body.get("agentId", ""))
+                self.send_json(res)
+            elif path == "/api/studio/triggers/save":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.save_trigger(body)
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/triggers/delete":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.delete_trigger(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/triggers/fire":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.fire_trigger(trigger_id=body.get("id"), webhook_key=body.get("webhookKey"), event_payload=body.get("payload"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/skills/propose":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.propose_skill(body.get("name", ""), body.get("description", ""), body.get("markdown", ""), body.get("scope", "personal"), body.get("sourceNote", ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/skills/decide":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.decide_proposed_skill(str(body.get("id") or ""), bool(body.get("approve", True)))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/skills/sync":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.sync_skills(body.get("targets"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/memory/save":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.save_user_memory(body.get("key", ""), body.get("value", ""), body.get("category", "preference"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/memory/delete":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_collab.delete_user_memory(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/health/repair":
+                res = studio_governance.check_local_health(auto_repair=True)
+                self.send_json(res)
+            elif path == "/api/studio/mcp/save":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_governance.save_mcp_server(body)
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/mcp/delete":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_governance.delete_mcp_server(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/mcp/probe":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_governance.probe_mcp_server(str(body.get("id") or ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/cli/run":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_governance.run_cli_prompt(body.get("id", ""), body.get("prompt", ""), body.get("timeoutSec", 60))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/sandbox/ensure":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_governance.ensure_agent_sandbox(body.get("agentId", "default")))
+            elif path == "/api/studio/browser/takeover":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_governance.set_browser_takeover(body.get("agentId", "default"), body.get("url", ""), body.get("state", "takeover_requested"), body.get("note", "")))
+            elif path == "/api/studio/computer-use":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_governance.request_computer_use(body.get("agentId", ""), body.get("agentName", ""), body.get("actionType", ""), body.get("target", ""), body.get("params")))
+            elif path == "/api/studio/connectors/save":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_governance.save_connector(body.get("id", ""), body.get("token", ""), body.get("extra"))
                 self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/open-folder":
                 body = json.loads(self.read_body() or "{}")
@@ -804,7 +1476,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(studio_tools.launch_all_installed())
             elif path == "/api/agents/manage":
                 body = json.loads(self.read_body() or "{}")
-                self.send_json(openbot_bridge.manage_studio_agent(body))
+                self.send_json(studio_bridge.manage_studio_agent(body))
             elif path == "/api/peer/refresh":
                 self.send_json({"ok": True, "peers": peer_mesh.refresh_peers(), "peerModels": peer_mesh.get_peer_model_entries()})
             elif path == "/api/peer/add":
@@ -884,7 +1556,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         self.send_json({"ok": False, "error": str(exc)}, 502)
             elif path == "/api/studio/providers/discover":
                 body = json.loads(self.read_body() or "{}")
-                res = openbot_bridge.discover_provider_models(
+                res = studio_bridge.discover_provider_models(
                     base_url=body.get("baseUrl", ""),
                     api_key=body.get("apiKey", ""),
                     headers=body.get("headers"),
@@ -893,7 +1565,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(res)
             elif path == "/api/studio/providers/test":
                 body = json.loads(self.read_body() or "{}")
-                res = openbot_bridge.test_provider_connection(
+                res = studio_bridge.test_provider_connection(
                     provider_id=body.get("providerId", ""),
                     base_url=body.get("baseUrl", ""),
                     api_key=body.get("apiKey", ""),
@@ -910,7 +1582,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     pid = (body.get("id") or "").strip()
                     cps = [x for x in cps if isinstance(x, dict) and str(x.get("id") or "").strip() != pid]
                     saved = studio_tools.save_settings({"customProviders": cps})
-                    self.send_json({"ok": True, "settings": saved, "models": openbot_bridge.list_planner_models()})
+                    self.send_json({"ok": True, "settings": saved, "models": studio_bridge.list_planner_models()})
                 else:
                     prov = body.get("provider") if isinstance(body.get("provider"), dict) else body
                     pid = (prov.get("id") or "").strip().lower()
@@ -935,39 +1607,39 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     cps = [x for x in cps if isinstance(x, dict) and str(x.get("id") or "").strip() != pid]
                     cps.append(entry)
                     saved = studio_tools.save_settings({"customProviders": cps})
-                    self.send_json({"ok": True, "settings": saved, "models": openbot_bridge.list_planner_models()})
+                    self.send_json({"ok": True, "settings": saved, "models": studio_bridge.list_planner_models()})
             elif path == "/api/studio/chat/clear":
                 body = json.loads(self.read_body() or "{}")
                 tab_id = body.get("tabId", "tab-1")
                 action = body.get("action", "clear")
-                store = openbot_bridge.load_chats()
+                store = studio_bridge.load_chats()
                 if action == "new":
                     nid = f"tab-{int(time.time()*1000)}"
-                    store["tabs"].append({"id": nid, "title": "Sohbet", "messages": [], "model": openbot_bridge._default_chat_model()})
-                    openbot_bridge.save_chats(store)
+                    store["tabs"].append({"id": nid, "title": "Sohbet", "messages": [], "model": studio_bridge._default_chat_model()})
+                    studio_bridge.save_chats(store)
                     self.send_json({"ok": True, "tabs": store["tabs"], "activeTab": nid})
                 elif action == "set_model":
                     mdl = (body.get("model") or "").strip()
-                    openbot_bridge.save_tab_model(tab_id, mdl)
-                    self.send_json({"ok": True, "tabs": openbot_bridge.load_chats()["tabs"], "activeTab": tab_id})
+                    studio_bridge.save_tab_model(tab_id, mdl)
+                    self.send_json({"ok": True, "tabs": studio_bridge.load_chats()["tabs"], "activeTab": tab_id})
                 elif action == "close" and len(store["tabs"]) > 1:
                     store["tabs"] = [t for t in store["tabs"] if t["id"] != tab_id]
-                    openbot_bridge.save_chats(store)
+                    studio_bridge.save_chats(store)
                     self.send_json({"ok": True, "tabs": store["tabs"], "activeTab": store["tabs"][0]["id"]})
                 else:
-                    openbot_bridge.save_chat([], tab_id)
-                    openbot_bridge.save_tab_compact(tab_id, "", 0)
-                    self.send_json({"ok": True, "tabs": openbot_bridge.load_chats()["tabs"], "activeTab": tab_id})
+                    studio_bridge.save_chat([], tab_id)
+                    studio_bridge.save_tab_compact(tab_id, "", 0)
+                    self.send_json({"ok": True, "tabs": studio_bridge.load_chats()["tabs"], "activeTab": tab_id})
             elif path == "/api/studio/chat/compact":
                 body = json.loads(self.read_body() or "{}")
-                self.send_json(openbot_bridge.cmd_compact(body))
+                self.send_json(studio_bridge.cmd_compact(body))
             elif path == "/api/studio/chat/handoff":
                 body = json.loads(self.read_body() or "{}")
-                self.send_json(openbot_bridge.cmd_handoff(body))
+                self.send_json(studio_bridge.cmd_handoff(body))
             elif path == "/api/studio/approve":
                 body = json.loads(self.read_body() or "{}")
                 if body.get("fromChat"):
-                    plan_obj = openbot_bridge.load_plan()
+                    plan_obj = studio_bridge.load_plan()
                     if not plan_obj:
                         self.send_json({"ok": False, "error": "Onaylanacak aktif taslak plan bulunamadı."}, status=400)
                         return
@@ -978,7 +1650,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         plan_obj["sourceTabId"] = "tab-1"
                 plan_obj["status"] = "approved"
                 plan_obj["approvedAt"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                openbot_bridge.save_plan(plan_obj)
+                studio_bridge.save_plan(plan_obj)
                 subprocess.Popen(
                     [sys.executable, BRIDGE_SCRIPT, "run"],
                     creationflags=0x08000000,
@@ -990,6 +1662,613 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if os.path.exists(STUDIO_PLAN_PATH):
                     os.remove(STUDIO_PLAN_PATH)
                 self.send_json({"ok": True})
+            elif path == "/api/studio/voice/tts":
+                t0 = time.perf_counter()
+                body = json.loads(self.read_body() or "{}")
+                text = _strip_md_for_tts(body.get("text") or "")
+                if not text:
+                    self.send_json({"ok": False, "error": "Seslendirilecek metin boş."}, status=400)
+                    return
+                lang = str(body.get("language") or "tr").lower()
+                req_engine = str(body.get("engine") or "auto").strip().lower()
+                default_voice = "en-US-AndrewNeural" if lang.startswith("en") else "tr-TR-EmelNeural"
+                voice = str(body.get("voice") or default_voice).strip()
+                rate = str(body.get("rate") or "+4%").strip()
+
+                # Resolve engine order: auto -> natural Edge Neural first, Piper offline fallback only
+                if req_engine == "browser":
+                    self.send_json({"ok": False, "fallback": "browser", "engine": "browser"}, status=200)
+                    return
+                elif req_engine == "piper":
+                    order = ["piper", "edge"]
+                elif req_engine == "edge":
+                    order = ["edge", "piper"] if not lang.startswith("en") else ["edge"]
+                else:  # auto
+                    order = ["edge", "piper"] if (not lang.startswith("en") and os.path.exists(_PIPER_MODEL_PATH)) else ["edge"]
+
+                cache_key = (order[0], voice if order[0] == "edge" else "tr_TR-dfki-medium", rate, text)
+                cached = _tts_cache_get(cache_key)
+                if cached is not None:
+                    ctype, audio_bytes = cached
+                    ms = int((time.perf_counter() - t0) * 1000)
+                    with _VOICE_STATS_LOCK:
+                        _VOICE_STATS["tts_calls"] += 1
+                        _VOICE_STATS["tts_cache_hits"] += 1
+                        _VOICE_STATS["last_tts_ms"] = ms
+                        _VOICE_STATS["last_tts_engine"] = order[0] + ":cache"
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(audio_bytes)))
+                    self.send_header("X-Voice-Engine", order[0])
+                    self.send_header("X-Voice-Ms", str(ms))
+                    self.send_header("X-Voice-Cache", "hit")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(audio_bytes)
+                    return
+
+                last_err = None
+                for eng in order:
+                    try:
+                        if eng == "piper":
+                            if lang.startswith("en"):
+                                continue
+                            pv = _get_piper_voice()
+                            if pv is None:
+                                raise RuntimeError("Piper TR modeli bulunamadı")
+                            buf = io.BytesIO()
+                            with wave.open(buf, "wb") as wf:
+                                pv.synthesize_wav(text, wf)
+                            audio_bytes = buf.getvalue()
+                            if not audio_bytes:
+                                raise RuntimeError("Piper boş ses çıktısı")
+                            ctype = "audio/wav"
+                            used_key = ("piper", "tr_TR-dfki-medium", rate, text)
+                        else:
+                            import edge_tts
+
+                            async def _synth():
+                                comm = edge_tts.Communicate(text, voice, rate=rate)
+                                b = bytearray()
+                                async for ch in comm.stream():
+                                    if ch.get("type") == "audio":
+                                        b.extend(ch["data"])
+                                return bytes(b)
+
+                            audio_bytes = asyncio.run(_synth())
+                            if not audio_bytes:
+                                raise RuntimeError("Edge TTS boş ses çıktısı")
+                            ctype = "audio/mpeg"
+                            used_key = ("edge", voice, rate, text)
+
+                        ms = int((time.perf_counter() - t0) * 1000)
+                        _tts_cache_put(used_key, ctype, audio_bytes)
+                        with _VOICE_STATS_LOCK:
+                            _VOICE_STATS["tts_calls"] += 1
+                            _VOICE_STATS["last_tts_ms"] = ms
+                            _VOICE_STATS["last_tts_engine"] = eng
+                        self.send_response(200)
+                        self.send_header("Content-Type", ctype)
+                        self.send_header("Content-Length", str(len(audio_bytes)))
+                        self.send_header("X-Voice-Engine", eng)
+                        self.send_header("X-Voice-Ms", str(ms))
+                        self.send_header("X-Voice-Cache", "miss")
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(audio_bytes)
+                        return
+                    except Exception as exc:
+                        last_err = exc
+                self.send_json({"ok": False, "fallback": "browser", "error": str(last_err or "TTS başarısız")}, status=503)
+            elif path == "/api/studio/voice/stt":
+                t0 = time.perf_counter()
+                body = json.loads(self.read_body() or "{}")
+                b64 = str(body.get("audio_b64") or "").strip()
+                if not b64:
+                    self.send_json({"ok": False, "error": "Ses verisi boş."}, status=400)
+                    return
+                if "," in b64 and b64.startswith("data:"):
+                    b64 = b64.split(",", 1)[1]
+                mime = str(body.get("mime") or "audio/webm").lower()
+                ext = ".wav" if "wav" in mime else (".ogg" if "ogg" in mime else (".mp4" if "mp4" in mime else ".webm"))
+                lang = str(body.get("language") or "tr").strip().lower()
+                lang = "en" if lang.startswith("en") else "tr"
+                raw_audio = base64.b64decode(b64)
+                req_model = str(body.get("model") or "").strip().lower() or None
+                audio_np = _decode_audio_to_f32(raw_audio, ext=ext)
+                decode_ms = int((time.perf_counter() - t0) * 1000)
+                # Silero VAD (ONNX, ~16-44ms): gürültü/tık seslerini Whisper'a sokmadan ele
+                vad_has_speech = True
+                try:
+                    import torch as _torch
+                    from silero_vad import get_speech_timestamps as _gst
+                    vad_m = _get_silero_vad()
+                    if vad_m is not None and len(audio_np) > 0:
+                        ts = _gst(_torch.from_numpy(audio_np), vad_m, sampling_rate=16000, min_speech_duration_ms=140)
+                        vad_has_speech = bool(ts)
+                except Exception:
+                    vad_has_speech = True
+                if not vad_has_speech:
+                    total_ms = int((time.perf_counter() - t0) * 1000)
+                    with _VOICE_STATS_LOCK:
+                        _VOICE_STATS["stt_calls"] += 1
+                        _VOICE_STATS["last_decode_ms"] = decode_ms
+                        _VOICE_STATS["last_stt_ms"] = 0
+                        _VOICE_STATS["last_stt_total_ms"] = total_ms
+                        _VOICE_STATS["last_stt_filtered"] = True
+                        _VOICE_STATS["stt_filtered_count"] += 1
+                    self.send_json({
+                        "ok": True,
+                        "text": "",
+                        "language": lang,
+                        "model": "silero-vad",
+                        "decode_ms": decode_ms,
+                        "stt_ms": 0,
+                        "total_ms": total_ms,
+                        "filtered": True,
+                    })
+                    return
+                t_stt = time.perf_counter()
+                model, used_model = _get_whisper_model(req_model)
+                prompt = (
+                    "English conversation. MetaNova."
+                    if lang == "en"
+                    else "Türkçe sohbet. MetaNova."
+                )
+                segments, info = model.transcribe(
+                    audio_np,
+                    language=lang,
+                    vad_filter=True,
+                    vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 320},
+                    beam_size=4,
+                    temperature=0.0,
+                    condition_on_previous_text=False,
+                    no_speech_threshold=0.65,
+                    initial_prompt=prompt,
+                )
+                kept = []
+                filtered = False
+                for seg in segments:
+                    txt = (seg.text or "").strip()
+                    if not txt:
+                        continue
+                    nsp = float(getattr(seg, "no_speech_prob", 0.0) or 0.0)
+                    alp = float(getattr(seg, "avg_logprob", 0.0) or 0.0)
+                    cr = float(getattr(seg, "compression_ratio", 0.0) or 0.0)
+                    if nsp > 0.72 or alp < -1.15 or cr > 2.4 or _WHISPER_HALLUCINATION_RE.match(txt):
+                        filtered = True
+                        continue
+                    kept.append(txt)
+                transcript = " ".join(kept).strip()
+                stt_ms = int((time.perf_counter() - t_stt) * 1000)
+                total_ms = int((time.perf_counter() - t0) * 1000)
+                with _VOICE_STATS_LOCK:
+                    _VOICE_STATS["stt_calls"] += 1
+                    _VOICE_STATS["last_decode_ms"] = decode_ms
+                    _VOICE_STATS["last_stt_ms"] = stt_ms
+                    _VOICE_STATS["last_stt_total_ms"] = total_ms
+                    _VOICE_STATS["last_stt_filtered"] = bool(filtered and not transcript)
+                    if filtered and not transcript:
+                        _VOICE_STATS["stt_filtered_count"] += 1
+                self.send_json({
+                    "ok": True,
+                    "text": transcript,
+                    "language": getattr(info, "language", lang),
+                    "model": used_model,
+                    "decode_ms": decode_ms,
+                    "stt_ms": stt_ms,
+                    "total_ms": total_ms,
+                    "filtered": bool(filtered and not transcript),
+                })
+            elif path == "/api/studio/voice/live-turn":
+                import aiohttp
+                t0 = time.perf_counter()
+                body = json.loads(self.read_body() or "{}")
+                b64 = str(body.get("audio_b64") or "").strip()
+                user_prompt_text = str(body.get("text") or "").strip()
+                lang = str(body.get("language") or "tr").strip().lower()
+                lang = "en" if lang.startswith("en") else "tr"
+                voice = str(body.get("voice") or "Aoede").strip()
+                allowed_voices = {
+                    "Aoede", "Kore", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus",
+                    "Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Autonoe", "Callirrhoe",
+                    "Despina", "Enceladus", "Erinome", "Gacrux", "Iapetus", "Laomedeia", "Pulcherrima",
+                    "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel",
+                    "Vindemiatrix", "Zubenelgenubi",
+                }
+                if voice not in allowed_voices:
+                    voice = "Aoede"
+                live_model = str(body.get("model") or "models/gemini-3.8-live").strip()
+                if not live_model.startswith("models/"):
+                    live_model = "models/" + live_model
+                history = body.get("history") if isinstance(body.get("history"), list) else []
+
+                # Read Gemini API key from studio_settings.json
+                settings_path = os.path.join(_THIS_DIR, "Projects", "studio_settings.json")
+                gemini_key = ""
+                if os.path.exists(settings_path):
+                    try:
+                        sd = json.load(open(settings_path, encoding="utf-8"))
+                        gemini_key = str(sd.get("geminiApiKey") or sd.get("geminiApiKey2") or sd.get("geminiApiKey3") or "").strip()
+                    except Exception:
+                        gemini_key = ""
+                if not gemini_key:
+                    self.send_json({"ok": False, "error": "Gemini API anahtarı bulunamadı.", "fallback": "classic"}, status=400)
+                    return
+
+                pcm16 = b""
+                if b64:
+                    if "," in b64 and b64.startswith("data:"):
+                        b64 = b64.split(",", 1)[1]
+                    mime = str(body.get("mime") or "audio/wav").lower()
+                    ext = ".wav" if "wav" in mime else (".ogg" if "ogg" in mime else (".mp4" if "mp4" in mime else ".webm"))
+                    raw_audio = base64.b64decode(b64)
+                    audio_np = _decode_audio_to_f32(raw_audio, ext=ext)
+                    import numpy as np
+                    pcm16 = np.clip(audio_np * 32767.0, -32768, 32767).astype(np.int16).tobytes()
+                elif not user_prompt_text:
+                    self.send_json({"ok": False, "error": "Ses veya metin boş."}, status=400)
+                    return
+
+                sys_lines = [
+                    "Sen MetaNova'sın, sesli yapay zekâ asistanısın."
+                    if lang == "tr"
+                    else "You are MetaNova, the live voice AI assistant.",
+                    "Doğal, samimi, akıcı ve insan gibi Türkçe konuş; kısa ve net yanıt ver (1–3 cümle)."
+                    if lang == "tr"
+                    else "Speak naturally, warmly, and concisely in English (1-3 sentences).",
+                ]
+                if history:
+                    ctx_parts = []
+                    for item in history[-6:]:
+                        if not isinstance(item, dict):
+                            continue
+                        r = "Kullanıcı" if item.get("role") == "user" else "MetaNova"
+                        c = str(item.get("content") or "").strip().replace("\n", " ")[:260]
+                        if c:
+                            ctx_parts.append(f"{r}: {c}")
+                    if ctx_parts:
+                        sys_lines.append("Son sohbet bağlamı:\n" + "\n".join(ctx_parts))
+                sys_instruction = "\n".join(sys_lines)
+
+                async def _run_live_turn():
+                    ws_url = f"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={gemini_key}"
+                    setup_msg = {
+                        "setup": {
+                            "model": live_model,
+                            "generationConfig": {
+                                "responseModalities": ["AUDIO"],
+                                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+                            },
+                            "inputAudioTranscription": {},
+                            "outputAudioTranscription": {},
+                            "systemInstruction": {"parts": [{"text": sys_instruction}]},
+                        }
+                    }
+                    if pcm16:
+                        setup_msg["setup"]["realtimeInputConfig"] = {"automaticActivityDetection": {"disabled": True}}
+                    async with aiohttp.ClientSession() as session:
+                        async with session.ws_connect(ws_url, timeout=15) as ws:
+                            await ws.send_json(setup_msg)
+                            first = await asyncio.wait_for(ws.receive(), timeout=12)
+                            first_data = json.loads(first.data.decode() if isinstance(first.data, bytes) else first.data)
+                            if "setupComplete" not in first_data:
+                                raise RuntimeError(f"Gemini Live setup başarısız: {str(first_data)[:180]}")
+
+                            if pcm16:
+                                await ws.send_json({"realtimeInput": {"activityStart": {}}})
+                                chunk_sz = 6400
+                                for i in range(0, len(pcm16), chunk_sz):
+                                    await ws.send_json({
+                                        "realtimeInput": {
+                                            "audio": {
+                                                "mimeType": "audio/pcm;rate=16000",
+                                                "data": base64.b64encode(pcm16[i:i + chunk_sz]).decode("ascii"),
+                                            }
+                                        }
+                                    })
+                                await ws.send_json({"realtimeInput": {"activityEnd": {}}})
+                            else:
+                                await ws.send_json({
+                                    "clientContent": {
+                                        "turns": [{"role": "user", "parts": [{"text": user_prompt_text}]}],
+                                        "turnComplete": True,
+                                    }
+                                })
+
+                            user_tr = []
+                            ai_tr = []
+                            out_pcm = bytearray()
+                            first_ms = None
+                            while True:
+                                msg = await asyncio.wait_for(ws.receive(), timeout=18)
+                                if msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                                    d = json.loads(msg.data.decode() if isinstance(msg.data, bytes) else msg.data)
+                                    sc = d.get("serverContent") or {}
+                                    it = (sc.get("inputTranscription") or {}).get("text")
+                                    ot = (sc.get("outputTranscription") or {}).get("text")
+                                    if it:
+                                        user_tr.append(it)
+                                    if ot:
+                                        ai_tr.append(ot)
+                                    for p in (sc.get("modelTurn") or {}).get("parts") or []:
+                                        inl = p.get("inlineData") or {}
+                                        if inl.get("data"):
+                                            if first_ms is None:
+                                                first_ms = int((time.perf_counter() - t0) * 1000)
+                                            out_pcm.extend(base64.b64decode(inl["data"]))
+                                    if sc.get("turnComplete"):
+                                        break
+                                elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSE):
+                                    break
+                            return ("".join(user_tr).strip(), "".join(ai_tr).strip(), bytes(out_pcm), first_ms)
+
+                user_txt, ai_txt, out_pcm, first_ms = asyncio.run(_run_live_turn())
+                if not out_pcm:
+                    self.send_json({"ok": False, "error": "Gemini Live boş ses döndürdü.", "fallback": "classic"}, status=502)
+                    return
+                wav_buf = io.BytesIO()
+                with wave.open(wav_buf, "wb") as wf:
+                    wf.setnchannels(1)
+                    wf.setsampwidth(2)
+                    wf.setframerate(24000)
+                    wf.writeframes(out_pcm)
+                wav_bytes = wav_buf.getvalue()
+                total_ms = int((time.perf_counter() - t0) * 1000)
+                self.send_json({
+                    "ok": True,
+                    "user_text": user_txt or user_prompt_text,
+                    "text": ai_txt,
+                    "audio_b64": base64.b64encode(wav_bytes).decode("ascii"),
+                    "mime": "audio/wav",
+                    "voice": voice,
+                    "model": live_model,
+                    "first_ms": first_ms or total_ms,
+                    "total_ms": total_ms,
+                })
+            elif path == "/api/studio/voice/log":
+                body = json.loads(self.read_body() or "{}")
+                role = str(body.get("role") or "user").strip().lower()
+                if role not in ("user", "assistant"):
+                    role = "user"
+                content = str(body.get("content") or "").strip()
+                if not content:
+                    self.send_json({"ok": False, "error": "empty"}, status=400)
+                    return
+                proj_dir = os.path.join(_THIS_DIR, "Projects")
+                os.makedirs(proj_dir, exist_ok=True)
+                log_path = os.path.join(proj_dir, "voice_session_log.jsonl")
+                rec = {"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "role": role, "content": content[:1200]}
+                with open(log_path, "a", encoding="utf-8") as lf:
+                    lf.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                self.send_json({"ok": True})
+            elif path == "/api/studio/voice/generate-image":
+                body = json.loads(self.read_body() or "{}")
+                prompt = str(body.get("prompt") or "").strip()
+                title = str(body.get("title") or "Konsept Görsel").strip()
+                mode = str(body.get("mode") or "concept").strip()
+                project = body.get("project")
+                if not prompt:
+                    self.send_json({"ok": False, "error": "empty prompt"}, status=400)
+                    return
+                try:
+                    res = studio_tools.tool_generate_image(prompt, title=title, mode=mode, project=project)
+                    self.send_json(res)
+                except Exception as exc:
+                    self.send_json({"ok": False, "error": str(exc)}, status=500)
+            elif path == "/api/studio/voice/send-to-modly":
+                import shutil
+                body = json.loads(self.read_body() or "{}")
+                img_url = str(body.get("url") or "").strip()
+                title = str(body.get("title") or "concept").strip()
+                if not img_url:
+                    self.send_json({"ok": False, "error": "empty url"}, status=400)
+                    return
+                # Resolve /media/<file> safely inside EverythingStudio/media
+                fname = os.path.basename(urllib.parse.unquote(img_url.split("?")[0]))
+                src_path = os.path.join(_THIS_DIR, "media", fname)
+                if not os.path.isfile(src_path):
+                    self.send_json({"ok": False, "error": f"Görsel bulunamadı: {fname}"}, status=404)
+                    return
+                modly_refs = os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "Modly", "workspace", "refs")
+                os.makedirs(modly_refs, exist_ok=True)
+                slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", title.lower()).strip("_")[:32] or "ref"
+                ext = os.path.splitext(fname)[1] or ".png"
+                dst_path = os.path.join(modly_refs, f"{slug}_{int(time.time())}{ext}")
+                shutil.copy2(src_path, dst_path)
+                modly_exe = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "Modly", "Modly.exe")
+                launched = False
+                if os.path.isfile(modly_exe):
+                    try:
+                        # Check if already running
+                        chk = subprocess.run(
+                            ["tasklist", "/FI", "IMAGENAME eq Modly.exe"],
+                            capture_output=True, text=True, creationflags=0x08000000,
+                        )
+                        if "Modly.exe" not in (chk.stdout or ""):
+                            subprocess.Popen([modly_exe], creationflags=0x08000000)
+                            launched = True
+                    except Exception:
+                        pass
+                self.send_json({"ok": True, "refPath": dst_path, "modlyLaunched": launched, "modlyFound": os.path.isfile(modly_exe)})
+            elif path == "/api/studio/voice/live-stream":
+                import aiohttp
+                t0 = time.perf_counter()
+                body = json.loads(self.read_body() or "{}")
+                b64 = str(body.get("audio_b64") or "").strip()
+                user_prompt_text = str(body.get("text") or "").strip()
+                lang = str(body.get("language") or "tr").strip().lower()
+                lang = "en" if lang.startswith("en") else "tr"
+                voice = str(body.get("voice") or "Aoede").strip()
+                allowed_voices = {
+                    "Aoede", "Kore", "Leda", "Zephyr", "Puck", "Charon", "Fenrir", "Orus",
+                    "Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Autonoe", "Callirrhoe",
+                    "Despina", "Enceladus", "Erinome", "Gacrux", "Iapetus", "Laomedeia", "Pulcherrima",
+                    "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel",
+                    "Vindemiatrix", "Zubenelgenubi",
+                }
+                if voice not in allowed_voices:
+                    voice = "Aoede"
+                live_model = str(body.get("model") or "models/gemini-3.8-live").strip()
+                if not live_model.startswith("models/"):
+                    live_model = "models/" + live_model
+                history = body.get("history") if isinstance(body.get("history"), list) else []
+
+                settings_path = os.path.join(_THIS_DIR, "Projects", "studio_settings.json")
+                gemini_key = ""
+                if os.path.exists(settings_path):
+                    try:
+                        sd = json.load(open(settings_path, encoding="utf-8"))
+                        gemini_key = str(sd.get("geminiApiKey") or sd.get("geminiApiKey2") or sd.get("geminiApiKey3") or "").strip()
+                    except Exception:
+                        gemini_key = ""
+                if not gemini_key:
+                    self.send_json({"ok": False, "error": "Gemini API anahtarı bulunamadı.", "fallback": "classic"}, status=400)
+                    return
+
+                pcm16 = b""
+                if b64:
+                    if "," in b64 and b64.startswith("data:"):
+                        b64 = b64.split(",", 1)[1]
+                    mime = str(body.get("mime") or "audio/wav").lower()
+                    ext = ".wav" if "wav" in mime else (".ogg" if "ogg" in mime else (".mp4" if "mp4" in mime else ".webm"))
+                    raw_audio = base64.b64decode(b64)
+                    audio_np = _decode_audio_to_f32(raw_audio, ext=ext)
+                    import numpy as np
+                    pcm16 = np.clip(audio_np * 32767.0, -32768, 32767).astype(np.int16).tobytes()
+                elif not user_prompt_text:
+                    self.send_json({"ok": False, "error": "Ses veya metin boş."}, status=400)
+                    return
+
+                sys_lines = [
+                    "Sen MetaNova'sın, ana orkestratör ve canlı sesli asistansın."
+                    if lang == "tr"
+                    else "You are MetaNova, the main orchestrator and live voice AI assistant.",
+                    "ÖNEMLİ YETENEKLERİN (ASLA 'görsel üretemem' veya 'ben metin tabanlıyım' DEME): "
+                    "Sen tek başına bir sohbet botu değilsin; arka planda 9 yapay zekâ ajanı ve yerel stüdyo araçlarını yönetiyorsun: "
+                    "1) Fooocus (SDXL) ile yerel konsept & 4 yönlü 3D referans görsel üretimi, "
+                    "2) Blender MCP ve Modly 3D ile 3D modelleme/sahne/FBX-GLB, "
+                    "3) Araştırma Ajanı (canlı web/Steam verisi), "
+                    "4) Ses & UI Uzmanı, QA & Kod Denetçisi, Roblox Studio, Unity, Unreal Engine, Trello ve dosya/komut araçları. "
+                    "Kullanıcı görsel üretmeni, çizmeni, 3D tasarım/plan yapmanı veya araştırma yaptırmanı isterse "
+                    "hemen kısa (1-2 cümle) ve net biçimde 'Tamam, Fooocus görsel ajanına gönderiyorum, ekranda açılacak' "
+                    "veya 'Tamam, ilgili ajana devrediyorum' de. Doğal, samimi, akıcı Türkçe konuş."
+                    if lang == "tr"
+                    else "IMPORTANT CAPABILITIES (NEVER say 'I cannot generate images' or 'I am text-only'): "
+                    "You orchestrate 9 AI agents and local tools in MetaNova: Fooocus SDXL image generation, "
+                    "Blender MCP & Modly 3D, Research Agent, Audio & UI, QA & Code, Roblox/Unity/Unreal, and Trello. "
+                    "When asked to generate an image, design 3D assets, research, or create a plan, confirm briefly in 1-2 sentences "
+                    "that you are dispatching it to the studio agent and it will appear on screen shortly.",
+                ]
+                if history:
+                    ctx_parts = []
+                    for item in history[-6:]:
+                        if not isinstance(item, dict):
+                            continue
+                        r = "Kullanıcı" if item.get("role") == "user" else "MetaNova"
+                        c = str(item.get("content") or "").strip().replace("\n", " ")[:240]
+                        if c:
+                            ctx_parts.append(f"{r}: {c}")
+                    if ctx_parts:
+                        sys_lines.append("Son sohbet bağlamı:\n" + "\n".join(ctx_parts))
+                sys_instruction = "\n".join(sys_lines)
+
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Accel-Buffering", "no")
+                self.send_header("Connection", "close")
+                self.end_headers()
+
+                def _emit(obj):
+                    line = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+                    self.wfile.write(line)
+                    self.wfile.flush()
+
+                async def _run_live_stream():
+                    ws_url = f"wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={gemini_key}"
+                    setup_msg = {
+                        "setup": {
+                            "model": live_model,
+                            "generationConfig": {
+                                "responseModalities": ["AUDIO"],
+                                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+                            },
+                            "inputAudioTranscription": {},
+                            "outputAudioTranscription": {},
+                            "systemInstruction": {"parts": [{"text": sys_instruction}]},
+                        }
+                    }
+                    if pcm16:
+                        setup_msg["setup"]["realtimeInputConfig"] = {"automaticActivityDetection": {"disabled": True}}
+                    async with aiohttp.ClientSession() as session:
+                        async with session.ws_connect(ws_url, timeout=15) as ws:
+                            await ws.send_json(setup_msg)
+                            first = await asyncio.wait_for(ws.receive(), timeout=12)
+                            first_data = json.loads(first.data.decode() if isinstance(first.data, bytes) else first.data)
+                            if "setupComplete" not in first_data:
+                                raise RuntimeError(f"Gemini Live setup başarısız: {str(first_data)[:180]}")
+
+                            if pcm16:
+                                await ws.send_json({"realtimeInput": {"activityStart": {}}})
+                                chunk_sz = 6400
+                                for i in range(0, len(pcm16), chunk_sz):
+                                    await ws.send_json({
+                                        "realtimeInput": {
+                                            "audio": {
+                                                "mimeType": "audio/pcm;rate=16000",
+                                                "data": base64.b64encode(pcm16[i:i + chunk_sz]).decode("ascii"),
+                                            }
+                                        }
+                                    })
+                                await ws.send_json({"realtimeInput": {"activityEnd": {}}})
+                            else:
+                                await ws.send_json({
+                                    "clientContent": {
+                                        "turns": [{"role": "user", "parts": [{"text": user_prompt_text}]}],
+                                        "turnComplete": True,
+                                    }
+                                })
+
+                            first_ms = None
+                            got_audio = False
+                            while True:
+                                msg = await asyncio.wait_for(ws.receive(), timeout=18)
+                                if msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                                    d = json.loads(msg.data.decode() if isinstance(msg.data, bytes) else msg.data)
+                                    sc = d.get("serverContent") or {}
+                                    it = (sc.get("inputTranscription") or {}).get("text")
+                                    ot = (sc.get("outputTranscription") or {}).get("text")
+                                    if it:
+                                        _emit({"type": "user", "text": it})
+                                    if ot:
+                                        _emit({"type": "ai", "text": ot})
+                                    for p in (sc.get("modelTurn") or {}).get("parts") or []:
+                                        inl = p.get("inlineData") or {}
+                                        if inl.get("data"):
+                                            if first_ms is None:
+                                                first_ms = int((time.perf_counter() - t0) * 1000)
+                                            got_audio = True
+                                            _emit({"type": "audio", "pcm": inl["data"], "rate": 24000, "first_ms": first_ms})
+                                    if sc.get("turnComplete"):
+                                        break
+                                elif msg.type in (aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSE):
+                                    break
+                            total_ms = int((time.perf_counter() - t0) * 1000)
+                            if not got_audio:
+                                _emit({"type": "error", "error": "Gemini Live boş ses döndürdü."})
+                            else:
+                                _emit({"type": "done", "first_ms": first_ms or total_ms, "total_ms": total_ms, "voice": voice, "model": live_model})
+
+                try:
+                    asyncio.run(_run_live_stream())
+                except BrokenPipeError:
+                    pass
+                except Exception as exc:
+                    try:
+                        _emit({"type": "error", "error": str(exc)})
+                    except Exception:
+                        pass
             else:
                 self.send_json({"ok": False, "error": "Not found"}, status=404)
         except Exception as exc:
@@ -1019,6 +2298,27 @@ if __name__ == "__main__":
             peer_mesh.start_p2p()
     except Exception:
         pass
+    # Arka planda Whisper base ve Piper TR modellerini önceden yükle (ilk konuşmada 0 ms soğuk başlangıç!)
+    def _prewarm_voice():
+        try:
+            _get_silero_vad()
+        except Exception:
+            pass
+        try:
+            _get_whisper_model("small")
+        except Exception:
+            pass
+        try:
+            _get_piper_voice()
+        except Exception:
+            pass
+    threading.Thread(target=_prewarm_voice, daemon=True).start()
+    try:
+        studio_runtime.start_background_services()
+        studio_collab.start_trigger_watcher()
+        studio_governance.append_audit("system", "server_start", f"http://127.0.0.1:{PORT}/", "ok")
+    except Exception as _rt_exc:
+        print(f"[studio_runtime] start error: {_rt_exc}", flush=True)
     class FastThreadingHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = True
         request_queue_size = 128

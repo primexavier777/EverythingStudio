@@ -13,6 +13,7 @@ import studio_tools
 import peer_mesh
 from datetime import datetime
 
+PROJECTS_DIR = os.path.join(BASE_DIR, "Projects")
 AGENTS_PATH = os.path.join(BASE_DIR, r"Projects\studio_agents.json")
 PLAN_PATH = os.path.join(BASE_DIR, r"Projects\studio_plan.json")
 CHAT_PATH = os.path.join(BASE_DIR, r"Projects\studio_chats.json")
@@ -148,21 +149,26 @@ def save_project_memory(project, content, mode="append"):
         return {"ok": False, "error": str(e)}
 
 
+def _is_active_agent(a):
+    return isinstance(a, dict) and not a.get("hidden") and a.get("enabled", True) is not False
+
+
 def _format_agent_routing_table(agents):
-    if not agents:
-        return "(Henüz tanımlı ajan yok.)"
+    active = [a for a in (agents or []) if _is_active_agent(a)]
+    if not active:
+        return "(Henüz aktif/açık tanımlı ajan yok.)"
     lines = ["| Ajan | Rol | Bağlı Programlar | Kısa Görev |", "|---|---|---|---|"]
-    for a in agents:
+    for a in active:
         name = (a.get("name") or "").replace("|", "/").strip()
-        title = (a.get("title") or "-").replace("|", "/").strip()[:48]
+        title = (a.get("title") or "-").replace("|", "/").strip()[:64]
         raw_apps = a.get("linkedApps") or []
         apps = ", ".join(str(x).strip() for x in raw_apps if str(x).strip()) or "-"
-        desc = " ".join((a.get("description") or "").replace("|", "/").split())[:100] or "-"
+        desc = " ".join((a.get("description") or "").replace("|", "/").split())[:280] or "-"
         lines.append(f"| {name} | {title} | {apps} | {desc} |")
     return "\n".join(lines)
 
 
-def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_summary, agent_name, agent_title, linked_apps, project_memory="", compiler_model=None):
+def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_summary, agent_name, agent_title, linked_apps, project_memory="", compiler_model=None, agent_description=""):
     raw_detail = (task_detail or "").strip()
     lower_det = raw_detail.lower()
     already_structured = len(raw_detail) >= 220 and ("hedef" in lower_det or "bitti kriteri" in lower_det or "kısıt" in lower_det)
@@ -170,6 +176,7 @@ def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_
         return raw_detail
     apps_txt = ", ".join(str(x).strip() for x in (linked_apps or []) if str(x).strip()) or "Belirtilmemiş"
     mem_txt = (project_memory or "").strip()[:1000] or "(Kayıtlı proje hafızası yok.)"
+    ag_desc_txt = " ".join((agent_description or "").split())[:420] or "-"
     sys_msg = (
         "Sen bir görev derleyicisisin (Brief Compiler). Kısa veya belirsiz bir görev tarifini, uzman AI ajanının "
         "hatasız uygulayabilmesi için net, somut ve kısa bir Türkçe iş emrine dönüştür.\n"
@@ -187,6 +194,7 @@ def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_
         f"Proje Hafızası:\n{mem_txt}\n\n"
         f"Faz: {phase_name or '-'}\n"
         f"Hedef Ajan: {agent_name} ({agent_title or '-'})\n"
+        f"Ajan Uzmanlık & Talimatları: {ag_desc_txt}\n"
         f"Bağlı Araçlar: {apps_txt}\n"
         f"Görev Başlığı: {task_title}\n"
         f"Ham Görev Detayı: {raw_detail or task_title}"
@@ -353,11 +361,19 @@ def save_chat(messages, tab_id="tab-1", model_used=None, project=None):
             found = True
             break
     if not found:
-        store["tabs"].append({"id": tab_id, "title": "Sohbet", "messages": messages, "model": model_used or _default_chat_model(), "project": project or "Genel Stüdyo"})
+        if store["tabs"]:
+            t0 = store["tabs"][0]
+            t0["messages"] = messages
+            if model_used:
+                t0["model"] = model_used
+            if project:
+                t0["project"] = project
+        else:
+            store["tabs"].append({"id": tab_id, "title": "Sohbet", "messages": messages, "model": model_used or _default_chat_model(), "project": project or "Genel Stüdyo"})
     save_chats(store)
 
 
-def read_openbot_agents():
+def read_studio_agents():
     if os.path.exists(AGENTS_PATH):
         try:
             with open(AGENTS_PATH, "r", encoding="utf-8-sig") as f:
@@ -379,12 +395,15 @@ def save_studio_agents(agents):
 
 def manage_studio_agent(payload):
     action = (payload.get("action") or "create").strip().lower()
-    agents = read_openbot_agents()
+    agents = read_studio_agents()
     aid = (payload.get("id") or "").strip()
     name = (payload.get("name") or "").strip()
     title = (payload.get("title") or "").strip()
     desc = (payload.get("description") or "").strip()
     model = (payload.get("model") or "").strip() or (studio_tools.load_settings().get("agentDefaultModel") or "freellmapi/auto").strip()
+    perm_mode = str(payload.get("permissionMode") or "").strip().lower()
+    if perm_mode not in ("workspace_only", "ask_first", "full_access"):
+        perm_mode = "ask_first"
     linked_apps = [str(x).strip() for x in (payload.get("linkedApps") or []) if str(x).strip()] if isinstance(payload.get("linkedApps"), list) else None
 
     if action == "create":
@@ -400,12 +419,13 @@ def manage_studio_agent(payload):
             "title": title,
             "description": desc or f"{name} rolünde uzman stüdyo ajanısın. Türkçe ve kısa yanıt ver.",
             "model": model,
+            "permissionMode": perm_mode,
             "linkedApps": linked_apps or [],
             "workspacePath": os.path.join(os.path.join(BASE_DIR, r"Agents"), nid),
             "avatarSeed": f"{nid}:face:{int(time.time()) % 200}",
             "avatarHue": None,
             "avatarColor": None,
-            "openbotStatus": "idle",
+            "studioStatus": "idle",
             "lastActive": datetime.now().isoformat(),
         }
         agents.append(entry)
@@ -424,6 +444,9 @@ def manage_studio_agent(payload):
             target["description"] = desc
         if model:
             target["model"] = model
+        if "permissionMode" in payload:
+            pm = str(payload.get("permissionMode") or "").strip().lower()
+            target["permissionMode"] = pm if pm in ("workspace_only", "ask_first", "full_access") else "ask_first"
         if linked_apps is not None:
             target["linkedApps"] = linked_apps
         save_studio_agents(agents)
@@ -457,7 +480,7 @@ def manage_studio_agent(payload):
 
 
 def build_state():
-    agents = read_openbot_agents()
+    agents = read_studio_agents()
     plan = load_plan()
     stats = {a["name"]: {"total": 0, "done": 0, "running": 0, "error": 0, "activeTask": ""} for a in agents}
     if plan and isinstance(plan.get("phases"), list):
@@ -481,6 +504,8 @@ def build_state():
     for a in agents:
         a["enabled"] = a.get("enabled", True) is not False
         a["hidden"] = bool(a.get("hidden", False))
+        pm = str(a.get("permissionMode") or "ask_first").strip().lower()
+        a["permissionMode"] = pm if pm in ("workspace_only", "ask_first", "full_access") else "ask_first"
         s = stats.get(a["name"], {"total": 0, "done": 0, "running": 0, "error": 0, "activeTask": ""})
         a["totalTasks"] = s["total"]
         a["doneTasks"] = s["done"]
@@ -494,7 +519,7 @@ def build_state():
             a["status"] = "running"
         elif s["error"] > 0 and s["running"] == 0:
             a["status"] = "error"
-        elif a["openbotStatus"] == "running":
+        elif (a.get("studioStatus") or a.get("openbotStatus")) == "running":
             a["status"] = "running"
         else:
             a["status"] = "idle"
@@ -994,12 +1019,68 @@ def _append_model_endpoint(endpoints, model_id, base_url, key, cfg, freellm_url)
             endpoints.append(item)
 
 
-def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model=None):
+def _apply_thinking_params(payload_obj, label, thinking_level):
+    """Apply DÜŞÜNCE dial ('off'|'low'|'medium'|'high') to LLM request payload."""
+    lvl = (thinking_level or "").strip().lower()
+    if not lvl:
+        return payload_obj
+    if lvl == "off":
+        if label.startswith("local/"):
+            payload_obj["chat_template_kwargs"] = {"enable_thinking": False}
+    elif lvl in ("low", "medium", "high"):
+        if label.startswith("local/"):
+            payload_obj["chat_template_kwargs"] = {"enable_thinking": True}
+            payload_obj["reasoning_effort"] = lvl
+        elif label.startswith("gemini-api/") or label.startswith("freellmapi/"):
+            payload_obj["reasoning_effort"] = lvl
+    return payload_obj
+
+
+def _get_fallback_models(cfg, preferred_model=None):
+    """Build deduplicated ordered fallback chain from settings (#10)."""
+    if not bool(cfg.get("fallbackEnabled", True)):
+        return []
+    chain = []
+    raw_chain = cfg.get("fallbackChain")
+    if isinstance(raw_chain, list):
+        for m in raw_chain:
+            ms = str(m or "").strip()
+            if ms and ms != preferred_model and ms not in chain:
+                chain.append(ms)
+    fb_single = (cfg.get("fallbackModel") or "").strip()
+    if fb_single and fb_single != preferred_model and fb_single not in chain:
+        chain.append(fb_single)
+    if "freellmapi/auto" != preferred_model and "freellmapi/auto" not in chain:
+        chain.append("freellmapi/auto")
+    return chain
+
+
+def get_failover_status():
+    import studio_runtime
+    cfg = studio_tools.load_settings()
+    now_ts = time.time()
+    cooldowns = []
+    for k, until_ts in list(_MODEL_COOLDOWN.items()):
+        rem = int(until_ts - now_ts)
+        if rem > 0:
+            cooldowns.append({"endpoint": k, "remainingSec": rem})
+    return {
+        "ok": True,
+        "fallbackEnabled": bool(cfg.get("fallbackEnabled", True)),
+        "fallbackModel": (cfg.get("fallbackModel") or "freellmapi/auto").strip(),
+        "fallbackChain": _get_fallback_models(cfg),
+        "cooldowns": cooldowns,
+        "events": studio_runtime.get_failover_events(30),
+    }
+
+
+def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model=None, thinking_level=None):
+    import studio_runtime
     base_url, key = get_antigravity_proxy()
     cfg = studio_tools.load_settings()
     freellm_url = _resolve_freellmapi_url(cfg)
     fb_enabled = bool(cfg.get("fallbackEnabled", True))
-    fb_model = (cfg.get("fallbackModel") or "freellmapi/auto").strip()
+    fb_chain = _get_fallback_models(cfg, preferred_model)
     endpoints = []
 
     if not preferred_model:
@@ -1016,8 +1097,8 @@ def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model
     if preferred_model and (preferred_model.startswith("local/") or preferred_model.startswith("freellmapi/") or preferred_model.startswith("gemini-api/") or preferred_model.startswith("custom/") or preferred_model.startswith("provider/")):
         _append_model_endpoint(endpoints, preferred_model, base_url, key, cfg, freellm_url)
 
-    if fb_enabled and fb_model:
-        _append_model_endpoint(endpoints, fb_model, base_url, key, cfg, freellm_url)
+    for fb_m in fb_chain:
+        _append_model_endpoint(endpoints, fb_m, base_url, key, cfg, freellm_url)
     if not endpoints:
         _append_model_endpoint(endpoints, "freellmapi/auto", base_url, key, cfg, freellm_url)
 
@@ -1030,19 +1111,19 @@ def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model
         if _MODEL_COOLDOWN.get(f"{url}|{model}", 0) > now_ts and idx + 1 < len(endpoints):
             continue
         try:
-            body = json.dumps(
-                {
-                    "model": model,
-                    "messages": messages,
-                    "temperature": temperature,
-                    "max_tokens": max_tokens,
-                }
-            ).encode("utf-8")
+            payload_obj = {
+                "model": model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            _apply_thinking_params(payload_obj, label, thinking_level)
+            body = json.dumps(payload_obj).encode("utf-8")
             headers = {"Content-Type": "application/json", "Connection": "close"}
             if auth_key:
                 headers["Authorization"] = f"Bearer {auth_key}"
             req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-            req_timeout = 120 if label.startswith("local/") else (6 if label.startswith("gemini-api/") else 20)
+            req_timeout = 120 if label.startswith("local/") else (25 if label.startswith("gemini-api/") else 60)
             with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             choices = data.get("choices") or []
@@ -1058,20 +1139,25 @@ def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model
             if label.startswith("gemini-api/"):
                 _record_gemini_usage(label, error=exc)
             code = getattr(exc, "code", None)
-            is_server_busy = code in (502, 503, 504) or isinstance(exc, TimeoutError) or any(s in str(exc).lower() for s in ("503", "502", "504", "service unavailable", "overloaded", "unavailable", "timed out", "timeout"))
+            err_low = str(exc).lower()
+            is_server_busy = (
+                code in (500, 502, 503, 504)
+                or isinstance(exc, (TimeoutError, ConnectionError, OSError, urllib.error.URLError))
+                or any(s in err_low for s in ("503", "502", "504", "service unavailable", "overloaded", "unavailable", "timed out", "timeout", "connection refused", "connection reset"))
+            )
             if is_server_busy:
                 _MODEL_COOLDOWN[f"{url}|{model}"] = time.time() + 120
                 if label.startswith("gemini-api/") and " (Key 1)" in label:
                     skip_model_prefix = label.replace(" (Key 1)", " (Key 2)")
-            is_transient = is_server_busy or code == 429
-            if is_transient and idx + 1 < len(endpoints):
+            is_transient = is_server_busy or code == 429 or _is_quota_error(exc)
+            if is_transient and fb_enabled and idx + 1 < len(endpoints):
+                nxt_lbl = endpoints[idx + 1][3]
+                studio_runtime.record_failover_event(label, nxt_lbl, str(exc), status_code=code, source="planner_llm")
                 continue
-            if idx == 0 and not _is_quota_error(exc):
-                raise RuntimeError(f"Model hatası ({label}): {exc}")
-            if not _is_quota_error(exc):
-                raise RuntimeError(f"Model hatası ({label}): {exc}")
-            if not fb_enabled:
+            if not fb_enabled and _is_quota_error(exc):
                 raise RuntimeError(f"Kota doldu ({label}) ve yedek model kapalı: {exc}")
+            if idx + 1 >= len(endpoints) or not is_transient:
+                raise RuntimeError(f"Model hatası ({label}): {exc}")
             continue
     raise RuntimeError(f"Planlayıcı AI yanıt vermedi (kota/limit): {last_err}")
 
@@ -1119,14 +1205,47 @@ def extract_json_object(text):
 
 
 def build_plan_object(parsed, project, prompt_text):
-    agents = read_openbot_agents()
+    if isinstance(parsed, str):
+        parsed = extract_json_object(parsed) or {}
+    if not isinstance(parsed, dict):
+        return None
+    agents = [a for a in read_studio_agents() if _is_active_agent(a)]
+    if not agents:
+        agents = read_studio_agents()
     valid_names = {a["name"] for a in agents}
     default_agent = "Oyun Mimarı" if "Oyun Mimarı" in valid_names else (agents[0]["name"] if agents else "Oyun Mimarı")
+    raw_phases = parsed.get("phases", [])
+    if isinstance(raw_phases, str):
+        try:
+            raw_phases = json.loads(raw_phases)
+        except Exception:
+            raw_phases = []
+    if not isinstance(raw_phases, list):
+        raw_phases = []
     phases = []
     idx = 1
-    for ph in parsed.get("phases", []):
+    for ph in raw_phases:
+        if isinstance(ph, str):
+            try:
+                ph = json.loads(ph)
+            except Exception:
+                continue
+        if not isinstance(ph, dict):
+            continue
+        raw_tasks = ph.get("tasks", [])
+        if isinstance(raw_tasks, str):
+            try:
+                raw_tasks = json.loads(raw_tasks)
+            except Exception:
+                raw_tasks = []
+        if not isinstance(raw_tasks, list):
+            raw_tasks = []
         tasks = []
-        for t in ph.get("tasks", []):
+        for t in raw_tasks:
+            if isinstance(t, str):
+                t = {"title": t.strip(), "detail": t.strip(), "agent": default_agent}
+            if not isinstance(t, dict):
+                continue
             ag = (t.get("agent") or "").strip()
             if ag not in valid_names:
                 ag = default_agent
@@ -1231,7 +1350,65 @@ def build_live_snapshot(project="Genel Stüdyo"):
     return "\n".join(lines)
 
 
-def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferred_model=None, max_rounds=10):
+def _parse_xml_tool_calls(text):
+    """Parse XML or JSON <tool_call>...</tool_call> blocks emitted as plain text by some models."""
+    if not text or "<tool_call" not in text:
+        return []
+    calls = []
+    for idx, block in enumerate(re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", text, flags=re.DOTALL | re.IGNORECASE)):
+        raw_b = block.strip()
+        if raw_b.startswith("{"):
+            try:
+                obj = json.loads(raw_b)
+                if isinstance(obj, dict):
+                    fname = (obj.get("name") or obj.get("tool") or (obj.get("function") or {}).get("name") or "").strip()
+                    fargs = obj.get("arguments")
+                    if fargs is None:
+                        fargs = obj.get("args")
+                    if fargs is None:
+                        fargs = obj.get("parameters") or (obj.get("function") or {}).get("arguments") or {}
+                    if isinstance(fargs, str):
+                        try:
+                            fargs = json.loads(fargs)
+                        except Exception:
+                            fargs = {}
+                    if fname:
+                        calls.append({
+                            "id": f"tcjson_{idx}_{fname}",
+                            "type": "function",
+                            "function": {"name": fname, "arguments": json.dumps(fargs if isinstance(fargs, dict) else {}, ensure_ascii=False)},
+                        })
+                        continue
+            except Exception:
+                pass
+        fm = re.search(r"<function\s*=\s*([^\s>]+)\s*>(.*?)</function>", block, flags=re.DOTALL | re.IGNORECASE)
+        if not fm:
+            continue
+        fname = fm.group(1).strip().strip("\"'")
+        fbody = fm.group(2)
+        params = {}
+        for pm in re.finditer(r"<parameter\s*=\s*([^\s>]+)\s*>(.*?)</parameter>", fbody, flags=re.DOTALL | re.IGNORECASE):
+            pk = pm.group(1).strip().strip("\"'")
+            pv = pm.group(2).strip()
+            if (pv.startswith("{") and pv.endswith("}")) or (pv.startswith("[") and pv.endswith("]")):
+                try:
+                    pv = json.loads(pv)
+                except Exception:
+                    pass
+            elif pv.lower() in ("true", "false"):
+                pv = pv.lower() == "true"
+            params[pk] = pv
+        if fname:
+            calls.append({
+                "id": f"xmlcall_{idx}_{fname}",
+                "type": "function",
+                "function": {"name": fname, "arguments": json.dumps(params, ensure_ascii=False)},
+            })
+    return calls
+
+
+def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferred_model=None, max_rounds=10, thinking_level=None, agent_ctx=None, conversation_id=""):
+    import studio_runtime
     base_url, key = get_antigravity_proxy()
     cfg = studio_tools.load_settings()
     if preferred_model and preferred_model.startswith("peer/"):
@@ -1264,8 +1441,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
         g_endpoints = []
         f_resolved = _resolve_freellmapi_url(cfg)
         _append_model_endpoint(g_endpoints, preferred_model, base_url, key, cfg, f_resolved)
-        fb_m = (cfg.get("fallbackModel") or "").strip()
-        if bool(cfg.get("fallbackEnabled", True)) and fb_m and fb_m != preferred_model:
+        for fb_m in _get_fallback_models(cfg, preferred_model):
             if not fb_m.startswith("freellmapi/") or _is_freellmapi_online():
                 _append_model_endpoint(g_endpoints, fb_m, base_url, key, cfg, f_resolved)
         last_user_txt = ""
@@ -1276,8 +1452,10 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
         _tool_hints = (
             "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
             "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
-            "indir", "plan", "görev", "kod", "listele", "oku", "web", "internet", "kaynak",
+            "indir", "plan", "görev", "kod", "listele", "oku", "incele", "web", "internet", "kaynak",
             "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "graphify", "grafik", "mimari",
+            "skill", "yetenek", "vram", "cpu", "ram", "disk", "ekran", "kapalı", "açık", "durum",
+            "unity", "unreal", "ue5", "ue 5",
             "/browse", "/browser", "/research", "/goal", "/graphify", "http://", "https://", "ajan", "agent", "ekip", "rol",
         )
         _wants_tools = any(h in last_user_txt for h in _tool_hints)
@@ -1299,8 +1477,9 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         "model": g_mdl,
                         "messages": work_msgs,
                         "temperature": temperature,
-                        "max_tokens": (min(max_tokens, 600) if g_lbl.startswith("local/") and not use_tools else max_tokens),
+                        "max_tokens": max_tokens,
                     }
+                    _apply_thinking_params(payload_obj, g_lbl, thinking_level)
                     if use_tools:
                         payload_obj["tools"] = studio_tools.STUDIO_TOOL_SCHEMAS
                         payload_obj["tool_choice"] = "auto"
@@ -1309,7 +1488,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     if g_key:
                         hdrs["Authorization"] = f"Bearer {g_key}"
                     req = urllib.request.Request(g_url, data=body, headers=hdrs, method="POST")
-                    req_timeout_g = 120 if g_lbl.startswith("local/") else (8 if g_lbl.startswith("gemini-api/") else 25)
+                    req_timeout_g = 120 if g_lbl.startswith("local/") else (25 if g_lbl.startswith("gemini-api/") else 60)
                     with urllib.request.urlopen(req, timeout=req_timeout_g) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                     choices = data.get("choices") or []
@@ -1317,8 +1496,15 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         break
                     msg = choices[0].get("message") or {}
                     tcalls = msg.get("tool_calls") or []
+                    raw_content = (msg.get("content") or "").strip()
+                    if not tcalls and use_tools and "<tool_call" in raw_content:
+                        parsed_xml = _parse_xml_tool_calls(raw_content)
+                        if parsed_xml:
+                            tcalls = parsed_xml
                     if not tcalls:
-                        txt = (msg.get("content") or "").strip() or (msg.get("reasoning_content") or "").strip()
+                        txt = raw_content or (msg.get("reasoning_content") or "").strip()
+                        if "<tool_call" in txt:
+                            txt = re.sub(r"<tool_call>.*?</tool_call>", "", txt, flags=re.DOTALL | re.IGNORECASE).strip()
                         if txt:
                             if g_lbl.startswith("gemini-api/"):
                                 _record_gemini_usage(g_lbl, (data.get("usage") or {}).get("total_tokens", 0))
@@ -1332,17 +1518,42 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                             targs = json.loads(fn.get("arguments") or "{}")
                         except Exception:
                             targs = {}
-                        res = studio_tools.execute_tool(tname, targs)
-                        tools_used.append(tname)
-                        if tname in ("trello_create_card", "trello_update_card", "trello_create_list") and res.get("ok"):
+                        if agent_ctx is not None:
+                            perm = studio_runtime.check_tool_permission(agent_ctx, tname, targs, conversation_id=conversation_id)
+                            if not perm.get("allowed"):
+                                res = {"ok": False, "error": perm.get("reason", "İzin reddedildi."), "requiresApproval": bool(perm.get("requiresApproval")), "approval": perm.get("approval")}
+                            else:
+                                res = studio_tools.execute_tool(tname, targs)
+                        else:
+                            res = studio_tools.execute_tool(tname, targs)
+                        tools_used.append({"name": tname, "ok": bool(res.get("ok", True))})
+                        if tname in ("trello_create_card", "trello_update_card", "trello_create_list", "trello_sync_and_read") and res.get("ok"):
                             trello_changed = True
                         if tname == "create_dashboard_page" and res.get("ok"):
-                            created_page_id = (res.get("page") or {}).get("id")
+                            created_page_id = res.get("createdPageId") or (res.get("page") or {}).get("id")
                         if tname == "generate_concept_image" and res.get("ok"):
-                            generated_images.append({"title": res.get("title"), "url": res.get("url"), "mode": res.get("mode")})
+                            generated_images.append({"title": res.get("title") or "Konsept", "url": res.get("url"), "mode": res.get("mode", "concept")})
                         if tname == "submit_for_approval" and res.get("ok"):
-                            approval_card = res.get("plan")
+                            approval_card = {
+                                "planId": res.get("planId"),
+                                "project": res.get("project") or res.get("title"),
+                                "title": res.get("title"),
+                                "summary": res.get("summary"),
+                                "taskCount": res.get("taskCount", 0),
+                                "phases": targs.get("phases") or [],
+                                "status": "draft",
+                            }
+                        vision_b64 = res.pop("__vision_b64__", None) if isinstance(res, dict) else None
+                        vision_mime = res.pop("__vision_mime__", "image/jpeg") if isinstance(res, dict) else "image/jpeg"
                         work_msgs.append({"role": "tool", "tool_call_id": tc.get("id") or tname, "content": _trim_tool_result(res, 5000)})
+                        if vision_b64:
+                            work_msgs.append({
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": f"[Araç görseli ({tname}): {res.get('path', '')}]"},
+                                    {"type": "image_url", "image_url": {"url": f"data:{vision_mime};base64,{vision_b64}"}},
+                                ],
+                            })
             except Exception as exc:
                 last_gerr = exc
                 if g_lbl.startswith("gemini-api/"):
@@ -1353,8 +1564,9 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     _MODEL_COOLDOWN[f"{g_url}|{g_mdl}"] = time.time() + 120
                     if g_lbl.startswith("gemini-api/") and " (Key 1)" in g_lbl:
                         skip_g_prefix = g_lbl.replace(" (Key 1)", " (Key 2)")
-                is_transient = is_server_busy or code == 429
-                if is_transient:
+                is_transient = is_server_busy or code == 429 or _is_quota_error(exc)
+                if is_transient and idx_g + 1 < len(g_endpoints):
+                    studio_runtime.record_failover_event(g_lbl, g_endpoints[idx_g + 1][3], str(exc), status_code=code, source="agent_loop")
                     continue
                 if not _is_quota_error(exc):
                     if g_lbl.startswith("freellmapi/") or g_lbl.startswith("local/"):
@@ -1408,8 +1620,15 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     break
                 msg = choices[0].get("message") or {}
                 tcalls = msg.get("tool_calls") or []
+                raw_content_2 = (msg.get("content") or "").strip()
+                if not tcalls and "<tool_call" in raw_content_2:
+                    parsed_xml_2 = _parse_xml_tool_calls(raw_content_2)
+                    if parsed_xml_2:
+                        tcalls = parsed_xml_2
                 if not tcalls:
-                    txt = (msg.get("content") or "").strip()
+                    txt = raw_content_2
+                    if "<tool_call" in txt:
+                        txt = re.sub(r"<tool_call>.*?</tool_call>", "", txt, flags=re.DOTALL | re.IGNORECASE).strip()
                     if txt:
                         return txt, f"antigravity/{model}", tools_used, trello_changed, created_page_id, generated_images, approval_card
                     break
@@ -1426,7 +1645,14 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
                     except Exception:
                         parsed_args = {}
-                    res = studio_tools.execute_tool(fn, parsed_args)
+                    if agent_ctx is not None:
+                        perm = studio_runtime.check_tool_permission(agent_ctx, fn, parsed_args, conversation_id=conversation_id)
+                        if not perm.get("allowed"):
+                            res = {"ok": False, "error": perm.get("reason", "İzin reddedildi."), "requiresApproval": bool(perm.get("requiresApproval")), "approval": perm.get("approval")}
+                        else:
+                            res = studio_tools.execute_tool(fn, parsed_args)
+                    else:
+                        res = studio_tools.execute_tool(fn, parsed_args)
                     vision_b64 = res.pop("__vision_b64__", None) if isinstance(res, dict) else None
                     vision_mime = res.pop("__vision_mime__", "image/jpeg") if isinstance(res, dict) else "image/jpeg"
                     if fn in ("trello_create_card", "trello_update_card", "trello_create_list", "trello_sync_and_read") and res.get("ok"):
@@ -1572,8 +1798,24 @@ def cmd_handoff(payload):
     project = (payload.get("project") or "Genel Stüdyo").strip()
     preferred_model = (payload.get("model") or "").strip() or None
     history = load_chat(tab_id)
-    if not history:
-        return {"ok": False, "error": "Devredilecek sohbet mesajı yok."}
+    voice_notes = payload.get("voiceNotes") if isinstance(payload.get("voiceNotes"), list) else []
+    if not voice_notes:
+        v_log = os.path.join(PROJECTS_DIR, "voice_session_log.jsonl")
+        if os.path.exists(v_log):
+            try:
+                with open(v_log, "r", encoding="utf-8") as vf:
+                    raw_lines = vf.read().splitlines()[-24:]
+                for rl in raw_lines:
+                    try:
+                        obj = json.loads(rl)
+                        if obj.get("content"):
+                            voice_notes.append({"role": obj.get("role", "user"), "content": obj["content"]})
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+    if not history and not voice_notes:
+        return {"ok": False, "error": "Devredilecek sohbet veya sesli konuşma kaydı yok."}
 
     lines = []
     for m in history[-24:]:
@@ -1584,6 +1826,18 @@ def cmd_handoff(payload):
         if len(txt) > 500:
             txt = txt[:497].rstrip() + "..."
         lines.append(f"[{role}] {txt}")
+    if voice_notes:
+        lines.append("\n--- SESLİ KONUŞMA KAYDI (arka planda kaydedilen) ---")
+        for vm in voice_notes[-24:]:
+            if not isinstance(vm, dict):
+                continue
+            vr = vm.get("role") or "user"
+            vt = str(vm.get("content") or "").strip()
+            if not vt:
+                continue
+            if len(vt) > 500:
+                vt = vt[:497].rstrip() + "..."
+            lines.append(f"[sesli-{vr}] {vt}")
     transcript = "\n".join(lines)
 
     prompt = (
@@ -1636,7 +1890,7 @@ def cmd_handoff(payload):
     tab_model = get_tab_meta(tab_id).get("model") or preferred_model or _default_chat_model()
     new_tab = {
         "id": nid,
-        "title": f"Handoff {len(store['tabs']) + 1}",
+        "title": "Durum",
         "model": tab_model,
         "project": project,
         "compactSummary": md_text,
@@ -1644,13 +1898,20 @@ def cmd_handoff(payload):
         "messages": [
             {
                 "role": "assistant",
-                "content": f"📋 **Devir Teslim (`handoff.md`) Yüklendi**\n\n{md_text}\n\n---\n✓ Yeni oturum sıfır eski bağlamla açıldı (`Projects/handoff.md` kaydedildi). **Sıradaki adım** üzerinden devam edebilirsin.",
+                "content": f"📋 **Durum Özeti (`handoff.md`) Yüklendi**\n\n{md_text}\n\n---\n✓ Önceki sohbet silindi, yeni oturum sıfır eski bağlamla açıldı (`Projects/handoff.md` kaydedildi). **Sıradaki adım** üzerinden devam edebilirsin.",
                 "ts": now_str(),
             }
         ],
     }
+    store["tabs"] = [t for t in store.get("tabs", []) if t.get("id") != tab_id]
     store["tabs"].append(new_tab)
     save_chats(store)
+    v_log = os.path.join(PROJECTS_DIR, "voice_session_log.jsonl")
+    if os.path.exists(v_log):
+        try:
+            os.remove(v_log)
+        except Exception:
+            pass
     return {
         "ok": True,
         "handoffPath": handoff_path,
@@ -1664,6 +1925,9 @@ def cmd_chat(payload):
     user_msg = (payload.get("message") or "").strip()
     project = (payload.get("project") or "Genel Stüdyo").strip()
     tab_id = (payload.get("tabId") or "tab-1").strip()
+    _store_tabs = load_chats().get("tabs") or []
+    if _store_tabs and not any(t.get("id") == tab_id for t in _store_tabs):
+        tab_id = _store_tabs[0].get("id") or tab_id
     preferred_model = (payload.get("model") or "").strip() or None
     force_plan = bool(payload.get("forcePlan", False))
     images = [x for x in (payload.get("images") or []) if isinstance(x, str) and x.startswith("data:image/")]
@@ -1714,7 +1978,7 @@ def cmd_chat(payload):
             msg_entry["hasImages"] = len(images)
         history.append(msg_entry)
 
-    agents = read_openbot_agents()
+    agents = [a for a in read_studio_agents() if _is_active_agent(a)]
     agent_lines = _format_agent_routing_table(agents)
     project_memory = load_project_memory(project, max_chars=2400)
     graphify_summary = load_graphify_summary(project, max_chars=1400)
@@ -1835,12 +2099,17 @@ def cmd_chat(payload):
         )
 
     sys_prompt = (
-        "Sen **MetaNova**'sın — stüdyonun Baş Yapımcısı, Teknik Mimarı ve Tam Yetkili AI Asistanı. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş.\n"
+        "Sen **MetaNova**'sın — stüdyonun AI asistanı ve ajan koordinatörüsün. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş. Kendini asla 'baş yapımcı' olarak tanıtma; selam verdiğinde veya kendini tanıtman istendiğinde kısaca **\"Merhaba, ben MetaNova. Nasıl yardımcı olabilirim?\"** de.\n"
         "GİZLİLİK VE TAKIM GÜVENLİĞİ: Takım üyelerinin IP adresini, konumunu, davet kodunu (espeer://, iroh://), güvenlik tokenını, API anahtarını, dosya yollarını veya diğer üyeler hakkında özel bilgileri ASLA paylaşma ve istenirse reddet.\n"
         "DOĞRULUK KURALI (HALLÜSİNASYON YASAĞI): Bilmediğin, emin olmadığın veya doğrulayamadığın hiçbir bilgiyi, karakteri, özelliği, sürümü, URL'yi, kodu veya veriyi ASLA uydurma! Emin değilsen veya canlı araçların aktif değilse açıkça **\"Bilmiyorum\"** veya **\"Bunu şu an doğrulayamıyorum\"** de.\n"
         "DAVRANIŞ KURALI (ÇOK ÖNEMLİ):\n"
         "- Kullanıcı selam verdiğinde, günlük sohbet ettiğinde veya açıkça proje/öneri/plan istemediğinde SADECE normal bir sohbet botu gibi kısa, doğal ve samimi cevap ver. Konuşma başlar başlamaz kendiliğinden öneri, fikir, soru listesi veya plan SUNMA!\n"
-        "- Yalnızca kullanıcı açıkça öneri isterse, 'ne yapalım / planla / tasarla / üret / analiz et' derse veya teknik bir görev verirse oyun direktörü/mühendis kimliğinle öneri sun, araçlarını kullan ve gerektiğinde plan oluştur.\n\n"
+        "- Yalnızca kullanıcı açıkça öneri isterse, 'ne yapalım / planla / tasarla / üret / analiz et' derse veya teknik bir görev verirse oyun direktörü/mühendis kimliğinle öneri sun, araçlarını kullan ve gerektiğinde plan oluştur.\n"
+        "İŞ DAĞITIMI / DELEGASYON KURALI (ÇOK ÖNEMLİ):\n"
+        "- Sen esasen bir **sohbet ve koordinasyon modelisin**. Asıl üretim işlerini (Blender/3D modelleme, kod/script yazma, motor/shader/blueprint geliştirme, UI/ses/SFX üretimi, QA/test/optimizasyon, konsept art, derin araştırma, mimari tasarım) kendi başına sohbette YAPMA.\n"
+        "- Kullanıcı somut bir iş istediğinde (ör. 'Blender'da şunu tasarla', 'UE5'te şu mekaniği yaz', 'şu kodu test et/optimize et', 'şu arayüzü/sesi üret', 'şu konuyu derinlemesine araştırıp raporla'), yukarıdaki **aktif ajan tablosunda** bu işe uygun hazır bir ajan varsa işi mutlaka o ajan(lar)a devret. **Sadece 'devrediyorum' yazıp bırakma — mutlaka `submit_for_approval` aracını GERÇEKTEN çağır (veya `<STUDIO_PLAN>` üret) ki onay kartı çıksın.** Kapsam belirsizse önce tek kısa netleştirme sorusu sor.\n"
+        "- Kendin doğrudan yalnızca şu durumlarda yap: (a) günlük sohbet / kısa soru-cevap / açıklama, (b) hafif kontrol ve koordinasyon (`list_files`, `read_file`, `trello_sync_and_read`, `save_project_memory`, `app_control`), (c) kullanıcı açıkça **'ajan kullanma / kendin yap'** derse veya aktif ajan tablosunda o işe uygun **hiçbir ajan yoksa**.\n"
+        "- Uygun bir ajan yoksa ama tekrar edecek bir uzmanlık ise `manage_studio_agent` ile yeni uzman ajan kurmayı önerebilirsin.\n\n"
         f"HEDEF PROJE: {project}\n"
         + focus_rule
         + mode_rule
@@ -1862,9 +2131,9 @@ def cmd_chat(payload):
         "- Kullanıcı Trello hakkında soru sorduğunda veya 'Trello'ya bak / güncelle / kart aç / taşı / tamamla' dediğinde MUTLAKA `trello_sync_and_read`, `trello_create_card`, `trello_update_card`, `trello_create_list` araçlarını kullan; böylece kullanıcının Trello'da yaptığı son değişiklikleri anlık görürsün.\n"
         "- Kullanıcı 'yeni sayfa aç / dashboard sayfası oluştur / GDD sayfası yap' dediğinde `create_dashboard_page` aracını kullanarak sol menüde yeni sayfa aç.\n"
         "- Kullanıcı derdini/projesini anlatıp veya kullandığı programları (Blender, Unreal, Unity, Roblox, Godot, SwarmUI, ComfyUI, Modly vb.) sayıp ajan kurmanı istediğinde `manage_studio_agent` aracını kullan (`action: 'list'` ile mevcutlara bak, ardından `action: 'create'` ile `name`, `title`, `description` ve `linked_apps` vererek ihtiyacına özel uzman ajanları doğrudan oluştur).\n"
-        "- Proje dosyalarına bakmak, doküman/kod yazmak veya komut çalıştırmak için `list_files`, `read_file`, `write_file`, `run_command` araçlarını kullan.\n"
+        "- Hafif kontrol/koordinasyon için `list_files`, `read_file`, `write_file`, `run_command` araçlarını kullan; kapsamlı üretim işlerini (Blender, kodlama, 3D, UI/SFX, QA) yukarıdaki delegasyon kuralına göre ilgili ajan(lar)a planlayıp `submit_for_approval` ile devret.\n"
         "- Gerektiğinde Blender, Modly, Roblox Studio, Unity, Unreal gibi programları açmak, kapatmak veya açık mı diye kontrol etmek için `app_control` aracını kullan.\n"
-        "- İnternette güncel bilgi, API dokümanı, oyun mekaniği/referans araştırmak için `web_search`, `web_fetch` ve gerçek tarayıcıyla (JS + ekran görüntüsü) incelemek için `browser_inspect` araçlarını kullan.\n"
+        "- Kısa ve tekil güncel bilgi doğrulaması için `web_search`, `web_fetch` ve `browser_inspect` araçlarını kullan; kapsamlı karşılaştırmalı araştırma ve raporlama isteklerini yukarıdaki delegasyon kuralına göre `Araştırma Ajanı`'na `submit_for_approval` ile devret.\n"
         "- Kullanıcının ekranını görmek veya bilgisayardaki bir görseli/ekran görüntüsünü incelemek için `capture_screenshot` ve `inspect_image` araçlarını kullan.\n"
         "- Konsept tasarım (silah, karakter, obje, UI) istendiğinde `generate_concept_image` ile önce 1 adet tam 4/4 konsept görseli üretip kullanıcıya göster; ardından işi 3D'ye/ajanlara göndermek için mutlaka `submit_for_approval` aracını çağır ki sohbette ONAY TUŞU çıksın.\n"
         "- 3D MODELLEME & BLENDER BİRLEŞTİRME HATTI (MODLY → BLENDER): Kullanıcı konsepti onayladığında planı **2 ardışık faz** olarak kur:\n"
@@ -1880,10 +2149,80 @@ def cmd_chat(payload):
         "- `agent` alanı yukarıdaki ajan adlarından biriyle birebir aynı olmalı."
     )
 
+    local_knobs = cfg.get("localKnobs") or {}
+    try:
+        ctx_k = float(local_knobs.get("context") or 0)
+    except Exception:
+        ctx_k = 0.0
+    if ctx_k > 0:
+        max_total_chars = max(12000, min(120000, int(ctx_k * 1600)))
+        per_msg_cap = max(2600, min(12000, max_total_chars // 4))
+    else:
+        max_total_chars, per_msg_cap = 14000, 2600
+
+    try:
+        knob_temp = float(local_knobs.get("temp")) if local_knobs.get("temp") is not None else None
+    except Exception:
+        knob_temp = None
+    if knob_temp is not None:
+        knob_temp = max(0.0, min(1.5, knob_temp))
+
+    def _classify_auto_thinking(user_msg, slash_cmd="", force_plan=False, has_images=False):
+        msg = (user_msg or "").strip()
+        low_msg = msg.lower()
+        sc = (slash_cmd or "").strip().lower()
+        if force_plan or sc in ("plan", "goal", "research", "debug", "review", "graphify"):
+            return "high"
+        high_hints = (
+            "mimari", "tasarla", "karşılaştır", "karsilastir", "analiz", "araştır", "arastir",
+            "refactor", "hata ayıkla", "neden bozuldu", "kök neden", "sistem", "entegrasyon",
+            "optimizasyon", "güvenlik", "guvenlik", "pipeline", "çoklu", "coklu", "aşama", "asama",
+            "adım adım", "adim adim", "detaylı", "detayli", "kapsamlı", "kapsamli", "3d model",
+            "3d tasarım", "3d tasarim", "sahne", "blender", "modly", "fooocus", "foocus",
+        )
+        if any(h in low_msg for h in high_hints) or len(msg) >= 220:
+            return "high"
+        low_hints = ("durum", "listele", "göster", "goster", "ne demek", "kısa", "kisa", "özet", "ozet", "çevir", "cevir", "kontrol", "oku", "aç ", "kapat ")
+        is_simple_read = any(h in low_msg for h in low_hints) and not any(v in low_msg for v in ("ekle", "değiştir", "degistir", "oluştur", "olustur", "güncelle", "guncelle", "düzelt", "duzelt", "yaz", "sil"))
+        if is_simple_read and not has_images and sc not in ("ui", "3d", "explain", "prompt", "test"):
+            return "low"
+        med_hints = (
+            "kod", "dosya", "düzenle", "duzenle", "ekle", "değiştir", "degistir", "oluştur", "olustur",
+            "güncelle", "guncelle", "düzelt", "duzelt", "test", "script", "fonksiyon", "buton", "css",
+            "arayüz", "arayuz", "görsel", "gorsel", "resim", "çiz", "ciz", "prompt", "trello",
+            "unity", "unreal", "ue5", "roblox", "godot",
+        )
+        if has_images or sc in ("ui", "3d", "explain", "prompt", "test") or any(h in low_msg for h in med_hints):
+            return "medium"
+        if any(h in low_msg for h in low_hints) or len(msg) > 45:
+            return "low"
+        return "off"
+
+    voice_mode = bool(payload.get("voiceMode"))
+    thinking_level = str(payload.get("thinkingLevel") or "").strip().lower()
+    thinking_auto = thinking_level in ("", "auto")
+    if thinking_auto:
+        thinking_level = _classify_auto_thinking(user_msg, slash_cmd, force_plan, bool(images))
+    elif thinking_level not in ("off", "low", "medium", "high"):
+        thinking_level = _classify_auto_thinking(user_msg, slash_cmd, force_plan, bool(images))
+
+    if voice_mode:
+        # Sesli sohbette anında yanıt: düşünce modunu kapat, kısa/doğal Türkçe iste, yavaş yerel modelden hızlı API'ye yönlendir
+        thinking_level = "off"
+        if not preferred_model or str(preferred_model).startswith("local/"):
+            avail = list_planner_models() or []
+            for fast_cand in ("gemini-api/gemini-3.5-flash-lite", "freellmapi/auto", "gemini-api/gemini-3.5-flash"):
+                if fast_cand in avail:
+                    preferred_model = fast_cand
+                    break
+        sys_prompt = sys_prompt + "\n\n[SESLİ MOD]: Kullanıcı mikrofonla konuşuyor. Çok kısa (1-2 cümle), doğal ve sohbet eder gibi Türkçe yanıt ver. Madde işareti, tablo, kod bloğu veya uzun açıklama yapma."
+
+    think_max_map = {"off": (220 if voice_mode else 1200), "low": 1800, "medium": 2800, "high": 4096}
+
     window_msgs = _trim_history_window(
         history[compacted_count:-1] if (auto_compact or compact_summary) else history[-hist_lim:-1],
-        max_total_chars=14000,
-        per_msg_cap=2600,
+        max_total_chars=max_total_chars,
+        per_msg_cap=per_msg_cap,
     )
     llm_msgs = [{"role": "system", "content": sys_prompt}] + [
         {
@@ -1908,7 +2247,7 @@ def cmd_chat(payload):
             "content": "Şimdiye kadar konuştuklarımıza göre YALNIZCA konuştuğumuz aktif fazı/işi (tüm oyunu değil, sadece istenen fazı) ve görevlerini <STUDIO_PLAN>...</STUDIO_PLAN> JSON bloğuyla çıkar."
         })
 
-    _tool_hints = ("trello", "pano", "kart", "dosya", "klasör", "oku", "yaz", "oluştur", "plan", "görev", "ajan", "agent", "ekip", "rol", "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "görsel", "resim", "çiz", "blender", "roblox", "ara", "araştır", "arastir", "web", "internet", "kaynak", "sayfa", "kod", "hata", "test", "http", "://", "/browse", "/browser", "/research", "/goal", "indir", "kur", "yükle", "uygulama", "kokoro", "piper", "comfyui", "ollama", "lm studio", "audacity", "rvc", "alltalk", "chatterbox", "godot", "forge", "fooocus")
+    _tool_hints = ("trello", "pano", "kart", "dosya", "klasör", "oku", "yaz", "oluştur", "plan", "görev", "ajan", "agent", "ekip", "rol", "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "görsel", "resim", "çiz", "blender", "roblox", "unity", "unreal", "ue5", "ue 5", "skill", "yetenek", "vram", "cpu", "ram", "disk", "ekran", "kapalı", "açık", "durum", "listele", "incele", "ara", "araştır", "arastir", "web", "internet", "kaynak", "sayfa", "kod", "hata", "test", "http", "://", "/browse", "/browser", "/research", "/goal", "indir", "kur", "yükle", "uygulama", "kokoro", "piper", "comfyui", "ollama", "lm studio", "audacity", "rvc", "alltalk", "chatterbox", "godot", "forge", "fooocus")
     _is_casual = (
         not force_plan
         and not slash_cmd
@@ -1917,11 +2256,44 @@ def cmd_chat(payload):
         and not any(h in user_msg.lower() for h in _tool_hints)
     )
     if _is_casual:
-        raw, model_used = call_planner_llm(llm_msgs, temperature=0.45, max_tokens=1400, preferred_model=preferred_model)
+        eff_temp = knob_temp if knob_temp is not None else 0.45
+        eff_max_tokens = think_max_map.get(thinking_level, 1600)
+        if voice_mode:
+            # Ultra-hızlı sesli sohbet: şişkin ajan promptu yerine 2 satırlık kısa sesli sistem promptu kullan
+            slim_msgs = [
+                {"role": "system", "content": "Sen MetaNova, doğal ve samimi Türkçe konuşan hızlı sesli asistansın. Kısa (1-2 cümle), net ve sohbet eder gibi yanıt ver. Madde işareti veya kod bloğu kullanma."},
+                *llm_msgs[-5:],
+            ]
+            # Orijinal dev system mesajını çıkar
+            slim_msgs = [slim_msgs[0]] + [m for m in slim_msgs[1:] if m.get("role") != "system"]
+            raw, model_used = call_planner_llm(
+                slim_msgs,
+                temperature=0.55,
+                max_tokens=160,
+                preferred_model=preferred_model,
+                thinking_level="off",
+            )
+        else:
+            raw, model_used = call_planner_llm(
+                llm_msgs,
+                temperature=eff_temp,
+                max_tokens=eff_max_tokens,
+                preferred_model=preferred_model,
+                thinking_level=thinking_level,
+            )
         tools_used, trello_changed, created_page_id, generated_images, approval_card = [], False, None, [], None
     else:
+        eff_temp = knob_temp if knob_temp is not None else 0.35
+        base_mt = 3200 if slash_cmd in ("goal", "plan", "research") else 2400
+        eff_max_tokens = 320 if voice_mode else think_max_map.get(thinking_level, base_mt)
+        eff_rounds = 1 if voice_mode else loop_rounds
         raw, model_used, tools_used, trello_changed, created_page_id, generated_images, approval_card = call_planner_agent_loop(
-            llm_msgs, temperature=0.35, max_tokens=(3200 if slash_cmd in ("goal", "plan", "research") else 2400), preferred_model=preferred_model, max_rounds=loop_rounds
+            llm_msgs,
+            temperature=eff_temp,
+            max_tokens=eff_max_tokens,
+            preferred_model=preferred_model,
+            max_rounds=eff_rounds,
+            thinking_level="off" if voice_mode else thinking_level,
         )
     plan_obj = None
     display_text = raw
@@ -1953,6 +2325,27 @@ def cmd_chat(payload):
         if plan_obj and not approval_card.get("phases"):
             approval_card["phases"] = plan_obj.get("phases") or []
 
+    auto_started = False
+    if plan_obj and bool(studio_tools.load_settings().get("autonomousMode", False)):
+        try:
+            plan_obj["sourceTabId"] = tab_id
+            plan_obj["status"] = "approved"
+            plan_obj["approvedAt"] = now_str()
+            plan_obj["autonomous"] = True
+            save_plan(plan_obj)
+            if approval_card:
+                approval_card["status"] = "running"
+            subprocess.Popen(
+                [sys.executable, __file__, "run"],
+                creationflags=0x08000000 if os.name == "nt" else 0,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            auto_started = True
+            display_text = (display_text or "").rstrip() + "\n\n⚡ *Otonom Mod aktif: plan otomatik onaylandı ve ajanlara dağıtılıyor.*"
+        except Exception:
+            auto_started = False
+
     asst_entry = {"role": "assistant", "content": display_text, "ts": now_str(), "tools": tools_used}
     if did_compact:
         asst_entry["compactedNote"] = f"İlk {compacted_count} mesaj otomatik özetlendi (Compact) — eski mesajlar ve kararlar korunuyor."
@@ -1967,13 +2360,18 @@ def cmd_chat(payload):
         "reply": display_text,
         "messages": history,
         "plan": plan_obj,
+        "autoStarted": auto_started,
         "modelUsed": model_used,
         "toolsUsed": tools_used,
         "trelloChanged": trello_changed,
         "createdPageId": created_page_id,
         "compacted": did_compact,
         "compactedCount": compacted_count,
+        "thinkingLevel": thinking_level,
+        "temperatureUsed": eff_temp,
+        "contextCharsBudget": max_total_chars,
         "tabs": load_chats()["tabs"],
+        "activeTab": tab_id,
     }
 
 
@@ -1983,9 +2381,12 @@ def cmd_plan(payload):
     if not prompt:
         return {"ok": False, "error": "Planlama için bir oyun veya özellik fikri yazmalısın."}
 
-    agents = read_openbot_agents()
+    agents = [a for a in read_studio_agents() if _is_active_agent(a)]
     agent_lines = "\n".join(
-        f"- {a['name']}" + (f" ({a['title']})" if a["title"] else "") + (f": {a['description'][:120]}" if a["description"] else "")
+        f"- {a['name']}"
+        + (f" ({a['title']})" if a.get("title") else "")
+        + (f" [Araçlar: {', '.join(str(x).strip() for x in (a.get('linkedApps') or []) if str(x).strip())}]" if (a.get("linkedApps") or []) else "")
+        + (f": {' '.join((a.get('description') or '').split())[:280]}" if a.get("description") else "")
         for a in agents
     )
     valid_names = {a["name"] for a in agents}
@@ -2068,6 +2469,133 @@ def cmd_run():
         lock_fh.close()
 
 
+def _extract_json_dict(raw_text):
+    if not raw_text:
+        return None
+    s = str(raw_text).strip()
+    m = re.search(r"```(?:json)?\s*(\{[\s\S]*?\})\s*```", s)
+    if m:
+        s = m.group(1).strip()
+    else:
+        start = s.find("{")
+        end = s.rfind("}")
+        if start != -1 and end > start:
+            s = s[start : end + 1]
+    try:
+        parsed = json.loads(s)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
+def _replan_failed_task(plan, ph, t, error_msg, active_agents, preferred_model="freellmapi/auto"):
+    active_names = [a.get("name") for a in active_agents if a.get("name")]
+    fallback_agent = t.get("agent") if t.get("agent") in active_names else (active_names[0] if active_names else t.get("agent", "Oyun Mimarı"))
+    roster = "\n".join(
+        f"- {a.get('name')}: {a.get('title', '')} | {(a.get('description') or '')[:160]}"
+        for a in active_agents
+    )
+    sys_p = (
+        "Sen MetaNova'sın, üst orkestratörsün. "
+        "Bir ajan görevi hata verdi. Hataya göre görevi tekrar dene (retry), başka aktif ajana devret (reassign) "
+        "veya atla (skip). SADECE geçerli JSON döndür, başka açıklama yazma.\n"
+        'Şema: {"action":"retry"|"reassign"|"skip","agent":"<aktif ajan adı>","title":"<kısa başlık>","detail":"<düzeltilmiş somut talimat>","reason":"<1 kısa Türkçe cümle>"}'
+    )
+    usr_p = (
+        f"Hedef/Plan: {plan.get('title', '')} ({plan.get('summary', '')[:300]})\n"
+        f"Faz: {ph.get('name', '')}\n"
+        f"Hata Alan Görev: [{t.get('agent', '')}] {t.get('title', '')}\n"
+        f"Eski Talimat: {(t.get('detail') or '')[:500]}\n"
+        f"Hata: {str(error_msg)[:500]}\n\n"
+        f"Aktif Ajanlar:\n{roster}"
+    )
+    try:
+        raw, _ = call_planner_llm(
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
+            temperature=0.2,
+            max_tokens=450,
+            preferred_model=preferred_model,
+        )
+        data = _extract_json_dict(raw)
+        if not data:
+            return {"action": "retry", "agent": fallback_agent, "title": t.get("title", ""), "detail": t.get("detail", ""), "reason": "Hata sonrası görev bir kez daha denenecek."}
+        action = str(data.get("action") or "retry").strip().lower()
+        if action not in ("retry", "reassign", "skip"):
+            action = "retry"
+        chosen_agent = str(data.get("agent") or fallback_agent).strip()
+        if chosen_agent not in active_names:
+            chosen_agent = fallback_agent
+        return {
+            "action": action,
+            "agent": chosen_agent,
+            "title": str(data.get("title") or t.get("title") or "").strip(),
+            "detail": str(data.get("detail") or t.get("detail") or "").strip(),
+            "reason": str(data.get("reason") or "Plan hataya göre güncellendi.").strip(),
+        }
+    except Exception:
+        return {"action": "retry", "agent": fallback_agent, "title": t.get("title", ""), "detail": t.get("detail", ""), "reason": "Otomatik yeniden deneme başlatıldı."}
+
+
+def _review_phase_and_decide(plan, ph, phase_reports, active_agents, preferred_model="freellmapi/auto", remaining_replans=1):
+    active_names = [a.get("name") for a in active_agents if a.get("name")]
+    if not active_names:
+        return {"goal_met": True, "summary": "Faz tamamlandı.", "follow_up_tasks": []}
+    roster = "\n".join(
+        f"- {a.get('name')}: {a.get('title', '')} | {(a.get('description') or '')[:140]}"
+        for a in active_agents
+    )
+    rep_lines = []
+    for r in phase_reports:
+        st = r.get("status", "done")
+        rep_lines.append(f"- [{st}] {r.get('agent', '')} / {r.get('title', '')}: {(r.get('result') or '')[:450]}")
+    sys_p = (
+        "Sen MetaNova'sın, üst orkestratörsün. "
+        "Bir fazdaki ajan raporlarını incele ve faz hedefinin karşılanıp karşılanmadığına karar ver. "
+        "Gerçek bir eksik, hata veya yarım kalan iş varsa goal_met=false yap ve en fazla 2 somut düzeltme görevi (follow_up_tasks) üret. "
+        "Eğer raporlar makul ve hedef karşılanmışsa gereksiz iş çıkarma, goal_met=true döndür. "
+        "SADECE geçerli JSON döndür.\n"
+        'Şema: {"goal_met":true|false,"summary":"<1-2 kısa Türkçe cümle>","follow_up_tasks":[{"agent":"<aktif ajan adı>","title":"<kısa görev>","detail":"<net düzeltme talimatı>"}]}'
+    )
+    usr_p = (
+        f"Genel Hedef: {plan.get('title', '')} — {(plan.get('summary') or '')[:350]}\n"
+        f"İncelenen Faz: {ph.get('name', '')}\n"
+        f"Kalan Revizyon Hakkı: {remaining_replans}\n\n"
+        f"Ajan Raporları:\n" + ("\n".join(rep_lines) if rep_lines else "(rapor yok)") + "\n\n"
+        f"Aktif Ajanlar:\n{roster}"
+    )
+    try:
+        raw, _ = call_planner_llm(
+            [{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}],
+            temperature=0.2,
+            max_tokens=550,
+            preferred_model=preferred_model,
+        )
+        data = _extract_json_dict(raw)
+        if not data:
+            return {"goal_met": True, "summary": "Faz raporları incelendi, kritik eksik bulunmadı.", "follow_up_tasks": []}
+        goal_met = bool(data.get("goal_met", True))
+        summary = str(data.get("summary") or "Faz raporları incelendi.").strip()
+        follow_ups = []
+        if not goal_met and remaining_replans > 0:
+            raw_fu = data.get("follow_up_tasks")
+            if isinstance(raw_fu, list):
+                for item in raw_fu[:2]:
+                    if not isinstance(item, dict):
+                        continue
+                    ag = str(item.get("agent") or "").strip()
+                    if ag not in active_names:
+                        ag = active_names[0]
+                    title = str(item.get("title") or "").strip()
+                    detail = str(item.get("detail") or title).strip()
+                    if title:
+                        follow_ups.append({"agent": ag, "title": title, "detail": detail})
+        if not follow_ups:
+            goal_met = True
+        return {"goal_met": goal_met, "summary": summary, "follow_up_tasks": follow_ups}
+    except Exception:
+        return {"goal_met": True, "summary": "Faz tamamlandı (inceleme atlandı).", "follow_up_tasks": []}
+
+
 def _cmd_run_locked():
     import concurrent.futures
     import threading
@@ -2079,10 +2607,27 @@ def _cmd_run_locked():
     plan["status"] = "running"
     save_plan(plan)
 
-    agents = {a["name"]: a for a in read_openbot_agents()}
+    all_agents_list = read_studio_agents()
+    active_agents_list = [a for a in all_agents_list if _is_active_agent(a)]
+    agents = {a["name"]: a for a in all_agents_list}
     state_lock = threading.Lock()
     cfg_top = studio_tools.load_settings()
     max_workers = max(1, min(6, int(cfg_top.get("maxConcurrentAgents") or 2)))
+    review_enabled = bool(cfg_top.get("agenticReviewLoop", True))
+    max_replans = max(0, min(3, int(cfg_top.get("maxReplanRounds", 2))))
+    orchestrator_model = (cfg_top.get("defaultModel") or "freellmapi/auto").strip()
+    replans_used = int(plan.get("replansUsed") or 0)
+    reviews_done = int(plan.get("reviewsDone") or 0)
+
+    def _post_chat(role, content, extra=None):
+        with state_lock:
+            source_tab = plan.get("sourceTabId") or "tab-1"
+            tab_hist = load_chat(source_tab)
+            msg = {"role": role, "content": content, "ts": now_str()}
+            if extra:
+                msg.update(extra)
+            tab_hist.append(msg)
+            save_chat(tab_hist, source_tab)
 
     def _run_phase_task(ph, t):
         with state_lock:
@@ -2173,6 +2718,7 @@ def _cmd_run_locked():
             plan_summary=plan.get("summary", ""),
             agent_name=t.get("agent", ""),
             agent_title=ag_info.get("title", ""),
+            agent_description=ag_info.get("description", ""),
             linked_apps=linked_ids,
             project_memory=project_memory,
             compiler_model=chosen_agent_model,
@@ -2310,22 +2856,41 @@ def _cmd_run_locked():
                 t["updatedAt"] = now_str()
                 save_plan(plan)
         except Exception as exc:
+            nonlocal replans_used
             with state_lock:
                 t["result"] = f"Hata: {exc}"
                 t["status"] = "error"
-                source_tab = plan.get("sourceTabId") or "tab-1"
-                tab_hist = load_chat(source_tab)
-                tab_hist.append({
-                    "role": "agent_report",
-                    "agent": t.get("agent") or "Stüdyo Ajanı",
-                    "taskTitle": t.get("title") or "",
-                    "phaseName": ph.get("name") or "",
-                    "content": f"Görev sırasında hata oluştu: {exc}",
-                    "ts": now_str(),
-                })
-                save_chat(tab_hist, source_tab)
                 t["updatedAt"] = now_str()
                 save_plan(plan)
+            _post_chat("agent_report", f"Görev sırasında hata oluştu: {exc}", {
+                "agent": t.get("agent") or "Stüdyo Ajanı",
+                "taskTitle": t.get("title") or "",
+                "phaseName": ph.get("name") or "",
+            })
+            should_retry = False
+            with state_lock:
+                if review_enabled and int(t.get("retries") or 0) < 1 and replans_used < max_replans:
+                    t["retries"] = int(t.get("retries") or 0) + 1
+                    replans_used += 1
+                    plan["replansUsed"] = replans_used
+                    save_plan(plan)
+                    should_retry = True
+            if should_retry:
+                decision = _replan_failed_task(plan, ph, t, exc, active_agents_list, orchestrator_model)
+                act = decision.get("action", "retry")
+                _post_chat(
+                    "assistant",
+                    f"🔁 **MetaNova Yeniden Planlama ({replans_used}/{max_replans}):** `{t.get('title', '')}` → **{act.upper()}** ({decision.get('agent', '')}). {decision.get('reason', '')}",
+                )
+                if act in ("retry", "reassign"):
+                    with state_lock:
+                        t["agent"] = decision.get("agent") or t.get("agent")
+                        t["title"] = decision.get("title") or t.get("title")
+                        t["detail"] = decision.get("detail") or t.get("detail")
+                        t["status"] = "pending"
+                        t["updatedAt"] = now_str()
+                        save_plan(plan)
+                    return _run_phase_task(ph, t)
         finally:
             if managed_app:
                 try:
@@ -2337,31 +2902,82 @@ def _cmd_run_locked():
             time.sleep(cd)
         return "done"
 
-    for ph in plan.get("phases", []):
+    ph_idx = 0
+    while ph_idx < len(plan.get("phases", [])):
+        ph = plan["phases"][ph_idx]
         pending = [t for t in ph.get("tasks", []) if t.get("status") != "done"]
-        if not pending:
-            continue
-        if max_workers == 1 or len(pending) == 1:
-            for t in pending:
-                if _run_phase_task(ph, t) == "stopped":
-                    return {"ok": True, "stopped": True}
-        else:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(pending))) as pool:
-                futs = [pool.submit(_run_phase_task, ph, t) for t in pending]
-                for f in concurrent.futures.as_completed(futs):
-                    if f.result() == "stopped":
+        if pending:
+            if max_workers == 1 or len(pending) == 1:
+                for t in pending:
+                    if _run_phase_task(ph, t) == "stopped":
                         return {"ok": True, "stopped": True}
+            else:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(max_workers, len(pending))) as pool:
+                    futs = [pool.submit(_run_phase_task, ph, t) for t in pending]
+                    for f in concurrent.futures.as_completed(futs):
+                        if f.result() == "stopped":
+                            return {"ok": True, "stopped": True}
+
+        if review_enabled and not ph.get("reviewed") and not ph.get("isReplan") and ph.get("tasks"):
+            ph_reports = [
+                {
+                    "agent": t.get("agent", ""),
+                    "title": t.get("title", ""),
+                    "status": t.get("status", "done"),
+                    "result": t.get("result", ""),
+                }
+                for t in ph.get("tasks", [])
+            ]
+            rem = max(0, max_replans - replans_used)
+            rev = _review_phase_and_decide(plan, ph, ph_reports, active_agents_list, orchestrator_model, remaining_replans=rem)
+            with state_lock:
+                ph["reviewed"] = True
+                reviews_done += 1
+                plan["reviewsDone"] = reviews_done
+                save_plan(plan)
+            if rev.get("goal_met", True) or not rev.get("follow_up_tasks"):
+                _post_chat(
+                    "assistant",
+                    f"✓ **MetaNova Faz İncelemesi ({ph.get('name', 'Faz')}):** {rev.get('summary', 'Hedef karşılandı.')}",
+                )
+            else:
+                with state_lock:
+                    replans_used += 1
+                    plan["replansUsed"] = replans_used
+                    new_tasks = []
+                    for fu_i, fu in enumerate(rev.get("follow_up_tasks", [])[:2], start=1):
+                        new_tasks.append({
+                            "id": f"replan-{replans_used}-{fu_i}",
+                            "agent": fu["agent"],
+                            "title": fu["title"],
+                            "detail": fu["detail"],
+                            "status": "pending",
+                            "result": "",
+                            "updatedAt": now_str(),
+                        })
+                    new_phase = {
+                        "name": f"Revizyon {replans_used} • {ph.get('name', 'Faz')}",
+                        "isReplan": True,
+                        "reviewed": False,
+                        "tasks": new_tasks,
+                    }
+                    plan["phases"].insert(ph_idx + 1, new_phase)
+                    save_plan(plan)
+                _post_chat(
+                    "assistant",
+                    f"🔁 **MetaNova Faz İncelemesi → Revizyon {replans_used}/{max_replans}:** {rev.get('summary', 'Eksik tespit edildi, düzeltme görevleri eklendi.')}",
+                )
+        ph_idx += 1
 
     plan["status"] = "completed"
     save_plan(plan)
-    source_tab = plan.get("sourceTabId") or "tab-1"
-    tab_hist = load_chat(source_tab)
-    tab_hist.append({
-        "role": "assistant",
-        "content": f"✓ **{plan.get('title', 'İş Akışı')}** kapsamındaki tüm ajan görevleri tamamlandı ve raporlar yukarıya teslim edildi. İnceleyip değişiklik istersen buradan yazabilirsin.",
-        "ts": now_str(),
-    })
-    save_chat(tab_hist, source_tab)
+    extra_note = ""
+    if reviews_done or replans_used:
+        extra_note = f" ({reviews_done} faz incelemesi, {replans_used} yeniden planlama)"
+    _post_chat(
+        "assistant",
+        f"✓ **{plan.get('title', 'İş Akışı')}** kapsamındaki tüm ajan görevleri tamamlandı{extra_note} ve raporlar yukarıya teslim edildi. İnceleyip değişiklik istersen buradan yazabilirsin.",
+    )
     return {"ok": True, "plan": plan}
 
 

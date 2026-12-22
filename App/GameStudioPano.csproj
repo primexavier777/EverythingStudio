@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>EverythingStudio</AssemblyName>
-    <AssemblyTitle>Everything Studio</AssemblyTitle>
-    <Product>Everything Studio</Product>
-    <Description>Everything Studio</Description>
+    <AssemblyTitle>MetaNova</AssemblyTitle>
+    <Product>MetaNova</Product>
+    <Description>MetaNova</Description>
     <ApplicationIcon>extreme_studio_v7.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

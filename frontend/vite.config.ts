@@ -1,0 +1,23 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  clearScreen: false,
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: {
+      '/api': 'http://127.0.0.1:4173',
+      '/css': 'http://127.0.0.1:4173',
+      '/js': 'http://127.0.0.1:4173',
+      '/vault-file': 'http://127.0.0.1:4173',
+      '/extreme_logo.png': 'http://127.0.0.1:4173',
+    },
+  },
+  build: {
+    outDir: 'dist',
+    emptyOutDir: true,
+    target: 'es2021',
+  },
+});

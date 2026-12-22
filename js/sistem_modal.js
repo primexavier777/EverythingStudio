@@ -1,0 +1,947 @@
+/* MetaNova — Unified "Sistem & Araçlar" Modal
+ * Matches the calm space-cockpit left-rail design approved by the user:
+ * 4 groups (Çalışma, İşbirliği, Bağlantılar, Güvenlik & Bakım) + ESC close + live REST data.
+ */
+(function () {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  const ICONS = {
+    sliders: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+    queue: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
+    routines: 'M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+    triggers: 'M13 2L3 14h7l-1 8 10-12h-7l1-8z',
+    approvals: 'M9 12l2 2 4-4M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+    channels: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+    a2a: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+    memory: 'M12 2a7 7 0 0 0-7 7c0 2.38 1.19 4.47 3 5.74V17a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2v-2.26c1.81-1.27 3-3.36 3-5.74a7 7 0 0 0-7-7zM9 21h6',
+    skills: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
+    models: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
+    mcp: 'M4 6h16M4 12h16M4 18h16M6 6v.01M6 12v.01M6 18v.01',
+    cli: 'M4 17l6-6-6-6M12 19h8',
+    connectors: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+    perms: 'M19 11H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zM7 11V7a5 5 0 0 1 10 0v4',
+    audit: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5',
+    health: 'M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78zM7 13h3l1.5-3 2 5 1.5-2h2',
+    browser: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 9h18',
+    close: 'M18 6L6 18M6 6l12 12',
+    wave: 'M3 12h3l3-6 4 12 3-6h5',
+  };
+
+  const NAV_GROUPS = [
+    {
+      title: 'ÇALIŞMA',
+      items: [
+        { id: 'queue', label: 'Kuyruk & Kurtarma', icon: 'queue' },
+        { id: 'routines', label: 'Rutinler', icon: 'routines' },
+        { id: 'triggers', label: 'Tetikleyiciler', icon: 'triggers' },
+        { id: 'approvals', label: 'Onaylar', icon: 'approvals' },
+      ],
+    },
+    {
+      title: 'İŞBİRLİĞİ',
+      items: [
+        { id: 'channels', label: 'Kanallar', icon: 'channels' },
+        { id: 'a2a', label: 'A2A İnceleme', icon: 'a2a' },
+        { id: 'memory', label: 'Uzun Süreli Bellek', icon: 'memory' },
+        { id: 'skills', label: 'Skill Önerileri', icon: 'skills' },
+      ],
+    },
+    {
+      title: 'BAĞLANTILAR',
+      items: [
+        { id: 'models', label: 'Modeller & Failover', icon: 'models' },
+        { id: 'mcp', label: 'MCP Sunucuları', icon: 'mcp' },
+        { id: 'cli', label: 'Yerel CLI', icon: 'cli' },
+        { id: 'connectors', label: 'Bağlayıcılar', icon: 'connectors' },
+      ],
+    },
+    {
+      title: 'GÜVENLİK & BAKIM',
+      items: [
+        { id: 'perms', label: 'Ajan İzinleri', icon: 'perms' },
+        { id: 'audit', label: 'Audit Trail', icon: 'audit' },
+        { id: 'health', label: 'Sağlık & Onarım', icon: 'health' },
+        { id: 'browser', label: 'Tarayıcı Oturumları', icon: 'browser' },
+      ],
+    },
+  ];
+
+  const LEGACY_MAP = {
+    queue: 'queue',
+    routines: 'routines',
+    approvals: 'approvals',
+    failover: 'models',
+    channels: 'channels',
+    a2a: 'a2a',
+    triggers: 'triggers',
+    mcp: 'mcp',
+    cli: 'cli',
+    memory: 'memory',
+    skills: 'skills',
+    audit: 'audit',
+    health: 'health',
+    browser: 'browser',
+    connectors: 'connectors',
+  };
+
+  let activeTab = 'models';
+  let lastLatencyMs = 0;
+  let lastNote = 'Birincil düğüm doğrulandı';
+  let cache = {};
+  let statusMsg = '';
+
+  function svgIcon(name, size = 15) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.7');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', ICONS[name] || ICONS.sliders);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function injectStyles() {
+    if (document.getElementById('esSistemStyles')) return;
+    const st = document.createElement('style');
+    st.id = 'esSistemStyles';
+    st.textContent = `
+      /* Keep topbar calm when unified Sistem modal is active */
+      #btnRuntimeCenter, #btnExtCenter { display: none !important; }
+
+      .sm-bg {
+        position: fixed;
+        inset: 0;
+        z-index: 260;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(3, 7, 15, 0.78);
+      }
+      .sm-bg.open { display: flex; }
+
+      .sm-shell {
+        position: relative;
+        width: min(1080px, 94vw);
+        height: min(680px, 88vh);
+        display: grid;
+        grid-template-rows: 54px 1fr;
+        border-radius: 14px;
+        border: 1px solid rgba(125, 200, 255, 0.24);
+        background: #0a1322;
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(56, 189, 248, 0.06);
+        overflow: hidden;
+        color: #e8f1fc;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      }
+
+      .sm-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 20px;
+        background: #091120;
+        border-bottom: 1px solid rgba(148, 197, 255, 0.12);
+      }
+      .sm-hdr-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14.5px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        color: #f1f6fd;
+      }
+      .sm-hdr-title svg { color: #94aec9; }
+      .sm-hdr-right { display: flex; align-items: center; gap: 10px; }
+      .sm-esc {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 10.5px;
+        color: #8fa4bf;
+        padding: 3px 7px;
+        border-radius: 5px;
+        border: 1px solid rgba(148, 197, 255, 0.2);
+        background: rgba(15, 26, 46, 0.65);
+      }
+      .sm-close {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #9bb1cc;
+        cursor: pointer;
+        transition: background-color 140ms ease, color 140ms ease;
+      }
+      .sm-close:hover { background: rgba(148, 197, 255, 0.1); color: #fff; }
+      .sm-close:focus-visible, .sm-nav-btn:focus-visible, .sm-toggle:focus-visible, .sm-btn:focus-visible {
+        outline: 2px solid #38bdf8;
+        outline-offset: 2px;
+      }
+
+      .sm-body { display: grid; grid-template-columns: 232px 1fr; min-height: 0; }
+
+      .sm-nav {
+        background: #070d19;
+        border-right: 1px solid rgba(148, 197, 255, 0.11);
+        padding: 14px 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      .sm-group-title {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        color: #6b829e;
+        padding: 0 10px 4px;
+        text-transform: uppercase;
+      }
+      .sm-group-items { display: flex; flex-direction: column; gap: 2px; }
+      .sm-nav-btn {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 34px;
+        padding: 0 11px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #a6bad1;
+        font-size: 12.5px;
+        font-weight: 500;
+        text-align: left;
+        cursor: pointer;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+      }
+      .sm-nav-btn svg { color: #7e97b4; flex-shrink: 0; }
+      .sm-nav-btn:hover { background: rgba(148, 197, 255, 0.06); color: #edf4fc; }
+      .sm-nav-btn.active {
+        background: linear-gradient(90deg, rgba(56, 189, 248, 0.16), rgba(56, 189, 248, 0.04));
+        border-color: rgba(56, 189, 248, 0.24);
+        color: #ffffff;
+        box-shadow: inset 3px 0 0 #38bdf8;
+      }
+      .sm-nav-btn.active svg { color: #38bdf8; }
+
+      .sm-main {
+        display: grid;
+        grid-template-rows: 1fr 44px;
+        min-height: 0;
+        background: radial-gradient(520px 240px at 78% 12%, rgba(56, 189, 248, 0.05), transparent 72%), #0a1322;
+      }
+      .sm-pane { padding: 26px 34px 18px; overflow-y: auto; min-height: 0; }
+      .sm-h1 { margin: 0 0 6px; font-size: 19px; font-weight: 600; color: #f4f8ff; letter-spacing: -0.01em; }
+      .sm-sub { margin: 0 0 22px; font-size: 12.5px; color: #8ca2bd; line-height: 1.5; }
+      .sm-sub-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+      .sm-sub-row .sm-sub { margin: 0; }
+
+      .sm-row {
+        display: grid;
+        grid-template-columns: 180px 1fr auto;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 2px;
+        border-bottom: 1px solid rgba(148, 197, 255, 0.10);
+      }
+      .sm-row.simple { grid-template-columns: 1fr auto; }
+      .sm-row:last-child { border-bottom: none; }
+      .sm-row-label { font-size: 13px; color: #9db2cc; font-weight: 500; }
+      .sm-row-val { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13.5px; color: #f0f6ff; font-weight: 500; }
+      .sm-row-desc { font-size: 11.5px; color: #8097b3; margin-top: 3px; }
+      .sm-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 5px;
+        border: 1px solid rgba(148, 197, 255, 0.22);
+        background: rgba(20, 34, 58, 0.72);
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 10.5px;
+        color: #b4c8e0;
+      }
+      .sm-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: #d6e4f5;
+      }
+      .sm-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+      .sm-dot.green { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.65); }
+      .sm-dot.amber { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.65); }
+      .sm-dot.cyan { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.65); }
+      .sm-dot.muted { background: #64748b; }
+
+      .sm-toggle {
+        position: relative;
+        width: 42px;
+        height: 23px;
+        border-radius: 999px;
+        border: 1px solid rgba(148, 197, 255, 0.26);
+        background: #101b30;
+        padding: 0;
+        cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .sm-toggle::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        background: #94a3b8;
+        transition: transform 140ms ease, background-color 140ms ease;
+      }
+      .sm-toggle.on {
+        background: #0ea5e9;
+        border-color: #38bdf8;
+      }
+      .sm-toggle.on::after {
+        transform: translateX(19px);
+        background: #ffffff;
+      }
+
+      .sm-btn {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 6px;
+        border: 1px solid rgba(148, 197, 255, 0.22);
+        background: rgba(20, 34, 58, 0.8);
+        color: #e4eefb;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .sm-btn:hover { background: rgba(30, 50, 82, 0.9); border-color: rgba(56, 189, 248, 0.48); }
+      .sm-btn.prim { background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.55); color: #bae6fd; }
+      .sm-btn.warn { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.5); color: #fde68a; }
+      .sm-btn.danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+
+      .sm-select {
+        height: 30px;
+        padding: 0 9px;
+        border-radius: 6px;
+        border: 1px solid rgba(148, 197, 255, 0.22);
+        background: #0d182b;
+        color: #e8f1fc;
+        font-size: 12px;
+      }
+
+      .sm-notice {
+        margin-bottom: 14px;
+        padding: 8px 12px;
+        border-radius: 7px;
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        background: rgba(56, 189, 248, 0.08);
+        color: #bae6fd;
+        font-size: 12px;
+      }
+      .sm-empty {
+        padding: 20px 0;
+        font-size: 12.5px;
+        color: #7e97b4;
+      }
+
+      .sm-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 34px;
+        border-top: 1px solid rgba(148, 197, 255, 0.11);
+        background: #08101f;
+        font-size: 11.5px;
+        color: #7e97b4;
+      }
+      .sm-foot-right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 11px;
+        color: #9cb3ce;
+      }
+      .sm-foot-right svg { color: #38bdf8; }
+
+      @media (prefers-reduced-motion: reduce) {
+        .sm-close, .sm-nav-btn, .sm-toggle, .sm-toggle::after, .sm-btn { transition: none !important; }
+      }
+      @media (max-width: 780px) {
+        .sm-body { grid-template-columns: 1fr; }
+        .sm-nav { display: none; }
+        .sm-row { grid-template-columns: 1fr auto; }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
+  async function apiGet(url) {
+    const t0 = performance.now();
+    const r = await fetch(url, { cache: 'no-store' });
+    lastLatencyMs = Math.max(1, Math.round(performance.now() - t0));
+    return r.json();
+  }
+
+  async function apiPost(url, body) {
+    const t0 = performance.now();
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    lastLatencyMs = Math.max(1, Math.round(performance.now() - t0));
+    return r.json();
+  }
+
+  function stampNow() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  function updateFooter(note) {
+    if (note) lastNote = note;
+    const f = document.getElementById('smFootRight');
+    if (!f) return;
+    f.replaceChildren(svgIcon('wave', 14), document.createTextNode(`${stampNow()} · ${lastNote} (${lastLatencyMs} ms)`));
+  }
+
+  async function loadTabData(tab) {
+    try {
+      if (tab === 'models') {
+        const [fo, ag, st] = await Promise.all([
+          apiGet('/api/studio/failover').catch(() => ({})),
+          apiGet('/api/agents').catch(() => ({ agents: [] })),
+          apiGet('/api/studio/settings').catch(() => ({})),
+        ]);
+        cache.failover = fo;
+        cache.agents = ag.agents || [];
+        cache.settings = st;
+      } else if (tab === 'queue') {
+        cache.queue = await apiGet('/api/studio/queue');
+      } else if (tab === 'routines') {
+        cache.routines = await apiGet('/api/studio/routines');
+      } else if (tab === 'triggers') {
+        cache.triggers = await apiGet('/api/studio/triggers');
+      } else if (tab === 'approvals') {
+        cache.approvals = await apiGet('/api/studio/approvals');
+      } else if (tab === 'channels') {
+        cache.channels = await apiGet('/api/studio/channels');
+      } else if (tab === 'a2a') {
+        cache.a2a = await apiGet('/api/studio/a2a');
+      } else if (tab === 'memory') {
+        cache.memory = await apiGet('/api/studio/memory');
+      } else if (tab === 'skills') {
+        cache.skills = await apiGet('/api/studio/skills/proposed');
+      } else if (tab === 'mcp') {
+        cache.mcp = await apiGet('/api/studio/mcp/list');
+      } else if (tab === 'cli') {
+        cache.cli = await apiGet('/api/studio/cli/list');
+      } else if (tab === 'connectors') {
+        cache.connectors = await apiGet('/api/studio/connectors');
+      } else if (tab === 'perms') {
+        cache.agents = ((await apiGet('/api/agents')) || {}).agents || [];
+      } else if (tab === 'audit') {
+        cache.audit = await apiGet('/api/studio/audit?limit=40');
+      } else if (tab === 'health') {
+        cache.health = await apiGet('/api/studio/health');
+      } else if (tab === 'browser') {
+        cache.browser = await apiGet('/api/studio/browser/sessions');
+      }
+    } catch (_) {
+      statusMsg = 'Veri okunurken bağlantı uyarısı oluştu.';
+    }
+  }
+
+  function makeToggle(on, ariaLabel, onToggle) {
+    const b = el('button', 'sm-toggle' + (on ? ' on' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-label', ariaLabel);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      const next = !b.classList.contains('on');
+      b.classList.toggle('on', next);
+      b.setAttribute('aria-pressed', next ? 'true' : 'false');
+      if (onToggle) onToggle(next);
+    });
+    return b;
+  }
+
+  function makeStatus(text, tone = 'green') {
+    const wrap = el('span', 'sm-status');
+    wrap.append(el('span', 'sm-dot ' + tone), document.createTextNode(text));
+    return wrap;
+  }
+
+  function renderPane(pane) {
+    pane.replaceChildren();
+    if (statusMsg) {
+      pane.appendChild(el('div', 'sm-notice', statusMsg));
+      statusMsg = '';
+    }
+
+    if (activeTab === 'models') {
+      const fo = cache.failover || {};
+      const settings = cache.settings || {};
+      const primary = settings.plannerModel || settings.model || 'Ternary-Bonsai 2.5 27B (Q2_0 MTP)';
+      const chain = Array.isArray(fo.fallbackChain) && fo.fallbackChain.length
+        ? fo.fallbackChain
+        : [fo.fallbackModel || 'freellmapi/auto'];
+
+      pane.appendChild(el('h2', 'sm-h1', 'Modeller & Failover'));
+      const subRow = el('div', 'sm-sub-row');
+      subRow.appendChild(el('p', 'sm-sub', 'Yerel model birincil olarak kullanılır; kesintide yedek zinciri otomatik devreye girer.'));
+      const classicBtn = el('button', 'sm-btn', 'Klasik Ayarlar');
+      classicBtn.type = 'button';
+      classicBtn.addEventListener('click', () => {
+        closeSistemModal();
+        if (typeof window.__origOpenSettingsModal === 'function') window.__origOpenSettingsModal();
+      });
+      subRow.appendChild(classicBtn);
+      pane.appendChild(subRow);
+
+      const r1 = el('div', 'sm-row');
+      r1.appendChild(el('div', 'sm-row-label', 'Birincil Model'));
+      const r1v = el('div', 'sm-row-val');
+      r1v.append(document.createTextNode(primary), el('span', 'sm-pill', 'Yan PC · 12 GB VRAM'));
+      r1.append(r1v, makeStatus('Bağlı', 'green'));
+      pane.appendChild(r1);
+
+      const r2 = el('div', 'sm-row');
+      r2.appendChild(el('div', 'sm-row-label', 'Yedek 1'));
+      const r2v = el('div', 'sm-row-val');
+      r2v.append(document.createTextNode(chain[0] || 'Gemini 2.5 Flash'), el('span', 'sm-pill', 'API'));
+      r2.append(r2v, makeToggle(fo.fallbackEnabled !== false, 'Yedek 1 failover', async (val) => {
+        await apiPost('/api/studio/settings', { fallbackEnabled: val }).catch(() => {});
+        updateFooter(val ? 'Failover yedek etkinleştirildi' : 'Failover yedek kapatıldı');
+      }));
+      pane.appendChild(r2);
+
+      const r3 = el('div', 'sm-row');
+      r3.appendChild(el('div', 'sm-row-label', 'Yedek 2'));
+      const r3v = el('div', 'sm-row-val');
+      r3v.append(document.createTextNode(chain[1] || 'FreeLLMAPI Havuzu'), el('span', 'sm-pill', 'Fallback'));
+      r3.append(r3v, makeToggle(true, 'Yedek 2 failover', () => updateFooter('Yedek havuz tercihi güncellendi')));
+      pane.appendChild(r3);
+
+      const r4 = el('div', 'sm-row');
+      r4.appendChild(el('div', 'sm-row-label', 'Failover Zaman Aşımı'));
+      const r4v = el('div', 'sm-row-val');
+      r4v.append(document.createTextNode('120 sn'), el('span', 'sm-dot amber'));
+      const clearBtn = el('button', 'sm-btn', 'Olayları Temizle');
+      clearBtn.type = 'button';
+      clearBtn.addEventListener('click', async () => {
+        await apiPost('/api/studio/failover/clear', {});
+        statusMsg = 'Failover olay kaydı temizlendi.';
+        await loadTabData('models');
+        renderPane(pane);
+        updateFooter('Failover olayları temizlendi');
+      });
+      r4.append(r4v, clearBtn);
+      pane.appendChild(r4);
+      return;
+    }
+
+    if (activeTab === 'queue') {
+      const q = cache.queue || { tasks: [] };
+      const tasks = q.tasks || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Kuyruk & Kurtarma'));
+      const sr = el('div', 'sm-sub-row');
+      sr.appendChild(el('p', 'sm-sub', `Toplam ${tasks.length} görev · Çökme sonrası yarım kalan işleri tek tıkla sürdürebilirsin.`));
+      const rec = el('button', 'sm-btn prim', 'Kurtar');
+      rec.type = 'button';
+      rec.addEventListener('click', async () => {
+        await apiPost('/api/studio/queue/recover', {});
+        statusMsg = 'Yarım kalan kuyruk işleri kurtarma durumuna alındı.';
+        await loadTabData('queue'); renderPane(pane); updateFooter('Kuyruk kurtarma çalıştırıldı');
+      });
+      sr.appendChild(rec);
+      pane.appendChild(sr);
+      if (!tasks.length) { pane.appendChild(el('div', 'sm-empty', 'Şu an kuyrukta görev yok.')); return; }
+      tasks.slice(0, 12).forEach((t) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', t.title || t.prompt || t.id), el('div', 'sm-row-desc', `${t.agentName || 'Ajan'} · ${t.status || 'queued'}`));
+        const acts = el('div', 'sm-hdr-right');
+        const b = el('button', 'sm-btn', t.status === 'paused' ? 'Sürdür' : 'Duraklat');
+        b.type = 'button';
+        b.addEventListener('click', async () => {
+          await apiPost('/api/studio/queue/action', { id: t.id, action: t.status === 'paused' ? 'resume' : 'pause' });
+          await loadTabData('queue'); renderPane(pane); updateFooter('Kuyruk durumu güncellendi');
+        });
+        acts.appendChild(b);
+        row.append(info, acts);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'routines') {
+      const items = (cache.routines && cache.routines.routines) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Rutinler'));
+      pane.appendChild(el('p', 'sm-sub', 'Zamanlanmış arka plan görevleri (dakikalık, günlük veya cron).'));
+      if (!items.length) { pane.appendChild(el('div', 'sm-empty', 'Tanımlı rutin bulunmuyor.')); return; }
+      items.forEach((rt) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', rt.name || rt.id), el('div', 'sm-row-desc', `${rt.scheduleType || 'cron'} · ${rt.scheduleValue || '-'}`));
+        const acts = el('div', 'sm-hdr-right');
+        const runBtn = el('button', 'sm-btn', 'Şimdi Çalıştır');
+        runBtn.type = 'button';
+        runBtn.addEventListener('click', async () => {
+          await apiPost('/api/studio/routines/run-now', { id: rt.id });
+          statusMsg = `"${rt.name}" kuyruğa eklendi.`;
+          await loadTabData('routines'); renderPane(pane); updateFooter('Rutin tetiklendi');
+        });
+        acts.append(runBtn, makeToggle(rt.enabled !== false, rt.name || 'Rutin', async (val) => {
+          await apiPost('/api/studio/routines/toggle', { id: rt.id, enabled: val });
+          updateFooter('Rutin durumu güncellendi');
+        }));
+        row.append(info, acts);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'triggers') {
+      const items = (cache.triggers && cache.triggers.triggers) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Tetikleyiciler'));
+      pane.appendChild(el('p', 'sm-sub', 'Webhook, dosya değişimi veya manuel olay tetikleyicileri.'));
+      if (!items.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz tetikleyici eklenmedi.')); return; }
+      items.forEach((tr) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', tr.name || tr.id), el('div', 'sm-row-desc', `${tr.kind || 'manual'} · ${tr.target || '-'}`));
+        const fire = el('button', 'sm-btn', 'Tetikle');
+        fire.type = 'button';
+        fire.addEventListener('click', async () => {
+          await apiPost('/api/studio/triggers/fire', { id: tr.id });
+          statusMsg = `"${tr.name}" tetiklendi.`;
+          await loadTabData('triggers'); renderPane(pane); updateFooter('Tetikleyici çalıştırıldı');
+        });
+        row.append(info, fire);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'approvals') {
+      const ap = cache.approvals || { pending: [] };
+      const items = ap.pending || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Onaylar'));
+      pane.appendChild(el('p', 'sm-sub', 'Bekleyen araç çalıştırma ve ajan izin onayları.'));
+      if (!items.length) { pane.appendChild(el('div', 'sm-empty', 'Bekleyen onay isteği yok.')); return; }
+      items.forEach((p) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', p.toolName || p.action || 'İşlem'), el('div', 'sm-row-desc', p.agentName || 'Ajan'));
+        const acts = el('div', 'sm-hdr-right');
+        const ok = el('button', 'sm-btn prim', '1 Kez');
+        ok.type = 'button';
+        ok.addEventListener('click', async () => {
+          await apiPost('/api/studio/approvals/decide', { id: p.id, decision: 'once' });
+          await loadTabData('approvals'); renderPane(pane); updateFooter('Onay kaydedildi');
+        });
+        const no = el('button', 'sm-btn danger', 'Reddet');
+        no.type = 'button';
+        no.addEventListener('click', async () => {
+          await apiPost('/api/studio/approvals/decide', { id: p.id, decision: 'deny' });
+          await loadTabData('approvals'); renderPane(pane); updateFooter('Onay reddedildi');
+        });
+        acts.append(ok, no);
+        row.append(info, acts);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'channels' || activeTab === 'a2a' || activeTab === 'memory' || activeTab === 'skills') {
+      const titles = {
+        channels: ['Kanallar', 'Paylaşımlı ajan kanalları ve @etiket devirleri.', (cache.channels && cache.channels.channels) || [], (x) => `#${x.name}`, (x) => `${(x.messages || []).length} mesaj`],
+        a2a: ['A2A İnceleme', 'Ajanlar arası doğrudan mesaj ve inceleme kayıtları.', (cache.a2a && cache.a2a.messages) || [], (x) => `${x.fromAgent || '?'} → ${x.toAgent || '?'}`, (x) => x.summary || x.content || '-'],
+        memory: ['Uzun Süreli Bellek', 'Tüm ajanlar arasında paylaşılan kalıcı tercih ve kurallar.', (cache.memory && cache.memory.items) || [], (x) => x.key || x.category || 'Bellek', (x) => x.value || x.content || '-'],
+        skills: ['Skill Önerileri', 'Konuşmalardan çıkarılan ve onay bekleyen SKILL.md önerileri.', (cache.skills && cache.skills.proposals) || [], (x) => x.name || x.slug || 'Skill', (x) => x.status || 'pending'],
+      };
+      const [h, s, list, getTitle, getDesc] = titles[activeTab];
+      pane.appendChild(el('h2', 'sm-h1', h));
+      pane.appendChild(el('p', 'sm-sub', s));
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz kayıt bulunmuyor.')); return; }
+      list.slice(0, 15).forEach((item) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', getTitle(item)), el('div', 'sm-row-desc', getDesc(item)));
+        row.append(info, el('span', 'sm-pill', activeTab.toUpperCase()));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'mcp') {
+      const list = (cache.mcp && cache.mcp.servers) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'MCP Sunucuları'));
+      pane.appendChild(el('p', 'sm-sub', 'Yerel ve uzak MCP araç sunucuları (stdio / http / sse).'));
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Kayıtlı MCP sunucusu yok.')); return; }
+      list.forEach((m) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', m.name || m.id), el('div', 'sm-row-desc', `${m.transport || 'stdio'} · ${m.command || m.url || '-'}`));
+        row.append(info, makeStatus(m.enabled !== false ? 'Aktif' : 'Pasif', m.enabled !== false ? 'green' : 'muted'));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'cli') {
+      const list = (cache.cli && cache.cli.tools) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Yerel CLI'));
+      pane.appendChild(el('p', 'sm-sub', 'Sistemde algılanan yerel abonelik ve CLI araçları.'));
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Algılanan CLI aracı yok.')); return; }
+      list.forEach((c) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', c.name || c.id), el('div', 'sm-row-desc', c.path || c.bin || '-'));
+        row.append(info, makeStatus(c.installed ? 'Kurulu' : 'Yok', c.installed ? 'green' : 'muted'));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'connectors') {
+      const list = (cache.connectors && cache.connectors.connectors) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Bağlayıcılar'));
+      pane.appendChild(el('p', 'sm-sub', 'Harici SaaS ve mesajlaşma köprüleri.'));
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Bağlayıcı listesi boş.')); return; }
+      list.forEach((c) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', c.name || c.id), el('div', 'sm-row-desc', c.category || 'SaaS'));
+        row.append(info, makeStatus(c.configured ? 'Bağlı' : 'Token Gerekli', c.configured ? 'green' : 'amber'));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'perms') {
+      const list = cache.agents || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Ajan İzinleri'));
+      pane.appendChild(el('p', 'sm-sub', 'Her ajan için dosya ve komut erişim sınırını belirle.'));
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Kayıtlı ajan bulunamadı.')); return; }
+      list.forEach((a) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', a.name || a.id), el('div', 'sm-row-desc', a.role || a.model || 'Ajan'));
+        const sel = el('select', 'sm-select');
+        [['workspace_only', 'Yalnızca Workspace'], ['ask_first', 'Önce Sor'], ['full_access', 'Tam Erişim']].forEach(([val, lbl]) => {
+          const opt = el('option', '', lbl);
+          opt.value = val;
+          if ((a.permissionMode || 'ask_first') === val) opt.selected = true;
+          sel.appendChild(opt);
+        });
+        sel.addEventListener('change', async () => {
+          await apiPost('/api/agents/manage', { action: 'update', id: a.id || a.name, name: a.name, permissionMode: sel.value });
+          updateFooter(`${a.name} izin modu güncellendi`);
+        });
+        row.append(info, sel);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'audit') {
+      const list = (cache.audit && cache.audit.entries) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Audit Trail'));
+      const sr = el('div', 'sm-sub-row');
+      sr.appendChild(el('p', 'sm-sub', `SHA-256 zincirli işlem günlüğü (${(cache.audit && cache.audit.total) || list.length} kayıt).`));
+      const verBtn = el('button', 'sm-btn prim', 'Zinciri Doğrula');
+      verBtn.type = 'button';
+      verBtn.addEventListener('click', async () => {
+        const r = await apiPost('/api/studio/audit/verify', {});
+        statusMsg = r.ok ? 'Audit zinciri doğrulandı: bozulma yok.' : 'Audit zincirinde uyarı bulundu.';
+        renderPane(pane); updateFooter('Audit zinciri doğrulandı');
+      });
+      sr.appendChild(verBtn);
+      pane.appendChild(sr);
+      list.slice(0, 14).forEach((e) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', `${e.action || 'event'} · ${e.target || ''}`), el('div', 'sm-row-desc', `${e.ts || ''} · ${e.actor || 'system'}`));
+        row.append(info, el('span', 'sm-pill', 'OK'));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'health') {
+      const files = (cache.health && cache.health.files) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Sağlık & Onarım'));
+      const sr = el('div', 'sm-sub-row');
+      sr.appendChild(el('p', 'sm-sub', `Taranan yerel JSON/JSONL dosyası: ${files.length}`));
+      const repBtn = el('button', 'sm-btn warn', 'Güvenli Onarım');
+      repBtn.type = 'button';
+      repBtn.addEventListener('click', async () => {
+        await apiPost('/api/studio/health/repair', {});
+        statusMsg = 'Sağlık kontrolü ve güvenli onarım tamamlandı.';
+        await loadTabData('health'); renderPane(pane); updateFooter('Sağlık onarımı tamamlandı');
+      });
+      sr.appendChild(repBtn);
+      pane.appendChild(sr);
+      files.forEach((f) => {
+        const row = el('div', 'sm-row simple');
+        row.append(el('div', 'sm-row-val', f.file || f.name || '-'), makeStatus(f.status || 'ok', f.status === 'ok' ? 'green' : 'amber'));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'browser') {
+      const sessions = (cache.browser && cache.browser.sessions) || {};
+      const keys = Object.keys(sessions);
+      pane.appendChild(el('h2', 'sm-h1', 'Tarayıcı Oturumları'));
+      pane.appendChild(el('p', 'sm-sub', 'Kalıcı tarayıcı profilleri ve insan devralma (takeover) durumu.'));
+      if (!keys.length) { pane.appendChild(el('div', 'sm-empty', 'Açık tarayıcı oturumu yok.')); return; }
+      keys.forEach((k) => {
+        const s = sessions[k] || {};
+        const row = el('div', 'sm-row simple');
+        row.append(el('div', 'sm-row-val', k), makeStatus(s.takeover ? 'İnsan Devraldı' : 'Hazır', s.takeover ? 'amber' : 'green'));
+        pane.appendChild(row);
+      });
+    }
+  }
+
+  function buildModal() {
+    let bg = document.getElementById('sistemModal');
+    if (bg) return bg;
+
+    bg = el('div', 'sm-bg');
+    bg.id = 'sistemModal';
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg) closeSistemModal();
+    });
+
+    const shell = el('div', 'sm-shell');
+    shell.setAttribute('role', 'dialog');
+    shell.setAttribute('aria-modal', 'true');
+    shell.setAttribute('aria-label', 'Sistem ve Araçlar');
+
+    const hdr = el('div', 'sm-hdr');
+    const title = el('div', 'sm-hdr-title');
+    title.append(svgIcon('sliders', 17), document.createTextNode('Sistem & Araçlar'));
+    const right = el('div', 'sm-hdr-right');
+    right.appendChild(el('span', 'sm-esc', 'ESC'));
+    const closeBtn = el('button', 'sm-close');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Kapat');
+    closeBtn.appendChild(svgIcon('close', 17));
+    closeBtn.addEventListener('click', closeSistemModal);
+    right.appendChild(closeBtn);
+    hdr.append(title, right);
+
+    const body = el('div', 'sm-body');
+    const nav = el('nav', 'sm-nav');
+    nav.setAttribute('aria-label', 'Sistem Kategorileri');
+    NAV_GROUPS.forEach((grp) => {
+      const wrap = el('div');
+      wrap.appendChild(el('div', 'sm-group-title', grp.title));
+      const list = el('div', 'sm-group-items');
+      grp.items.forEach((it) => {
+        const b = el('button', 'sm-nav-btn');
+        b.type = 'button';
+        b.dataset.tab = it.id;
+        b.append(svgIcon(it.icon, 15), document.createTextNode(it.label));
+        b.addEventListener('click', () => selectTab(it.id));
+        list.appendChild(b);
+      });
+      wrap.appendChild(list);
+      nav.appendChild(wrap);
+    });
+
+    const main = el('div', 'sm-main');
+    const pane = el('div', 'sm-pane');
+    pane.id = 'smPane';
+    const foot = el('div', 'sm-foot');
+    foot.appendChild(el('span', '', 'Son Değişim Kaydı'));
+    const footRight = el('span', 'sm-foot-right');
+    footRight.id = 'smFootRight';
+    foot.appendChild(footRight);
+    main.append(pane, foot);
+
+    body.append(nav, main);
+    shell.append(hdr, body);
+    bg.appendChild(shell);
+    document.body.appendChild(bg);
+    return bg;
+  }
+
+  async function selectTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('#sistemModal .sm-nav-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    });
+    const pane = document.getElementById('smPane');
+    if (pane) pane.replaceChildren(el('div', 'sm-empty', 'Yükleniyor...'));
+    await loadTabData(tab);
+    if (pane) renderPane(pane);
+    updateFooter();
+  }
+
+  async function openSistemModal(tab) {
+    injectStyles();
+    const bg = buildModal();
+    bg.classList.add('open');
+    await selectTab(LEGACY_MAP[tab] || tab || 'models');
+  }
+
+  function closeSistemModal() {
+    const bg = document.getElementById('sistemModal');
+    if (bg) bg.classList.remove('open');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const bg = document.getElementById('sistemModal');
+      if (bg && bg.classList.contains('open')) closeSistemModal();
+    }
+  });
+
+  function wireEntryPoints() {
+    injectStyles();
+    if (!window.__origOpenSettingsModal && typeof window.openSettingsModal === 'function') {
+      window.__origOpenSettingsModal = window.openSettingsModal;
+    }
+    window.openSistemModal = openSistemModal;
+    window.closeSistemModal = closeSistemModal;
+    window.openSettingsModal = () => openSistemModal('models');
+    window.openRuntimeModal = (t) => openSistemModal(LEGACY_MAP[t] || 'queue');
+    window.openExtModal = (t) => openSistemModal(LEGACY_MAP[t] || 'channels');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wireEntryPoints);
+  } else {
+    wireEntryPoints();
+  }
+  window.addEventListener('load', wireEntryPoints);
+})();

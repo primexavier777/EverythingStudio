@@ -1,0 +1,14 @@
+services:
+  everything-studio:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: everything-studio
+    restart: unless-stopped
+    ports:
+      - "4173:4173"
+      - "4174:4174"
+    volumes:
+      - ../Projects:/app/Projects
+      - ../Skills:/app/Skills
+      - ../Agents:/app/Agents

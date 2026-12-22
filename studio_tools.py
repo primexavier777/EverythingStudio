@@ -23,6 +23,7 @@ SETTINGS_PATH = os.path.join(PROJECTS_DIR, "studio_settings.json")
 
 DEFAULT_SETTINGS = {
     "defaultView": "chat",
+    "language": "tr",
     "trelloSyncSec": 60,
     "liveAgentPoll": True,
     "defaultModel": "gemini-api/gemini-3.5-flash",
@@ -41,6 +42,9 @@ DEFAULT_SETTINGS = {
     "maxConcurrentAgents": 1,
     "lowPowerMode": False,
     "auto3dRender": True,
+    "autonomousMode": False,
+    "agenticReviewLoop": True,
+    "maxReplanRounds": 2,
     "referencesDir": r"D:\AI Referans",
     "modelsDir": r"D:\AI Models",
     "localAiEnabled": False,
@@ -264,7 +268,7 @@ def tool_create_dashboard_page(title, subtitle="", icon="📄", content_html="")
     page_obj = {
         "id": page_id,
         "title": (title or "Yeni Sayfa").strip(),
-        "subtitle": (subtitle or "Baş Yapımcı AI Sayfası").strip(),
+        "subtitle": (subtitle or "MetaNova AI Sayfası").strip(),
         "icon": (icon or "📄").strip()[:4],
         "html": _sanitize_html(content_html),
         "updatedAt": _now_str(),
@@ -379,7 +383,6 @@ APP_ALIASES = {
         ],
     },
     "modly": {"proc": "modly", "paths": [r"D:\Modly", os.path.join(HOME, r"AppData\Local\Programs")]},
-    "openbot": {"proc": "OpenBot", "paths": [os.path.join(HOME, r"AppData\Local\Programs\OpenBot\OpenBot.exe")]},
     "roblox": {"proc": "RobloxStudioBeta", "paths": [os.path.join(HOME, r"AppData\Local\Roblox\Versions")]},
     "unity": {"proc": "Unity", "paths": [r"C:\Program Files\Unity\Hub\Editor", r"C:\Program Files\Unity Hub\Unity Hub.exe"]},
     "unreal": {"proc": "UnrealEditor", "paths": [r"C:\Program Files\Epic Games", r"D:\Epic Games"]},
@@ -648,7 +651,18 @@ def tool_capture_screenshot(save_name=None):
 
 
 def tool_inspect_image(path):
-    ap = _check_path(path)
+    ap_raw = os.path.abspath(path or "")
+    ro_roots = [r"D:\Fooocus\outputs", os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "Modly", "workspace")]
+    ro_ok = False
+    for r in ro_roots:
+        if r and os.path.isdir(r):
+            try:
+                if os.path.commonpath([ap_raw.lower(), os.path.abspath(r).lower()]) == os.path.abspath(r).lower():
+                    ro_ok = True
+                    break
+            except ValueError:
+                pass
+    ap = ap_raw if ro_ok else _check_path(path)
     if not os.path.isfile(ap):
         raise RuntimeError(f"Görsel bulunamadı: {ap}")
     ext = os.path.splitext(ap)[1].lower()
@@ -669,7 +683,7 @@ LOCAL_IMG_GEN_PY = r"D:\Fooocus\gen_one.py"
 LOCAL_IMG_URL = "http://127.0.0.1:7865"
 
 
-def _ensure_local_image_server():
+def _ensure_local_image_server(wait_if_cold=False):
     if not (os.path.exists(LOCAL_IMG_SERVER_PY) and os.path.exists(LOCAL_IMG_PYTHON)):
         return False
     try:
@@ -678,6 +692,8 @@ def _ensure_local_image_server():
                 return True
     except Exception:
         pass
+    if not wait_if_cold:
+        return False
     try:
         cf = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
         subprocess.Popen(
@@ -687,7 +703,7 @@ def _ensure_local_image_server():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        for _ in range(60):
+        for _ in range(90):
             time.sleep(0.5)
             try:
                 with urllib.request.urlopen(f"{LOCAL_IMG_URL}/", timeout=1.5) as r:
@@ -700,8 +716,8 @@ def _ensure_local_image_server():
     return False
 
 
-def _generate_image_local(full_prompt):
-    if not _ensure_local_image_server():
+def _generate_image_local(full_prompt, wait_if_cold=False):
+    if not _ensure_local_image_server(wait_if_cold=wait_if_cold):
         return None
     tmp_out = os.path.join(MEDIA_DIR, f"_fooocus_tmp_{int(time.time()*1000)}.png")
     proc = subprocess.run(
@@ -798,16 +814,16 @@ def tool_generate_image(prompt, title="Konsept Görsel", mode="concept", project
 
 
 def tool_submit_for_approval(title, summary, phases, images=None, project=None):
-    import openbot_bridge
+    import studio_bridge
     proj_name = (project or title or "Genel Stüdyo").strip()
-    plan_obj = openbot_bridge.build_plan_object(
+    plan_obj = studio_bridge.build_plan_object(
         {"title": title, "summary": summary, "phases": phases or [], "project": proj_name},
         proj_name,
         summary or title,
     )
     if not plan_obj:
         raise RuntimeError("Onay için geçerli faz/görev listesi verilmedi.")
-    openbot_bridge.save_plan(plan_obj)
+    studio_bridge.save_plan(plan_obj)
     return {
         "ok": True,
         "planId": plan_obj["id"],
@@ -975,7 +991,7 @@ STUDIO_TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "list_files",
-            "description": "Everything Studio çalışma alanı veya alt klasörlerindeki dosya/klasörleri listeler.",
+            "description": "MetaNova çalışma alanı veya alt klasörlerindeki dosya/klasörleri listeler.",
             "parameters": {
                 "type": "object",
                 "properties": {"path": {"type": "string"}},
@@ -1018,7 +1034,7 @@ STUDIO_TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "run_command",
-            "description": "Everything Studio çalışma alanında PowerShell komutu çalıştırır ve çıktıyı döndürür.",
+            "description": "MetaNova çalışma alanında PowerShell komutu çalıştırır ve çıktıyı döndürür.",
             "parameters": {
                 "type": "object",
                 "properties": {"command": {"type": "string"}},
@@ -1030,12 +1046,12 @@ STUDIO_TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "app_control",
-            "description": "Gerektiğinde bilgisayardaki programları (blender, modly, roblox, unity, unreal, openbot veya .exe yolu) açar, kapatır veya çalışıp çalışmadığını kontrol eder.",
+            "description": "Gerektiğinde bilgisayardaki programları (blender, modly, roblox, unity, unreal veya .exe yolu) açar, kapatır veya çalışıp çalışmadığını kontrol eder.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["open", "close", "status"]},
-                    "app_name": {"type": "string", "description": "Program adı (blender, modly, roblox, unity, unreal, openbot) veya tam .exe yolu"},
+                    "app_name": {"type": "string", "description": "Program adı (blender, modly, roblox, unity, unreal) veya tam .exe yolu"},
                     "args": {"type": "string", "description": "İsteğe bağlı başlatma argümanları"},
                 },
                 "required": ["action", "app_name"],
@@ -2178,22 +2194,6 @@ LOCAL_APP_CATALOG = [
         "dirName": "sr-screener",
         "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\sr-screener\SKILL.md"),
     },
-    {
-        "id": "graphify-skill",
-        "name": "Graphify (Kod & Bilgi Grafiği)",
-        "kind": "skill",
-        "category": "llm",
-        "categoryLabel": "Ajan Yetenekleri (SKILL.md)",
-        "icon": "🕸️",
-        "badge": "SKILL.md",
-        "desc": "Kod tabanı, doküman ve proje dosyalarını kalıcı bilgi grafiğine (`graphify-out/`) çevirir; ham dosya okumadan mimari ve ilişki sorgulatır.",
-        "requirements": "Markdown Skill",
-        "chips": ["SKILL.md", "Graph", "Token Tasarrufu"],
-        "port": 0,
-        "installType": "skill",
-        "dirName": "graphify",
-        "skillSource": os.path.join(os.path.expanduser("~"), r".gemini\config\skills\graphify\SKILL.md"),
-    },
 ]
 
 
@@ -2291,11 +2291,19 @@ def read_skill_markdown(app_id, max_chars=3500):
         return ""
 
 
+_LOCAL_APPS_CACHE = {"ts": 0.0, "data": None}
+
+
 def get_local_apps_status():
-    items = []
+    from concurrent.futures import ThreadPoolExecutor
+    now = time.time()
     with _INSTALL_LOCK:
         jobs_snap = {k: dict(v) for k, v in _INSTALL_JOBS.items()}
-    for app in LOCAL_APP_CATALOG:
+    has_active_job = any(j.get("state") == "installing" for j in jobs_snap.values())
+    if not has_active_job and _LOCAL_APPS_CACHE["data"] is not None and (now - _LOCAL_APPS_CACHE["ts"]) < 3.0:
+        return _LOCAL_APPS_CACHE["data"]
+
+    def _build_one(app):
         installed, running, install_path = _detect_local_app(app)
         job = jobs_snap.get(app["id"])
         item = dict(app)
@@ -2305,8 +2313,15 @@ def get_local_apps_status():
         item["running"] = running
         item["installPath"] = install_path
         item["job"] = job
-        items.append(item)
-    return {"ok": True, "apps": items, "installRoot": LOCAL_APPS_DIR, "skillsRoot": LOCAL_SKILLS_DIR}
+        return item
+
+    with ThreadPoolExecutor(max_workers=16) as ex:
+        items = list(ex.map(_build_one, LOCAL_APP_CATALOG))
+
+    res = {"ok": True, "apps": items, "installRoot": LOCAL_APPS_DIR, "skillsRoot": LOCAL_SKILLS_DIR}
+    _LOCAL_APPS_CACHE["ts"] = now
+    _LOCAL_APPS_CACHE["data"] = res
+    return res
 
 
 def _set_job(app_id, **kw):
@@ -2662,10 +2677,10 @@ def execute_tool(name, args):
         if name == "trello_create_list":
             return tool_trello_create_list(args["board"], args["name"], args.get("pos", "bottom"))
         if name == "manage_studio_agent":
-            import openbot_bridge as _ob
+            import studio_bridge as _ob
             act = (args.get("action") or "list").strip().lower()
             if act == "list":
-                cur = _ob.read_openbot_agents()
+                cur = _ob.read_studio_agents()
                 return {
                     "ok": True,
                     "count": len(cur),
@@ -2692,7 +2707,7 @@ def execute_tool(name, args):
                 "model": args.get("model", ""),
             })
         if name == "save_project_memory":
-            import openbot_bridge as _ob
+            import studio_bridge as _ob
             act = (args.get("action") or "read").strip().lower()
             proj = (args.get("project") or "Genel Stüdyo").strip()
             if act == "read":

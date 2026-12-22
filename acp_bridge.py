@@ -5,7 +5,7 @@ import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import openbot_bridge
+import studio_bridge
 
 
 _SESSIONS = {}
@@ -62,14 +62,14 @@ def _handle_request(req):
         if user_text:
             hist.append({"role": "user", "content": user_text})
             try:
-                reply, _, _, _, _, _, _ = openbot_bridge.call_planner_agent_loop(
+                reply, _, _, _, _, _, _ = studio_bridge.call_planner_agent_loop(
                     list(hist),
                     temperature=0.35,
                     max_tokens=1200,
                     max_rounds=5,
                 )
             except Exception as exc:
-                reply = f"Everything Studio hatası: {exc}"
+                reply = f"MetaNova hatası: {exc}"
             hist.append({"role": "assistant", "content": reply})
         else:
             reply = ""

@@ -270,7 +270,7 @@ static class Program
 
         var form = new BorderlessForm
         {
-            Text = "Everything Studio",
+            Text = "MetaNova",
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath),
             Width = 1480,
             Height = 900,
@@ -283,7 +283,7 @@ static class Program
         DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
 
         var trayMenu = new ContextMenuStrip();
-        trayMenu.Items.Add("Everything Studio'yu AÃ§", null, (_, _) =>
+        trayMenu.Items.Add("MetaNova'yı AÃ§", null, (_, _) =>
         {
             form.Show();
             if (form.WindowState == FormWindowState.Minimized) form.WindowState = FormWindowState.Maximized;
@@ -297,7 +297,7 @@ static class Program
 
         var trayIcon = new NotifyIcon
         {
-            Text = "Everything Studio",
+            Text = "MetaNova",
             Icon = form.Icon ?? SystemIcons.Application,
             ContextMenuStrip = trayMenu,
             Visible = true
@@ -366,7 +366,7 @@ static class Program
         <body>
           <div class="box">
             <div class="dot"></div>
-            <h1>Everything Studio Başlatılıyor</h1>
+            <h1>MetaNova Başlatılıyor</h1>
             <p>Yerel servis henüz yanıt vermiyor. Arka plan servisi otomatik olarak yeniden başlatılıyor...</p>
             <button onclick="window.chrome.webview.postMessage('app:retry')">Yeniden Dene</button>
             <div class="hint">Bağlantı sağlandığında otomatik açılır</div>
@@ -730,7 +730,7 @@ static class Program
 
         var titleLbl = new Label
         {
-            Text = "Everything Studio",
+            Text = "MetaNova",
             ForeColor = Color.FromArgb(245, 242, 237),
             Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
             Location = new Point(26, 26),
@@ -761,7 +761,7 @@ static class Program
         barBg.Controls.Add(barFill);
         var hintLbl = new Label
         {
-            Text = "FreeLLMAPI → Everything Studio",
+            Text = "FreeLLMAPI → MetaNova",
             ForeColor = Color.FromArgb(115, 108, 100),
             Font = new Font("Consolas", 8f, FontStyle.Regular),
             Location = new Point(26, 114),
@@ -819,14 +819,14 @@ static class Program
             while (!studioTask.IsCompleted)
             {
                 sTick++;
-                SetProgress("Everything Studio sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
+                SetProgress("MetaNova sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
                 Thread.Sleep(60);
             }
             try { studioTask.GetAwaiter().GetResult(); } catch { }
         }
         else
         {
-            SetProgress("Everything Studio bağlantısı doğrulandı...", 88);
+            SetProgress("MetaNova bağlantısı doğrulandı...", 88);
             Thread.Sleep(260);
         }
         SetProgress("Hazır!", 100);
@@ -938,7 +938,7 @@ static class Program
                 ForeColor = Color.FromArgb(245, 240, 255),
                 Font = new Font("Segoe UI", 10.5f, FontStyle.Bold),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Text = "Everything Studio hazırlanıyor...\nEksik Python bileşeni otomatik indiriliyor (~10 MB)"
+                Text = "MetaNova hazırlanıyor...\nEksik Python bileşeni otomatik indiriliyor (~10 MB)"
             };
             splash.Controls.Add(lbl);
             splash.Show();
@@ -968,7 +968,7 @@ static class Program
         {
             MessageBox.Show(
                 $"Python bulunamadı ve otomatik indirilemedi:\n{ex.Message}\n\nLütfen python.org üzerinden Python 3.12 kurun.",
-                "Everything Studio",
+                "MetaNova",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -1005,7 +1005,7 @@ static class Program
             {
                 MessageBox.Show(
                     "server.py bulunamadı!\n\nEverythingStudio.exe tek başına çalışmaz; core klasöründeki dosyalarla birlikte çalıştırılmalıdır.",
-                    "Everything Studio",
+                    "MetaNova",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 return;
@@ -1033,7 +1033,7 @@ static class Program
             {
                 MessageBox.Show(
                     $"Yerel sunucu başlatılamadı (kod {_serverProc.ExitCode}):\n\n{err}",
-                    "Everything Studio",
+                    "MetaNova",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             }
