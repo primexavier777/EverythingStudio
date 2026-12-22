@@ -26,8 +26,8 @@ Everything Studio (`D:\EverythingStudio`) içinde bekleyen çift `Sohbet ×` sek
     - `studio_bridge.py:load_chat("tab-1")` (satır `300–305`) sekme bulunamazsa `store["tabs"][0].get("messages", [])` döndürüyor.
     - `studio_bridge.py:save_chat(...)` (satır `351–365`) ise sekme bulunamazsa `store["tabs"][0]` üzerine yazmak yerine **yeni `tab-1` (`"Sohbet"`) sekmesi ekliyor**.
     - Canlı `GET http://127.0.0.1:4173/api/studio/chat` çıktısında iki sekme görüldü: `tab-1797850576108` (`msgCount: 0`, `local/Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf`) ve `tab-1` (`msgCount: 2`, `gemini-api/gemini-3.5-flash`).
-  - **Gerçek 4/4 görsel → Modly uçtan uca testi bekliyor:** Yerel `D:\Fooocus` (`:7865`) çalıştırılıp yapılmalı (Google AI Studio `gemini-3.1-flash-image` ücretsiz kotası `HTTP 429` veriyor). Donanım: `NVIDIA GeForce RTX 4060 Ti` (`8187 MB VRAM`, `16307 MB RAM`), `Fooocus 2.5.5`.
-  - **İsteğe bağlı temizlenecek test artıkları:** `D:\EverythingStudio\media\_modly_test_ref.png`, `C:\Users\Little FAKO\Documents\Modly\workspace\refs\test_kilic_ref_1797862401.png`.
+  - **Gerçek 4/4 görsel → Modly uçtan uca testi bekliyor:** Yerel `Fooocus` çalıştırılıp yapılmalı.
+  - **İsteğe bağlı temizlenecek test artıkları:** yerel geçici test görselleri.
 - **Kod tabanında doğrulanan ek bilgiler:**
   - `Projects/studio_agents.json` içinde her ajanın kendi `workspacePath` (`D:\EverythingStudio\Agents\agent-...`), `name`, `description`, `model`, `avatarSeed`, `linkedApps`, `studioStatus` alanı var.
   - `js/app.js` `SLASH_COMMANDS` (satır `3588–3605`) içinde **16** komut var (`/durum` ve `/handoff` dahil; `README.md` hâlâ 14 yazıyor).
