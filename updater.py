@@ -63,7 +63,11 @@ def _parse_ver(v):
 
 
 def _http_get_bytes(url, timeout=10, headers=None):
-    hdrs = {"User-Agent": "MetaNova-Updater/1.0", "Cache-Control": "no-cache"}
+    import time as _time
+    if "raw.githubusercontent.com" in url:
+        sep = "&" if "?" in url else "?"
+        url = f"{url}{sep}t={int(_time.time() * 1000)}"
+    hdrs = {"User-Agent": "MetaNova-Updater/1.0", "Cache-Control": "no-cache, no-store", "Pragma": "no-cache"}
     if headers:
         hdrs.update(headers)
     req = urllib.request.Request(url, headers=hdrs)

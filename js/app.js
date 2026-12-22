@@ -7161,17 +7161,18 @@
             const newVer = ad.version || d.remoteVersion;
             appUpdateState = { ...d, hasUpdate: false, appliedVersion: newVer };
             _showUpdateBanner(newVer);
+            document.querySelectorAll('.app-ver-badge').forEach(el => { el.textContent = 'v' + String(newVer).replace(/^v/i, ''); });
             if (ad.mode === 'hot') {
-              if (typeof showToast === 'function') showToast(`✨ v${newVer} yüklendi — uygulama otomatik yeniden başlatılıyor…`, 4500);
+              if (typeof showToast === 'function') showToast(`✨ v${newVer} yüklendi — yenileniyor…`, 4500);
               try { await fetch('/api/update/restart', { method: 'POST', body: '{}' }); } catch {}
               const waitReload = (tries = 0) => {
-                if (tries > 20) { location.reload(); return; }
-                fetch('/api/studio/settings?_=' + Date.now()).then(rr => {
-                  if (rr.ok) location.reload();
-                  else setTimeout(() => waitReload(tries + 1), 600);
-                }).catch(() => setTimeout(() => waitReload(tries + 1), 600));
+                if (tries > 25) { location.replace('/?_v=' + encodeURIComponent(newVer) + '&t=' + Date.now()); return; }
+                fetch('/api/update/check?_=' + Date.now()).then(rr => rr.json()).then(chk => {
+                  if (chk && chk.ok) location.replace('/?_v=' + encodeURIComponent(newVer) + '&t=' + Date.now());
+                  else setTimeout(() => waitReload(tries + 1), 650);
+                }).catch(() => setTimeout(() => waitReload(tries + 1), 650));
               };
-              setTimeout(() => waitReload(0), 1200);
+              setTimeout(() => waitReload(0), 1500);
             } else {
               if (typeof showToast === 'function') showToast(`✨ v${newVer} kurulumu başlatıldı — otomatik yeniden başlatılacak…`, 6000);
             }
@@ -7977,9 +7978,11 @@
     });
     setInterval(() => {
       if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE) && peerMeshState?.peers?.length) {
+        const meshOpen = isSettingsOpen() && activeSettingsCat === 'mesh';
         fetch('/api/peer/refresh', { method: 'POST', body: '{}' }).then(() => loadPeerMeshStatus(true)).catch(() => {});
+        if (meshOpen && typeof renderSettings === 'function') renderSettings();
       }
-    }, 30000);
+    }, 8000);
     let _lastTeleRefresh = 0;
     setInterval(() => {
       if (document.hidden || (typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) return;

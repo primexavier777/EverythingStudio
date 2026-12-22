@@ -461,14 +461,17 @@ def get_available_local_models(cfg=None):
         out = []
         if not shares.get("lmstudio", True):
             return out
-        try:
-            data = _http_json("http://127.0.0.1:1234/v1/models", timeout=1.0)
-            for m in data.get("data") or []:
-                mname = (m.get("id") or "").strip()
-                if mname:
-                    out.append({"id": f"lmstudio/{mname}", "name": mname, "provider": "LM Studio"})
-        except Exception:
-            pass
+        seen_ids = set()
+        for lms_port in (1234, 1235):
+            try:
+                data = _http_json(f"http://127.0.0.1:{lms_port}/v1/models", timeout=1.0)
+                for m in data.get("data") or []:
+                    mname = (m.get("id") or "").strip()
+                    if mname and mname not in seen_ids:
+                        seen_ids.add(mname)
+                        out.append({"id": f"lmstudio/{mname}", "name": mname, "provider": "LM Studio / Bionic", "port": lms_port})
+            except Exception:
+                pass
         return out
 
     def _probe_llamacpp():
@@ -1209,6 +1212,13 @@ def handle_incoming_peer_chat(body):
         if not shares.get("lmstudio", True):
             return {"ok": False, "error": "LM Studio paylaşımı kapalı."}
         target_url = "http://127.0.0.1:1234/v1/chat/completions"
+        for lms_port in (1234, 1235):
+            try:
+                _http_json(f"http://127.0.0.1:{lms_port}/v1/models", timeout=0.6)
+                target_url = f"http://127.0.0.1:{lms_port}/v1/chat/completions"
+                break
+            except Exception:
+                pass
     elif prov == "llamacpp":
         if not shares.get("llamacpp", True):
             return {"ok": False, "error": "llama.cpp paylaşımı kapalı."}

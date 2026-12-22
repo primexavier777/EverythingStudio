@@ -541,6 +541,7 @@ def discover_local_models():
     for label, u in (
         ("Ollama", "http://127.0.0.1:11434/v1"),
         ("LM Studio", "http://127.0.0.1:1234/v1"),
+        ("Bionic / LM Studio", "http://127.0.0.1:1235/v1"),
         ("llama.cpp", "http://127.0.0.1:8080/v1"),
     ):
         if all(p[1] != u for p in probes):

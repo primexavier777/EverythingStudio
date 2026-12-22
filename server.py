@@ -1553,12 +1553,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 def _do_restart():
                     try:
                         srv_script = os.path.abspath(__file__)
-                        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-                        subprocess.Popen([sys.executable, "-u", srv_script], cwd=os.path.dirname(srv_script), creationflags=flags, close_fds=True)
+                        no_win = 0x08000000  # CREATE_NO_WINDOW (never flash CMD window)
+                        subprocess.Popen(
+                            [sys.executable, "-u", srv_script],
+                            cwd=os.path.dirname(srv_script),
+                            creationflags=no_win,
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            close_fds=True,
+                        )
                     except Exception:
                         pass
                     os._exit(0)
-                threading.Timer(0.6, _do_restart).start()
+                threading.Timer(0.8, _do_restart).start()
             elif path == "/api/peer/token/regen":
                 self.send_json({"ok": True, "token": peer_mesh.regenerate_peer_token()})
             elif path == "/api/peer/share-settings":
