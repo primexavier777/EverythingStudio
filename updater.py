@@ -97,9 +97,12 @@ def check_update():
             exe_asset = next((a for a in assets if (a.get("name") or "").lower().endswith(".exe")), None)
             if exe_asset:
                 remote_ver = tag
-                mode = "installer"
                 download_url = exe_asset.get("browser_download_url") or ""
                 release_notes = (rel.get("body") or "")[:400]
+                # Prefer hot-update from main whenever VERSION matches/exists so auto-update
+                # never kills its own parent process tree via silent installer.
+                if mode != "hot":
+                    mode = "installer"
     except Exception:
         pass
 
@@ -116,21 +119,26 @@ def check_update():
     }
 
 
-def apply_update():
+def apply_update(prefer_installer=False):
     info = check_update()
     if not info.get("hasUpdate"):
         return {"ok": True, "updated": False, "message": f"Zaten güncelsin (v{info['localVersion']})."}
 
-    # Mode A: Installer (.exe) update from GitHub Releases
-    if info.get("mode") == "installer" and info.get("downloadUrl"):
+    # Mode A: Installer (.exe) update — only when explicitly requested (or no hot version on main).
+    # Running a silent installer from inside the app with /CLOSEAPPLICATIONS can terminate the
+    # updater process tree mid-flight, so default to atomic hot-update for reliability.
+    if (prefer_installer or info.get("mode") == "installer") and info.get("downloadUrl"):
         try:
             tmp_exe = os.path.join(tempfile.gettempdir(), "MetaNova-Update.exe")
+            log_path = os.path.join(tempfile.gettempdir(), "metanova_update.log")
             data = _http_get_bytes(info["downloadUrl"], timeout=120)
             with open(tmp_exe, "wb") as f:
                 f.write(data)
+            creation = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             subprocess.Popen(
-                [tmp_exe, "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
-                creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
+                [tmp_exe, "/SP-", "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS", f"/LOG={log_path}"],
+                creationflags=creation,
+                close_fds=True,
             )
             return {
                 "ok": True,

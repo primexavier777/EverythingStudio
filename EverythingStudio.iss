@@ -1,6 +1,6 @@
 ; MetaNova - Inno Setup Installer Script
 #define MyAppName "MetaNova"
-#define MyAppVersion "1.0.23"
+#define MyAppVersion "1.0.24"
 #define MyAppPublisher "MetaNova"
 #define MyAppExeName "MetaNova.exe"
 
@@ -21,6 +21,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
+CloseApplications=yes
+RestartApplications=yes
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"

@@ -29,27 +29,28 @@
 
   const NAV_GROUPS = [
     {
-      title: 'ÇALIŞMA',
+      title: 'UYGULAMA',
       items: [
-        { id: 'queue', label: 'Kuyruk & Kurtarma', icon: 'queue' },
-        { id: 'routines', label: 'Rutinler', icon: 'routines' },
-        { id: 'triggers', label: 'Tetikleyiciler', icon: 'triggers' },
-        { id: 'approvals', label: 'Onaylar', icon: 'approvals' },
+        { id: 'cfg_general', label: 'Genel', icon: 'sliders' },
+        { id: 'cfg_api', label: 'API & Sağlayıcılar', icon: 'connectors' },
+        { id: 'cfg_models', label: 'Modeller', icon: 'models' },
+        { id: 'cfg_localapps', label: 'Ücretsiz Local Araçlar', icon: 'cli' },
+        { id: 'cfg_mesh', label: 'Takım & Ağ', icon: 'a2a' },
+        { id: 'cfg_integrations', label: 'Trello & Klasörler', icon: 'mcp' },
+        { id: 'cfg_agents', label: 'Ajanlar', icon: 'perms' },
       ],
     },
     {
-      title: 'İŞBİRLİĞİ',
+      title: 'ÇALIŞMA',
       items: [
-        { id: 'channels', label: 'Kanallar', icon: 'channels' },
-        { id: 'a2a', label: 'A2A İnceleme', icon: 'a2a' },
+        { id: 'routines', label: 'Rutinler', icon: 'routines' },
+        { id: 'triggers', label: 'Tetikleyiciler', icon: 'triggers' },
         { id: 'memory', label: 'Uzun Süreli Bellek', icon: 'memory' },
-        { id: 'skills', label: 'Skill Önerileri', icon: 'skills' },
       ],
     },
     {
       title: 'BAĞLANTILAR',
       items: [
-        { id: 'models', label: 'Modeller & Failover', icon: 'models' },
         { id: 'mcp', label: 'MCP Sunucuları', icon: 'mcp' },
         { id: 'cli', label: 'Yerel CLI', icon: 'cli' },
         { id: 'connectors', label: 'Bağlayıcılar', icon: 'connectors' },
@@ -61,26 +62,36 @@
         { id: 'perms', label: 'Ajan İzinleri', icon: 'perms' },
         { id: 'audit', label: 'Audit Trail', icon: 'audit' },
         { id: 'health', label: 'Sağlık & Onarım', icon: 'health' },
-        { id: 'browser', label: 'Tarayıcı Oturumları', icon: 'browser' },
       ],
     },
   ];
 
+  const CFG_TAB_MAP = {
+    cfg_general: 'general',
+    cfg_api: 'api',
+    cfg_models: 'models',
+    cfg_localapps: 'localapps',
+    cfg_mesh: 'mesh',
+    cfg_integrations: 'integrations',
+    cfg_agents: 'agents',
+  };
+  let _settingsViewHome = null;
+
   const LEGACY_MAP = {
-    queue: 'queue',
+    queue: 'routines',
     routines: 'routines',
-    approvals: 'approvals',
-    failover: 'models',
-    channels: 'channels',
-    a2a: 'a2a',
+    approvals: 'perms',
+    failover: 'cfg_models',
+    channels: 'memory',
+    a2a: 'memory',
     triggers: 'triggers',
     mcp: 'mcp',
     cli: 'cli',
     memory: 'memory',
-    skills: 'skills',
+    skills: 'memory',
     audit: 'audit',
     health: 'health',
-    browser: 'browser',
+    browser: 'cfg_general',
     connectors: 'connectors',
   };
 
@@ -413,6 +424,67 @@
       .sm-input:focus, .sm-textarea:focus { outline: none; border-color: #38bdf8; }
       .sm-input::placeholder, .sm-textarea::placeholder { color: #647b96; }
 
+      .sm-guide {
+        margin: 0 0 14px;
+        padding: 9px 13px;
+        border-radius: 7px;
+        border: 1px solid rgba(56, 189, 248, 0.22);
+        border-left: 3px solid #38bdf8;
+        background: rgba(56, 189, 248, 0.08);
+        color: #7dd3fc;
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      /* Embedded live classic settings sections inside Sistem & Araçlar */
+      .sm-pane #settingsView {
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        max-height: none !important;
+        overflow: visible !important;
+      }
+      .sm-pane #settingsView .settings-modal-hdr,
+      .sm-pane #settingsView .ga-search-wrap,
+      .sm-pane #settingsView .ob01-footer { display: none !important; }
+      .sm-pane #settingsView .ga-stack { gap: 0 !important; overflow: visible !important; max-height: none !important; padding: 0 !important; }
+      .sm-pane #settingsView .ga-acc { display: none !important; border: 0 !important; background: transparent !important; }
+      .sm-pane #settingsView .ga-acc.open { display: block !important; }
+      .sm-pane #settingsView .ga-acc.open > .ga-acc-hdr { display: none !important; }
+      .sm-pane #settingsView .ga-acc.open > .ga-acc-body { display: block !important; padding: 0 !important; border: 0 !important; }
+      /* Override legacy amber/brown dropdown & hover colors inside Sistem & Araçlar */
+      .sm-pane #settingsView .cselect-btn:hover,
+      .sm-pane #settingsView .cselect-btn:focus,
+      .sm-pane #settingsView .cselect.open .cselect-btn {
+        border-color: rgba(56, 189, 248, 0.55) !important;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14) !important;
+      }
+      .sm-pane #settingsView .cselect-menu {
+        background: #0b1628 !important;
+        border: 1px solid rgba(56, 189, 248, 0.28) !important;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.6) !important;
+      }
+      .sm-pane #settingsView .cselect-opt { color: #dbeafe !important; }
+      .sm-pane #settingsView .cselect-opt:hover { background: rgba(56, 189, 248, 0.12) !important; color: #f8fafc !important; }
+      .sm-pane #settingsView .cselect-opt.active,
+      .sm-pane #settingsView .cselect-opt.selected {
+        background: rgba(56, 189, 248, 0.18) !important;
+        color: #7dd3fc !important;
+      }
+      .sm-pane #settingsView .cselect-opt .cselect-chk { color: #38bdf8 !important; }
+      .sm-pane #settingsView .settings-row:hover,
+      .sm-pane #settingsView .ga-row:hover {
+        background: rgba(56, 189, 248, 0.06) !important;
+        border-color: rgba(56, 189, 248, 0.24) !important;
+      }
+      .sm-pane #settingsView .toggle.on,
+      .sm-pane #settingsView .switch.on {
+        background: #0ea5e9 !important;
+        border-color: #38bdf8 !important;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .sm-close, .sm-nav-btn, .sm-toggle, .sm-toggle::after, .sm-btn { transition: none !important; }
       }
@@ -478,7 +550,12 @@
       } else if (tab === 'channels') {
         cache.channels = await apiGet('/api/studio/channels');
       } else if (tab === 'a2a') {
-        cache.a2a = await apiGet('/api/studio/a2a');
+        const [a2aRes, agRes] = await Promise.all([
+          apiGet('/api/studio/a2a').catch(() => ({ messages: [] })),
+          apiGet('/api/agents').catch(() => ({ agents: [] })),
+        ]);
+        cache.a2a = a2aRes;
+        cache.agents = agRes.agents || [];
       } else if (tab === 'memory') {
         cache.memory = await apiGet('/api/studio/memory');
       } else if (tab === 'skills') {
@@ -496,7 +573,12 @@
       } else if (tab === 'health') {
         cache.health = await apiGet('/api/studio/health');
       } else if (tab === 'browser') {
-        cache.browser = await apiGet('/api/studio/browser/sessions');
+        const [brRes, agRes] = await Promise.all([
+          apiGet('/api/studio/browser/sessions').catch(() => ({ sessions: {} })),
+          apiGet('/api/agents').catch(() => ({ agents: [] })),
+        ]);
+        cache.browser = brRes;
+        cache.agents = agRes.agents || [];
       }
     } catch (_) {
       statusMsg = 'Veri okunurken bağlantı uyarısı oluştu.';
@@ -517,17 +599,71 @@
     return b;
   }
 
+  function makeAgentSelect(placeholder, includeDefault = false) {
+    const sel = el('select', 'sm-select');
+    sel.style.flex = '1 1 150px';
+    const seen = new Set();
+    const addOpt = (val, lbl) => {
+      if (seen.has(val)) return;
+      seen.add(val);
+      const o = el('option', '', lbl || val);
+      o.value = val;
+      sel.appendChild(o);
+    };
+    if (placeholder) {
+      const po = el('option', '', placeholder);
+      po.value = '';
+      sel.appendChild(po);
+    }
+    if (includeDefault) addOpt('default', 'Varsayılan Profil (default)');
+    addOpt('MetaNova', 'MetaNova (Ana AI)');
+    (cache.agents || []).forEach((a) => {
+      const nm = a.name || a.id;
+      if (nm) addOpt(nm, nm);
+    });
+    return sel;
+  }
+
   function makeStatus(text, tone = 'green') {
     const wrap = el('span', 'sm-status');
     wrap.append(el('span', 'sm-dot ' + tone), document.createTextNode(text));
     return wrap;
   }
 
+  const TAB_GUIDES = {
+    cfg_general: 'Uygulamanın genel görünüm, tema, dil, efekt ve konuşma geçmişi ayarlarını buradan yönetebilirsin.',
+    cfg_api: 'Gemini, OpenAI, Anthropic, OpenRouter ve özel OpenAI-uyumlu sağlayıcı API anahtarlarını buradan ekleyip test edebilirsin.',
+    cfg_models: 'Varsayılan sohbet/planlayıcı modelini, yerel model sunucusunu ve otomatik model seçimini buradan ayarlayabilirsin.',
+    cfg_localapps: 'Bilgisayarındaki ücretsiz yerel araçları (Fooocus, Modly, Blender vb.) buradan kurabilir, başlatabilir ve durdurabilirsin.',
+    cfg_mesh: 'Aynı ağdaki veya uzak bilgisayarlardaki MetaNova eşlerini (P2P / Takım & Ağ) buradan yönetebilirsin.',
+    cfg_integrations: 'Referans klasörü, üretilen modeller klasörü ve Trello API bağlantısını buradan ayarlayıp senkronize edebilirsin.',
+    cfg_agents: 'Ajan çalışma limitleri, bekleme süresi, otonom mod ve inceleme döngüsü gibi tüm ajan ayarlarını buradan değiştirebilirsin.',
+    queue: 'Bu bölümde ajanlara sıraya alınacak görevler ekleyebilir, mevcut işleri duraklatıp sürdürebilir veya iptal edebilir; uygulama kapandığında yarım kalan işleri "Kurtar" ile yeniden başlatabilirsin.',
+    routines: 'Bu bölümde belirli aralıklarla (dakikalık, günlük veya cron) otomatik çalışacak arka plan görevleri tanımlayabilir, açıp kapatabilir, silebilir veya hemen tetikleyebilirsin.',
+    triggers: 'Bu bölümde webhook, dosya değişimi veya manuel olaylara bağlı tetikleyiciler oluşturup doğrudan çalıştırarak ajan akışlarını başlatabilirsin.',
+    approvals: 'Bu bölümde ajanların onay bekleyen dosya, komut veya araç çalıştırma isteklerini tek tek inceleyip onaylayabilir veya reddedebilirsin.',
+    channels: 'Bu bölümde birden fazla ajanın aynı konu altında çalışacağı paylaşımlı kanallar oluşturup yönetebilir ve istemediğin kanalları silebilirsin.',
+    a2a: 'Bu bölümde bir ajandan diğerine doğrudan görev, mesaj veya inceleme isteği gönderebilir ve önceki ajanlar arası kayıtları takip edebilirsin.',
+    memory: 'Bu bölümde tüm ajanların ortak kullanacağı kalıcı tercih, kural ve proje bilgilerini (ör. oyun motoru, kod stili) ekleyip silebilirsin.',
+    skills: 'Bu bölümde yeni SKILL.md önerileri oluşturup onaylayabilir, reddedebilir ve onaylanan becerileri sağlayıcı klasörlerine eşitleyebilirsin.',
+    models: 'Bu bölümde birincil yerel/uzak model API URL ve model adını kaydedip test edebilir, kesinti durumunda devreye girecek yedek zincirini ve failover olaylarını yönetebilirsin.',
+    mcp: 'Bu bölümde yerel veya uzak MCP araç sunucularını (stdio, http, sse) ekleyebilir, bağlantı testi yapabilir ve kaldırabilirsin.',
+    cli: 'Bu bölümde bilgisayarında kurulu ve MetaNova tarafından algılanan yerel CLI / abonelik araçlarının durumunu görebilirsin.',
+    connectors: 'Bu bölümde harici SaaS ve mesajlaşma entegrasyonları için API / bot token tanımlayıp güvenli şekilde kaydedebilirsin.',
+    perms: 'Bu bölümde her ajan için dosya sistemi ve komut erişim sınırını (Yalnızca Workspace, Önce Sor, Tam Erişim) ayrı ayrı ayarlayabilirsin.',
+    audit: 'Bu bölümde hangi ajanın hangi işlemi yaptığını SHA-256 zincirli kayıt üzerinden inceleyebilir, zincirin bozulmadığını doğrulayabilir ve JSON olarak dışa aktarabilirsin.',
+    health: 'Bu bölümde yerel JSON/JSONL veri dosyalarının sağlık durumunu görebilir ve bozulma varsa güvenli onarım çalıştırabilirsin.',
+    browser: 'Bu bölümde kalıcı tarayıcı profillerini takip edebilir ve giriş / 2FA / CAPTCHA gibi adımlarda tarayıcı kontrolünü insana devredip geri bırakabilirsin.',
+  };
+
   function renderPane(pane) {
     pane.replaceChildren();
     if (statusMsg) {
       pane.appendChild(el('div', 'sm-notice', statusMsg));
       statusMsg = '';
+    }
+    if (TAB_GUIDES[activeTab]) {
+      pane.appendChild(el('div', 'sm-guide', TAB_GUIDES[activeTab]));
     }
 
     if (activeTab === 'models') {
@@ -570,7 +706,12 @@
       const modIn = el('input', 'sm-input'); modIn.type = 'text'; modIn.placeholder = 'Model adı (ör. gemma-4-12b-qat)'; modIn.value = settings.plannerModel || settings.model || '';
       const saveModBtn = el('button', 'sm-btn prim', 'Kaydet'); saveModBtn.type = 'button';
       saveModBtn.addEventListener('click', async () => {
-        const res = await apiPost('/api/studio/settings', { localAiUrl: urlIn.value.trim(), plannerModel: modIn.value.trim() });
+        const res = await apiPost('/api/studio/settings', {
+          localAiEnabled: Boolean(urlIn.value.trim()),
+          localAiUrl: urlIn.value.trim(),
+          localAiModel: modIn.value.trim(),
+          plannerModel: modIn.value.trim(),
+        });
         statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Model ayarları kaydedildi.';
         await loadTabData('models'); renderPane(pane); updateFooter('Model ayarları kaydedildi');
       });
@@ -585,6 +726,43 @@
       mRow.append(urlIn, modIn, saveModBtn, testModBtn);
       mForm.appendChild(mRow);
       pane.appendChild(mForm);
+
+      const apiTitle = el('div', 'sm-group-title', 'API Anahtarları');
+      apiTitle.style.padding = '6px 0 4px';
+      pane.appendChild(apiTitle);
+      const pk = Object.assign({}, settings.providerKeys || {});
+      const apiRows = [
+        ['Gemini API Key', 'gemini', settings.geminiApiKey || '', true],
+        ['OpenAI API Key', 'openai', pk.openai || '', false],
+        ['Anthropic (Claude) API Key', 'anthropic', pk.anthropic || '', false],
+        ['OpenRouter API Key', 'openrouter', pk.openrouter || '', false],
+        ['Groq API Key', 'groq', pk.groq || '', false],
+      ];
+      apiRows.forEach(([label, keyId, val, isGemini]) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.appendChild(el('div', 'sm-row-val', label));
+        const acts = el('div', 'sm-hdr-right');
+        const inp = el('input', 'sm-input');
+        inp.type = 'password';
+        inp.style.width = '210px';
+        inp.style.flex = '0 0 210px';
+        inp.placeholder = val ? '•••••••• (kayıtlı)' : 'API anahtarı yapıştır';
+        const btn = el('button', 'sm-btn prim', 'Kaydet');
+        btn.type = 'button';
+        btn.addEventListener('click', async () => {
+          const nextVal = inp.value.trim();
+          const payload = isGemini
+            ? { geminiApiKey: nextVal }
+            : { providerKeys: Object.assign({}, settings.providerKeys || {}, { [keyId]: nextVal }) };
+          const res = await apiPost('/api/studio/settings', payload);
+          statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : `${label} kaydedildi.`;
+          await loadTabData('models'); renderPane(pane); updateFooter(`${label} güncellendi`);
+        });
+        acts.append(makeStatus(val ? 'Bağlı' : 'Boş', val ? 'green' : 'muted'), inp, btn);
+        row.append(info, acts);
+        pane.appendChild(row);
+      });
 
       const r2 = el('div', 'sm-row');
       r2.appendChild(el('div', 'sm-row-label', 'Yedek 1'));
@@ -840,16 +1018,17 @@
       pane.appendChild(el('p', 'sm-sub', 'Ajanlar arası doğrudan mesaj ve inceleme kayıtları.'));
       const f = el('div', 'sm-form');
       const r1 = el('div', 'sm-form-row');
-      const fr = el('input', 'sm-input'); fr.placeholder = 'Gönderen ajan';
-      const to = el('input', 'sm-input'); to.placeholder = 'Alıcı ajan';
+      const fr = makeAgentSelect('Gönderen ajan seç...');
+      fr.value = 'MetaNova';
+      const to = makeAgentSelect('Alıcı ajan seç...');
       const sb = el('input', 'sm-input'); sb.placeholder = 'Konu';
       r1.append(fr, to, sb);
       const r2 = el('div', 'sm-form-row');
       const ct = el('input', 'sm-input'); ct.placeholder = 'Mesaj / inceleme içeriği';
       const send = el('button', 'sm-btn prim', 'Gönder'); send.type = 'button';
       send.addEventListener('click', async () => {
-        if (!to.value.trim() || !ct.value.trim()) { statusMsg = 'Alıcı ajan ve içerik gir.'; renderPane(pane); return; }
-        const res = await apiPost('/api/studio/a2a/send', { fromAgent: fr.value.trim() || 'MetaNova', toAgent: to.value.trim(), subject: sb.value.trim(), content: ct.value.trim() });
+        if (!to.value || !ct.value.trim()) { statusMsg = 'Alıcı ajan seç ve içerik gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/a2a/send', { fromAgent: fr.value || 'MetaNova', toAgent: to.value, subject: sb.value.trim(), content: ct.value.trim() });
         statusMsg = res.ok === false ? (res.error || 'Gönderilemedi.') : 'A2A mesajı gönderildi.';
         await loadTabData('a2a'); renderPane(pane); updateFooter('A2A mesajı gönderildi');
       });
@@ -1120,11 +1299,11 @@
       pane.appendChild(el('p', 'sm-sub', 'Kalıcı tarayıcı profilleri ve insan devralma (takeover) durumu.'));
       const bf = el('div', 'sm-form');
       const br = el('div', 'sm-form-row');
-      const bAg = el('input', 'sm-input'); bAg.placeholder = 'Profil / Ajan ID (ör. default)';
+      const bAg = makeAgentSelect('', true);
       const bUrl = el('input', 'sm-input'); bUrl.placeholder = 'URL (ör. https://...)';
       const bBtn = el('button', 'sm-btn prim', 'Devralma Başlat'); bBtn.type = 'button';
       bBtn.addEventListener('click', async () => {
-        await apiPost('/api/studio/browser/takeover', { agentId: bAg.value.trim() || 'default', url: bUrl.value.trim(), state: 'takeover_requested' });
+        await apiPost('/api/studio/browser/takeover', { agentId: bAg.value || 'default', url: bUrl.value.trim(), state: 'takeover_requested' });
         statusMsg = 'Tarayıcı devralma isteği kaydedildi.';
         await loadTabData('browser'); renderPane(pane); updateFooter('Tarayıcı devralma güncellendi');
       });
@@ -1210,15 +1389,48 @@
     return bg;
   }
 
+  function parkSettingsView() {
+    const sv = document.getElementById('settingsView');
+    if (sv && _settingsViewHome && sv.parentElement !== _settingsViewHome) {
+      _settingsViewHome.appendChild(sv);
+    }
+  }
+
+  function mountClassicSettings(pane, catId) {
+    const sv = document.getElementById('settingsView');
+    if (!sv) {
+      pane.appendChild(el('div', 'sm-empty', 'Ayar görünümü bulunamadı.'));
+      return;
+    }
+    if (!_settingsViewHome) _settingsViewHome = sv.parentElement;
+    if (typeof settingsQuery !== 'undefined') settingsQuery = '';
+    if (typeof activeSettingsCat !== 'undefined') activeSettingsCat = catId;
+    if (typeof renderSettings === 'function') renderSettings();
+    if (catId === 'models' && typeof scanLocalModels === 'function') scanLocalModels();
+    if (catId === 'localapps' && typeof loadLocalApps === 'function') loadLocalApps();
+    if (catId === 'mesh' && typeof loadPeerMeshStatus === 'function') loadPeerMeshStatus(true);
+    pane.appendChild(sv);
+  }
+
   async function selectTab(tab) {
     activeTab = tab;
     document.querySelectorAll('#sistemModal .sm-nav-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
     });
     const pane = document.getElementById('smPane');
-    if (pane) pane.replaceChildren(el('div', 'sm-empty', 'Yükleniyor...'));
+    if (!pane) return;
+    if (CFG_TAB_MAP[tab]) {
+      parkSettingsView();
+      pane.replaceChildren();
+      if (TAB_GUIDES[tab]) pane.appendChild(el('div', 'sm-guide', TAB_GUIDES[tab]));
+      mountClassicSettings(pane, CFG_TAB_MAP[tab]);
+      updateFooter('Ayarlar yüklendi');
+      return;
+    }
+    parkSettingsView();
+    pane.replaceChildren(el('div', 'sm-empty', 'Yükleniyor...'));
     await loadTabData(tab);
-    if (pane) renderPane(pane);
+    renderPane(pane);
     updateFooter();
   }
 
@@ -1226,10 +1438,11 @@
     injectStyles();
     const bg = buildModal();
     bg.classList.add('open');
-    await selectTab(LEGACY_MAP[tab] || tab || 'models');
+    await selectTab(LEGACY_MAP[tab] || tab || 'cfg_general');
   }
 
   function closeSistemModal() {
+    parkSettingsView();
     const bg = document.getElementById('sistemModal');
     if (bg) bg.classList.remove('open');
   }
@@ -1248,9 +1461,9 @@
     }
     window.openSistemModal = openSistemModal;
     window.closeSistemModal = closeSistemModal;
-    window.openSettingsModal = () => openSistemModal('models');
-    window.openRuntimeModal = (t) => openSistemModal(LEGACY_MAP[t] || 'queue');
-    window.openExtModal = (t) => openSistemModal(LEGACY_MAP[t] || 'channels');
+    window.openSettingsModal = () => openSistemModal('cfg_general');
+    window.openRuntimeModal = (t) => openSistemModal(LEGACY_MAP[t] || 'routines');
+    window.openExtModal = (t) => openSistemModal(LEGACY_MAP[t] || 'memory');
   }
 
   if (document.readyState === 'loading') {
