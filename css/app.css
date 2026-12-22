@@ -6827,3 +6827,181 @@
     }
     .tfr-extra-chip.on { border-color: rgba(45, 212, 191, 0.5); color: #5EEAD4; }
     .tfr-extra-chip:hover { border-color: #2DD4BF; }
+
+    /* ============================================================
+       SPACE COCKPIT OVERRIDES — Modals, Dialogs & Dropdowns
+       Replaces legacy obsidian/amber (#161311 / #FBBF24) everywhere
+       ============================================================ */
+    .ob-modal-bg,
+    #studioDialogBg,
+    .modal-bg {
+      background: rgba(2, 6, 16, 0.72) !important;
+      backdrop-filter: blur(10px) !important;
+      -webkit-backdrop-filter: blur(10px) !important;
+      z-index: 320 !important;
+    }
+    #studioDialogBg {
+      z-index: 350 !important;
+    }
+    .sw.on {
+      background: #38bdf8 !important;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.45) !important;
+    }
+    .sw.on::after {
+      transform: translateX(16px);
+      background: #061120 !important;
+    }
+    .sm-pane #settingsView .mini-select,
+    .sm-pane #settingsView input[type="text"],
+    .sm-pane #settingsView input[type="search"],
+    .sm-pane #settingsView input[type="password"],
+    .sm-pane #settingsView input[type="url"],
+    .sm-pane #settingsView .ob01-search-input,
+    .sm-pane #settingsView .ga-search-input {
+      background: #060d19 !important;
+      border: 1px solid rgba(56, 189, 248, 0.22) !important;
+      color: #e6eefc !important;
+      border-radius: 9px !important;
+    }
+    .sm-pane #settingsView .mini-select:focus,
+    .sm-pane #settingsView input:focus,
+    .sm-pane #settingsView .ob01-search-input:focus {
+      border-color: #38bdf8 !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14) !important;
+      outline: none !important;
+    }
+    .sm-pane #settingsView .ob01-search-input::placeholder,
+    .sm-pane #settingsView input::placeholder {
+      color: #64748b !important;
+    }
+    .sm-pane #settingsView .local-tag,
+    .sm-pane #settingsView .la-pill,
+    .sm-pane #settingsView .la-badge,
+    .sm-pane #settingsView .ob01-pill {
+      background: rgba(56, 189, 248, 0.12) !important;
+      border: 1px solid rgba(56, 189, 248, 0.26) !important;
+      color: #7dd3fc !important;
+    }
+    .sm-pane #settingsView .btn-prim:focus,
+    .sm-pane #settingsView .btn-prim:focus-visible,
+    .sm-pane #settingsView .btn-ghost:focus-visible {
+      outline: 2px solid #38bdf8 !important;
+      outline-offset: 2px !important;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22) !important;
+    }
+    .ob-modal,
+    .modal-box {
+      background: linear-gradient(180deg, #0b1628 0%, #070f1d 100%) !important;
+      border: 1px solid rgba(56, 189, 248, 0.24) !important;
+      border-top-color: rgba(125, 211, 252, 0.34) !important;
+      border-radius: 16px !important;
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(56, 189, 248, 0.08) inset !important;
+      color: #e6eefc !important;
+    }
+    .ob-modal-hdr {
+      background: rgba(8, 17, 32, 0.85) !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.14) !important;
+      color: #f0f6ff !important;
+    }
+    .ob-modal-foot {
+      background: rgba(5, 11, 22, 0.82) !important;
+      border-top: 1px solid rgba(56, 189, 248, 0.14) !important;
+    }
+    .ob-card {
+      background: rgba(10, 20, 38, 0.78) !important;
+      border: 1px solid rgba(56, 189, 248, 0.16) !important;
+      border-radius: 12px !important;
+    }
+    .ob-nav-row {
+      border-top: 1px solid rgba(56, 189, 248, 0.1) !important;
+    }
+    .ob-nav-row:hover {
+      background: rgba(56, 189, 248, 0.08) !important;
+    }
+    .ob-ico-box {
+      background: rgba(56, 189, 248, 0.1) !important;
+      border: 1px solid rgba(56, 189, 248, 0.24) !important;
+      color: #7dd3fc !important;
+    }
+    .ob-sec-lbl {
+      color: #7dd3fc !important;
+    }
+    .ob-inp,
+    .ob-key-wrap,
+    .modal-box input {
+      background: #060d19 !important;
+      border: 1px solid rgba(56, 189, 248, 0.2) !important;
+      color: #e6eefc !important;
+    }
+    .ob-inp:focus,
+    .ob-key-wrap:focus-within,
+    .modal-box input:focus {
+      border-color: #38bdf8 !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14) !important;
+    }
+    .ob-badge.muted {
+      background: rgba(148, 163, 184, 0.1) !important;
+      border-color: rgba(148, 163, 184, 0.22) !important;
+      color: #94a3b8 !important;
+    }
+    .ob-badge.warn {
+      background: rgba(56, 189, 248, 0.12) !important;
+      border-color: rgba(56, 189, 248, 0.3) !important;
+      color: #7dd3fc !important;
+    }
+    .ob-dot.warn {
+      background: #38bdf8 !important;
+    }
+    .cselect-btn {
+      background: #0b1628 !important;
+      border-color: rgba(56, 189, 248, 0.24) !important;
+      color: #e6eefc !important;
+    }
+    .cselect-btn:hover,
+    .cselect-btn.open {
+      border-color: rgba(56, 189, 248, 0.6) !important;
+      background: rgba(56, 189, 248, 0.1) !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.14) !important;
+    }
+    .cselect-caret { color: #7dd3fc !important; }
+    .cselect-btn.open .cselect-caret { color: #38bdf8 !important; }
+    .cselect-menu {
+      background: rgba(9, 18, 34, 0.98) !important;
+      border: 1px solid rgba(56, 189, 248, 0.24) !important;
+      box-shadow: 0 20px 52px rgba(0, 0, 0, 0.85) !important;
+    }
+    .cselect-opt { color: #cfe0f5 !important; }
+    .cselect-opt:hover { background: rgba(56, 189, 248, 0.12) !important; color: #f0f6ff !important; }
+    .cselect-opt.active { background: rgba(56, 189, 248, 0.2) !important; color: #7dd3fc !important; font-weight: 600; }
+    .cselect-check { color: #38bdf8 !important; }
+
+    /* Local apps search row, button wrapping & provider sub-header polish */
+    .sm-pane #settingsView .ob01-search-row {
+      display: flex !important;
+      gap: 10px !important;
+      align-items: center !important;
+      width: 100% !important;
+      margin-bottom: 12px !important;
+    }
+    .sm-pane #settingsView .ob01-search-input {
+      flex: 1 1 auto !important;
+      min-width: 0 !important;
+      width: auto !important;
+      padding: 0 12px 0 36px !important;
+    }
+    .sm-pane #settingsView #btnLaunchAllLocal {
+      flex: 0 0 auto !important;
+      white-space: nowrap !important;
+    }
+    .sm-pane #settingsView .ga-acc-sub-hdr {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px !important;
+      margin-bottom: 12px !important;
+      padding-bottom: 8px !important;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.14) !important;
+    }
+    .sm-pane #settingsView .btn-ghost,
+    .sm-pane #settingsView .btn-prim {
+      white-space: nowrap !important;
+    }

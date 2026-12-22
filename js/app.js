@@ -1680,7 +1680,7 @@
         } else if (typeof showToast === 'function') {
           showToast(`✓ ${label} isteği gönderildi`, 2400, 'info');
         }
-        if (typeof loadLocalApps === 'function' && document.getElementById('settingsModal')?.classList.contains('open') && activeSettingsCat === 'localapps') {
+        if (typeof loadLocalApps === 'function' && isSettingsOpen() && activeSettingsCat === 'localapps') {
           loadLocalApps();
         }
         setTimeout(refresh, 1500);
@@ -4618,7 +4618,8 @@
       if (nPeakEl) nPeakEl.textContent = nPeakEl.textContent.replace(/^(pik|peak)\b/i, t('ov_net_peak'));
       if (typeof renderAgentProgress === 'function') renderAgentProgress();
       if (typeof renderHudDrawer === 'function') renderHudDrawer();
-      if (document.getElementById('settingsModal')?.classList.contains('open') && typeof renderSettings === 'function') renderSettings();
+      if (isSettingsOpen() && typeof renderSettings === 'function') renderSettings();
+      if (typeof window.refreshSistemModalLang === 'function') window.refreshSistemModalLang();
     }
 
     const STUDIO_THEMES = {
@@ -5180,7 +5181,7 @@
         const d = await r.json();
         if (d.ok) {
           localDetectedModels = d.models || [];
-          if (document.getElementById('settingsModal')?.classList.contains('open')) renderSettings();
+          if (isSettingsOpen()) renderSettings();
         }
       } catch {
         localDetectedModels = [];
@@ -5198,7 +5199,7 @@
           if (studioSettings.defaultView && activeView === 'overview') {
             switchView(studioSettings.defaultView);
           }
-          if (document.getElementById('settingsModal')?.classList.contains('open')) renderSettings();
+          if (isSettingsOpen()) renderSettings();
         }
       } catch {}
     }
@@ -5231,10 +5232,17 @@
         const st = document.getElementById('settingsSaveMsg');
         if (st) { st.textContent = t('set_saved'); setTimeout(() => { if (st) st.textContent = ''; }, 1800); }
         if (typeof showToast === 'function') showToast(patch.language ? t('set_lang_changed') : t('set_saved_toast'), 2000, 'ok');
-        if (document.getElementById('settingsModal')?.classList.contains('open')) renderSettings();
+        if (isSettingsOpen()) renderSettings();
       } catch (e) {
         if (typeof showToast === 'function') showToast('✕ Ayar kaydedilemedi: ' + (e.message || e), 3400, 'err');
       }
+    }
+
+    function isSettingsOpen() {
+      return Boolean(
+        document.getElementById('settingsModal')?.classList.contains('open') ||
+        document.getElementById('sistemModal')?.classList.contains('open')
+      );
     }
 
     function openSettingsModal() {
@@ -5318,7 +5326,9 @@
     function obProviderIconHtml(p) {
       if (p.icon === 'gemini' || p.icon === 'claude') return iconSvg(p.icon);
       if (p.id === 'freellmapi') return iconSvg('router');
-      const map = { openai: '◎', openrouter: '⇄', deepseek: '◈', groq: '⚡', xai: '𝕏', mistral: 'Ⓜ', local: '🦙' };
+      if (p.id === 'groq') return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+      if (p.id === 'local') return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/></svg>`;
+      const map = { openai: '◎', openrouter: '⇄', deepseek: '◈', xai: '𝕏', mistral: 'Ⓜ' };
       return map[p.id] || iconSvg(p.icon || 'fallback');
     }
 
@@ -5606,8 +5616,7 @@
         return `
           <div class="ob-detail-hdr">
             <div style="display:flex;align-items:center;gap:10px">
-              <button class="btn-ghost" style="padding:5px 10px" onclick="settingsApiRoute='list';renderSettings()">← Geri</button>
-              <div class="ob-ico-box">⚙</div>
+              <div class="ob-ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
               <div>
                 <div style="font-size:14px;font-weight:700;color:var(--text)">Özel Sağlayıcılar</div>
                 <div style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px">
@@ -5671,7 +5680,7 @@
             </div>
             <div style="display:flex;align-items:center;gap:8px">
               ${p.id === 'freellmapi' ? `<button type="button" class="btn-prim" style="font-size:11.5px;padding:6px 12px" onclick="toggleService('freellmapi').then(()=>renderSettings())">${(window.lastServicesState?.freellmapi) ? '■ Kapat' : '▶ Başlat'}</button>` : ''}
-              <button class="btn-ghost" style="font-size:11.5px" onclick="testBuiltInProvider('${esc(p.id)}')">⚡ Bağlantıyı Test Et</button>
+              <button class="btn-ghost" style="font-size:11.5px" onclick="testBuiltInProvider('${esc(p.id)}')">Bağlantıyı Test Et</button>
             </div>
           </div>
           ${tRes ? `<div style="margin-bottom:10px;padding:8px 12px;border-radius:9px;font-size:12px;background:${tRes.ok ? 'rgba(52,211,153,0.1)' : 'rgba(248,113,113,0.1)'};border:1px solid ${tRes.ok ? 'rgba(52,211,153,0.3)' : 'rgba(248,113,113,0.3)'};color:${tRes.ok ? '#34D399' : '#FCA5A5'}">${esc(tRes.msg)}</div>` : ''}
@@ -5936,15 +5945,15 @@
           <div class="ob-sec-lbl" style="margin-bottom:2px">Hazır Şablon Seç</div>
           <div class="ob-card" style="margin:0">
             <button class="ob-nav-row" onclick="openCustomProviderDialog(null, {id:'ollama',name:'Ollama',baseUrl:'http://127.0.0.1:11434/v1'})">
-              <div class="ob-nav-left"><div class="ob-ico-box">🦙</div><div><div class="ob-nav-title">Ollama</div><div class="ob-nav-sub">127.0.0.1:11434 üzerinde yerel modeller</div></div></div>
+              <div class="ob-nav-left"><div class="ob-ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6M9 13h6M9 17h4"/></svg></div><div><div class="ob-nav-title">Ollama</div><div class="ob-nav-sub">127.0.0.1:11434 üzerinde yerel modeller</div></div></div>
               <div class="ob-nav-right"><span id="probeOllamaBadge" class="ob-badge muted">Kontrol ediliyor...</span><span>›</span></div>
             </button>
-            <button class="ob-nav-row" onclick="openCustomProviderDialog(null, {id:'lmstudio',name:'LM Studio',baseUrl:'http://127.0.0.1:1234/v1'})">
-              <div class="ob-nav-left"><div class="ob-ico-box">🖥️</div><div><div class="ob-nav-title">LM Studio</div><div class="ob-nav-sub">127.0.0.1:1234 üzerinde yerel modeller</div></div></div>
+            <button class="ob-nav-row" onclick="openCustomProviderDialog(null, {id:'lmstudio',name:'LM Studio / Bionic',baseUrl:'http://127.0.0.1:1234/v1'})">
+              <div class="ob-nav-left"><div class="ob-ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><div><div class="ob-nav-title">LM Studio / Bionic</div><div class="ob-nav-sub">127.0.0.1:1234 üzerinde yerel modeller</div></div></div>
               <div class="ob-nav-right"><span id="probeLmBadge" class="ob-badge muted">Kontrol ediliyor...</span><span>›</span></div>
             </button>
             <button class="ob-nav-row" onclick="openCustomProviderDialog(null, {id:'',name:'',baseUrl:''})">
-              <div class="ob-nav-left"><div class="ob-ico-box">🔌</div><div><div class="ob-nav-title">OpenAI-uyumlu Uç Nokta</div><div class="ob-nav-sub">OpenRouter, DeepSeek, Groq, vLLM veya herhangi bir API</div></div></div>
+              <div class="ob-nav-left"><div class="ob-ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div><div><div class="ob-nav-title">OpenAI-uyumlu Uç Nokta</div><div class="ob-nav-sub">OpenRouter, DeepSeek, Groq, vLLM veya herhangi bir API</div></div></div>
               <div class="ob-nav-right"><span>›</span></div>
             </button>
           </div>
@@ -6080,7 +6089,7 @@
           <div id="cpFormMsg" style="font-size:12px;min-height:16px"></div>
         </div>
         <div class="ob-modal-foot">
-          <button type="button" class="btn-ghost" onclick="testCustomProviderForm()">⚡ Bağlantıyı Test Et</button>
+          <button type="button" class="btn-ghost" onclick="testCustomProviderForm()">Bağlantıyı Test Et</button>
           <div style="display:flex;gap:8px">
             <button type="button" class="btn-ghost" onclick="closeObModal()">İptal</button>
             <button type="button" class="btn-prim" onclick="submitCustomProviderForm()">Kaydet</button>
@@ -6239,7 +6248,7 @@
             clearInterval(localAppsPollTimer);
             localAppsPollTimer = null;
           }
-          if (document.getElementById('settingsModal')?.classList.contains('open') && activeSettingsCat === 'localapps') {
+          if (isSettingsOpen() && activeSettingsCat === 'localapps') {
             renderSettings();
           }
           if (activeView === 'workspace' && typeof renderWorkspaceBlueprint === 'function') {
@@ -6911,18 +6920,27 @@
                 : `<button type="button" class="ob01-switch" disabled title="Önce indirip kurun"></button>`);
             const actionBtn = isSkill
               ? (a.installed
-                ? `<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:11px;border-color:rgba(167,139,250,0.42);color:#DDD6FE" onclick="openSkillPreview('${esc(a.id)}')">📄 Önizle</button>`
-                : `<button type="button" class="btn-prim" style="padding:4px 10px;font-size:11px" onclick="installLocalApp('${esc(a.id)}')">⚡ Ekle</button>`)
+                ? `<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:11px;border-color:rgba(167,139,250,0.42);color:#DDD6FE" onclick="openSkillPreview('${esc(a.id)}')">Önizle</button>`
+                : `<button type="button" class="btn-prim" style="padding:4px 10px;font-size:11px" onclick="installLocalApp('${esc(a.id)}')">Ekle</button>`)
               : (isBusy
                 ? `<button type="button" class="btn-ghost" disabled style="padding:4px 9px;font-size:11px;opacity:.65">%${Number(job.pct || 0)}</button>`
                 : a.installed
                   ? (a.running && a.webUrl ? `<button type="button" class="btn-ghost" style="padding:4px 9px;font-size:11px" onclick="window.open('${esc(a.webUrl)}','_blank')">↗ Web UI</button>` : '')
-                  : `<button type="button" class="btn-prim" style="padding:4px 10px;font-size:11px" onclick="installLocalApp('${esc(a.id)}')">⚡ İndir</button>`);
+                  : `<button type="button" class="btn-prim" style="padding:4px 10px;font-size:11px" onclick="installLocalApp('${esc(a.id)}')">İndir</button>`);
+            const catSvg = isSkill
+              ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`
+              : a.category === 'audio'
+                ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>`
+                : a.category === 'image'
+                  ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`
+                  : a.category === '3d'
+                    ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`
+                    : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>`;
             return `
               <div class="lapp-card">
                 <div class="ob01-card-top">
                   <div style="display:flex;align-items:flex-start;gap:11px;min-width:0;flex:1">
-                    <div class="lapp-ico">${a.icon || '📦'}</div>
+                    <div class="lapp-ico">${catSvg}</div>
                     <div style="min-width:0;flex:1">
                       <div class="lapp-title">${esc(a.name)} ${a.port ? `<span class="ob01-port-badge">:${a.port}</span>` : ''}</div>
                       <div class="lapp-desc" style="margin-top:3px">${esc(a.desc)}</div>
@@ -6996,7 +7014,7 @@
           }
           if (document.getElementById('modelMenu')?.classList.contains('open')) renderModelMenu();
           if (document.getElementById('settingsModelMenu')?.classList.contains('open')) renderModelMenu();
-          if (!silent && document.getElementById('settingsModal')?.classList.contains('open') && activeSettingsCat === 'mesh') {
+          if (!silent && isSettingsOpen() && activeSettingsCat === 'mesh') {
             renderSettings();
           }
           const tst = d.tunnel?.status;
@@ -7535,8 +7553,8 @@
       const generalRows = [
         row(t('set_lang_lbl'), t('set_lang_desc'), `
           <div style="display:inline-flex;gap:6px;align-items:center">
-            <button type="button" class="av-style-pill ${getStudioLang() === 'tr' ? 'active' : ''}" style="padding:5px 12px" onclick="saveSetting({language:'tr'})"><span>🇹🇷 Türkçe</span></button>
-            <button type="button" class="av-style-pill ${getStudioLang() === 'en' ? 'active' : ''}" style="padding:5px 12px" onclick="saveSetting({language:'en'})"><span>🇬🇧 English</span></button>
+            <button type="button" class="av-style-pill ${getStudioLang() === 'tr' ? 'active' : ''}" style="padding:5px 12px" onclick="saveSetting({language:'tr'})"><span>Türkçe</span></button>
+            <button type="button" class="av-style-pill ${getStudioLang() === 'en' ? 'active' : ''}" style="padding:5px 12px" onclick="saveSetting({language:'en'})"><span>English</span></button>
           </div>`, 'general'),
         row(t('set_defview_lbl'), t('set_defview_desc'), `
           <select class="mini-select" onchange="saveSetting({defaultView:this.value})">
@@ -7857,7 +7875,13 @@
       });
     }
     document.addEventListener('click', closeCSelectMenu);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCSelectMenu(); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.cselect-menu.open, .cselect-btn.open')) {
+        closeCSelectMenu();
+        e.stopImmediatePropagation();
+      }
+    });
     new MutationObserver(() => enhanceMiniSelects(document)).observe(document.body, { childList: true, subtree: true });
     enhanceMiniSelects(document);
 

@@ -809,6 +809,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_bytes(data, "application/json; charset=utf-8", status=status)
 
     def read_body(self):
+        self._body_consumed = True
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length <= 0:
             return ""
@@ -1083,9 +1084,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
             pass
         except Exception as exc:
             self.send_json({"ok": False, "error": str(exc)}, status=500)
+        finally:
+            if not getattr(self, "_body_consumed", False):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    if 0 < length <= 25 * 1024 * 1024:
+                        self.rfile.read(length)
+                except Exception:
+                    pass
 
     def do_POST(self):
         path = urlparse(self.path).path
+        self._body_consumed = False
         try:
             if path == "/api/trello/auth":
                 body = json.loads(self.read_body() or "{}")
@@ -1232,6 +1242,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 res = studio_collab.delete_user_memory(str(body.get("id") or ""))
                 self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/health/repair":
+                _ = self.read_body()
                 res = studio_governance.check_local_health(auto_repair=True)
                 self.send_json(res)
             elif path == "/api/studio/mcp/save":
@@ -2273,6 +2284,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Not found"}, status=404)
         except Exception as exc:
             self.send_json({"ok": False, "error": str(exc)}, status=500)
+        finally:
+            if not getattr(self, "_body_consumed", False):
+                try:
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    if 0 < length <= 25 * 1024 * 1024:
+                        self.rfile.read(length)
+                except Exception:
+                    pass
 
 
 if __name__ == "__main__":

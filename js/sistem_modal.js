@@ -656,14 +656,69 @@
     browser: 'Bu bölümde kalıcı tarayıcı profillerini takip edebilir ve giriş / 2FA / CAPTCHA gibi adımlarda tarayıcı kontrolünü insana devredip geri bırakabilirsin.',
   };
 
+  function smLang() {
+    try {
+      if (typeof window.getStudioLang === 'function') return window.getStudioLang() === 'en' ? 'en' : 'tr';
+      return localStorage.getItem('es_lang') === 'en' ? 'en' : 'tr';
+    } catch { return 'tr'; }
+  }
+
+  const NAV_LABELS_EN = {
+    UYGULAMA: 'APP',
+    'ÇALIŞMA': 'WORK',
+    'BAĞLANTILAR': 'CONNECTIONS',
+    'GÜVENLİK & BAKIM': 'SECURITY & MAINTENANCE',
+    cfg_general: 'General',
+    cfg_api: 'API & Providers',
+    cfg_models: 'Models',
+    cfg_localapps: 'Free Local Tools',
+    cfg_mesh: 'Team & Network',
+    cfg_integrations: 'Trello & Folders',
+    cfg_agents: 'Agents',
+    routines: 'Routines',
+    triggers: 'Triggers',
+    memory: 'Long-Term Memory',
+    mcp: 'MCP Servers',
+    cli: 'Local CLI',
+    connectors: 'Connectors',
+    perms: 'Agent Permissions',
+    audit: 'Audit Trail',
+    health: 'Health & Repair',
+  };
+
+  const TAB_GUIDES_EN = {
+    cfg_general: 'Manage general appearance, theme, language, effects, and conversation settings here.',
+    cfg_api: 'Add and test API keys for Gemini, OpenAI, Anthropic, OpenRouter, and custom OpenAI-compatible providers.',
+    cfg_models: 'Configure the default chat/planner model, fallback chain, and conversation memory window.',
+    cfg_localapps: 'Install, start, and stop free local tools (Fooocus, Modly, Blender, etc.) on this machine.',
+    cfg_mesh: 'Manage MetaNova peers on your LAN or remote machines (P2P / Team & Network).',
+    cfg_integrations: 'Configure your reference folder, generated models folder, and Trello API connection.',
+    cfg_agents: 'Adjust agent concurrency limits, wait intervals, autonomous mode, and voice settings.',
+    routines: 'Define background tasks that run automatically on a schedule (minute, daily, or cron).',
+    triggers: 'Create triggers linked to webhooks, file changes, or manual events to launch agent workflows.',
+    memory: 'Add or remove persistent preferences, rules, and project facts shared across all agents.',
+    mcp: 'Add, test, and remove local or remote MCP tool servers (stdio, http, sse).',
+    cli: 'Inspect the status of local CLI and subscription tools detected by MetaNova.',
+    connectors: 'Configure and securely save API/bot tokens for external SaaS and messaging integrations.',
+    perms: 'Set file system and command access boundaries individually for each agent.',
+    audit: 'Inspect the SHA-256 hash-chained log of agent actions, verify integrity, and export JSON.',
+    health: 'Check the health of local JSON/JSONL data files and run safe auto-repair if needed.',
+  };
+
+  function getGuideText(tab) {
+    if (smLang() === 'en' && TAB_GUIDES_EN[tab]) return TAB_GUIDES_EN[tab];
+    return TAB_GUIDES[tab] || '';
+  }
+
   function renderPane(pane) {
     pane.replaceChildren();
     if (statusMsg) {
       pane.appendChild(el('div', 'sm-notice', statusMsg));
       statusMsg = '';
     }
-    if (TAB_GUIDES[activeTab]) {
-      pane.appendChild(el('div', 'sm-guide', TAB_GUIDES[activeTab]));
+    const gTxt = getGuideText(activeTab);
+    if (gTxt) {
+      pane.appendChild(el('div', 'sm-guide', gTxt));
     }
 
     if (activeTab === 'models') {
@@ -684,13 +739,6 @@
       pane.appendChild(el('h2', 'sm-h1', 'Modeller & Failover'));
       const subRow = el('div', 'sm-sub-row');
       subRow.appendChild(el('p', 'sm-sub', 'Yerel model birincil olarak kullanılır; kesintide yedek zinciri otomatik devreye girer.'));
-      const classicBtn = el('button', 'sm-btn', 'Klasik Ayarlar');
-      classicBtn.type = 'button';
-      classicBtn.addEventListener('click', () => {
-        closeSistemModal();
-        if (typeof window.__origOpenSettingsModal === 'function') window.__origOpenSettingsModal();
-      });
-      subRow.appendChild(classicBtn);
       pane.appendChild(subRow);
 
       const r1 = el('div', 'sm-row');
@@ -1275,12 +1323,22 @@
       pane.appendChild(el('h2', 'sm-h1', 'Sağlık & Onarım'));
       const sr = el('div', 'sm-sub-row');
       sr.appendChild(el('p', 'sm-sub', `Taranan yerel JSON/JSONL dosyası: ${files.length}`));
-      const repBtn = el('button', 'sm-btn warn', 'Güvenli Onarım');
+      const repBtn = el('button', 'sm-btn primary', 'Güvenli Onarım');
       repBtn.type = 'button';
       repBtn.addEventListener('click', async () => {
-        await apiPost('/api/studio/health/repair', {});
-        statusMsg = 'Sağlık kontrolü ve güvenli onarım tamamlandı.';
-        await loadTabData('health'); renderPane(pane); updateFooter('Sağlık onarımı tamamlandı');
+        try {
+          const res = await apiPost('/api/studio/health/repair', {});
+          if (res && res.ok === false) {
+            statusMsg = 'Onarım hatası: ' + (res.error || 'Bilinmeyen hata');
+            await loadTabData('health'); renderPane(pane); updateFooter('Onarım başarısız');
+            return;
+          }
+          statusMsg = 'Sağlık kontrolü ve güvenli onarım tamamlandı.';
+          await loadTabData('health'); renderPane(pane); updateFooter('Sağlık onarımı tamamlandı');
+        } catch (err) {
+          statusMsg = 'Onarım bağlantısı başarısız: ' + (err && err.message ? err.message : 'HTTP hatası');
+          renderPane(pane); updateFooter('Onarım başarısız');
+        }
       });
       sr.appendChild(repBtn);
       pane.appendChild(sr);
@@ -1342,12 +1400,12 @@
 
     const hdr = el('div', 'sm-hdr');
     const title = el('div', 'sm-hdr-title');
-    title.append(svgIcon('sliders', 17), document.createTextNode('Sistem & Araçlar'));
+    title.append(svgIcon('sliders', 17), document.createTextNode(smLang() === 'en' ? 'System & Tools' : 'Sistem & Araçlar'));
     const right = el('div', 'sm-hdr-right');
     right.appendChild(el('span', 'sm-esc', 'ESC'));
     const closeBtn = el('button', 'sm-close');
     closeBtn.type = 'button';
-    closeBtn.setAttribute('aria-label', 'Kapat');
+    closeBtn.setAttribute('aria-label', smLang() === 'en' ? 'Close' : 'Kapat');
     closeBtn.appendChild(svgIcon('close', 17));
     closeBtn.addEventListener('click', closeSistemModal);
     right.appendChild(closeBtn);
@@ -1358,13 +1416,16 @@
     nav.setAttribute('aria-label', 'Sistem Kategorileri');
     NAV_GROUPS.forEach((grp) => {
       const wrap = el('div');
-      wrap.appendChild(el('div', 'sm-group-title', grp.title));
+      const gTitle = el('div', 'sm-group-title', (smLang() === 'en' && NAV_LABELS_EN[grp.title]) || grp.title);
+      gTitle.dataset.grpKey = grp.title;
+      wrap.appendChild(gTitle);
       const list = el('div', 'sm-group-items');
       grp.items.forEach((it) => {
         const b = el('button', 'sm-nav-btn');
         b.type = 'button';
         b.dataset.tab = it.id;
-        b.append(svgIcon(it.icon, 15), document.createTextNode(it.label));
+        b.dataset.labelTr = it.label;
+        b.append(svgIcon(it.icon, 15), document.createTextNode((smLang() === 'en' && NAV_LABELS_EN[it.id]) || it.label));
         b.addEventListener('click', () => selectTab(it.id));
         list.appendChild(b);
       });
@@ -1376,7 +1437,9 @@
     const pane = el('div', 'sm-pane');
     pane.id = 'smPane';
     const foot = el('div', 'sm-foot');
-    foot.appendChild(el('span', '', 'Son Değişim Kaydı'));
+    const footLbl = el('span', '', smLang() === 'en' ? 'Last Change Log' : 'Son Değişim Kaydı');
+    footLbl.id = 'smFootLbl';
+    foot.appendChild(footLbl);
     const footRight = el('span', 'sm-foot-right');
     footRight.id = 'smFootRight';
     foot.appendChild(footRight);
@@ -1422,9 +1485,10 @@
     if (CFG_TAB_MAP[tab]) {
       parkSettingsView();
       pane.replaceChildren();
-      if (TAB_GUIDES[tab]) pane.appendChild(el('div', 'sm-guide', TAB_GUIDES[tab]));
+      const gTxt = getGuideText(tab);
+      if (gTxt) pane.appendChild(el('div', 'sm-guide', gTxt));
       mountClassicSettings(pane, CFG_TAB_MAP[tab]);
-      updateFooter('Ayarlar yüklendi');
+      updateFooter(smLang() === 'en' ? 'Settings loaded' : 'Ayarlar yüklendi');
       return;
     }
     parkSettingsView();
@@ -1447,11 +1511,59 @@
     if (bg) bg.classList.remove('open');
   }
 
+  function refreshSistemModalLang() {
+    const bg = document.getElementById('sistemModal');
+    if (!bg) return;
+    const en = smLang() === 'en';
+    const titleEl = bg.querySelector('.sm-hdr-title');
+    if (titleEl && titleEl.lastChild) titleEl.lastChild.textContent = en ? 'System & Tools' : 'Sistem & Araçlar';
+    const closeBtn = bg.querySelector('.sm-close');
+    if (closeBtn) closeBtn.setAttribute('aria-label', en ? 'Close' : 'Kapat');
+    bg.querySelectorAll('.sm-group-title[data-grp-key]').forEach((g) => {
+      const k = g.dataset.grpKey;
+      g.textContent = (en && NAV_LABELS_EN[k]) || k;
+    });
+    bg.querySelectorAll('.sm-nav-btn[data-tab]').forEach((b) => {
+      const k = b.dataset.tab;
+      const tr = b.dataset.labelTr || b.textContent;
+      if (b.lastChild) b.lastChild.textContent = (en && NAV_LABELS_EN[k]) || tr;
+    });
+    const footLbl = document.getElementById('smFootLbl');
+    if (footLbl) footLbl.textContent = en ? 'Last Change Log' : 'Son Değişim Kaydı';
+    const guideEl = bg.querySelector('#smPane > .sm-guide');
+    if (guideEl) guideEl.textContent = getGuideText(activeTab);
+  }
+
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      const bg = document.getElementById('sistemModal');
-      if (bg && bg.classList.contains('open')) closeSistemModal();
+    if (e.key !== 'Escape') return;
+    // Close open custom select dropdowns before closing modals
+    const openSelectMenus = document.querySelectorAll('.cselect-menu.open, .cselect-btn.open, .cselect.open');
+    if (openSelectMenus.length > 0) {
+      openSelectMenus.forEach((n) => n.classList.remove('open'));
+      return;
     }
+    const ob = document.getElementById('obModalBg');
+    const sd = document.getElementById('studioDialogBg');
+    const tr = document.getElementById('trelloModal');
+    const ag = document.getElementById('agentManagerModal');
+    if (sd && sd.classList.contains('open')) {
+      if (typeof window._resolveStudioDialog === 'function') window._resolveStudioDialog(false);
+      return;
+    }
+    if (ob && ob.classList.contains('open')) {
+      if (typeof window.closeObModal === 'function') window.closeObModal();
+      return;
+    }
+    if (tr && tr.classList.contains('open')) {
+      if (typeof window.closeTrelloModal === 'function') window.closeTrelloModal();
+      return;
+    }
+    if (ag && ag.classList.contains('open')) {
+      if (typeof window.closeAgentManagerModal === 'function') window.closeAgentManagerModal();
+      return;
+    }
+    const bg = document.getElementById('sistemModal');
+    if (bg && bg.classList.contains('open')) closeSistemModal();
   });
 
   function wireEntryPoints() {
@@ -1461,6 +1573,7 @@
     }
     window.openSistemModal = openSistemModal;
     window.closeSistemModal = closeSistemModal;
+    window.refreshSistemModalLang = refreshSistemModalLang;
     window.openSettingsModal = () => openSistemModal('cfg_general');
     window.openRuntimeModal = (t) => openSistemModal(LEGACY_MAP[t] || 'routines');
     window.openExtModal = (t) => openSistemModal(LEGACY_MAP[t] || 'memory');
