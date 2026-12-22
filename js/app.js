@@ -7980,7 +7980,16 @@
         fetch('/api/peer/refresh', { method: 'POST', body: '{}' }).then(() => loadPeerMeshStatus(true)).catch(() => {});
       }
     }, 30000);
-    setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) refresh(); }, 20000);
+    let _lastTeleRefresh = 0;
+    setInterval(() => {
+      if (document.hidden || (typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) return;
+      const isLiveDash = (activeView === 'overview' || activeView === 'workspace');
+      const now = Date.now();
+      if (isLiveDash || (now - _lastTeleRefresh >= 20000)) {
+        _lastTeleRefresh = now;
+        refresh();
+      }
+    }, 3000);
     setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) fetchUsageData(true); }, 60000);
     setInterval(() => { if (!document.hidden && !(typeof IS_DOCK_MODE !== 'undefined' && IS_DOCK_MODE)) loadAgents(); }, 15000);
     setInterval(() => {
