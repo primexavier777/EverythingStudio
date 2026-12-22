@@ -86,7 +86,7 @@
 
   let activeTab = 'models';
   let lastLatencyMs = 0;
-  let lastNote = 'Birincil düğüm doğrulandı';
+  let lastNote = 'Hazır';
   let cache = {};
   let statusMsg = '';
 
@@ -506,10 +506,17 @@
     if (activeTab === 'models') {
       const fo = cache.failover || {};
       const settings = cache.settings || {};
-      const primary = settings.plannerModel || settings.model || 'Ternary-Bonsai 2.5 27B (Q2_0 MTP)';
+      const primary = settings.plannerModel || settings.model || '';
+      const hasPrimary = Boolean(primary || settings.localAiUrl);
+      const primaryLabel = primary || 'Yapılandırılmadı';
+      let primaryPill = 'Yerel / API';
+      if (settings.localAiUrl) {
+        try { primaryPill = new URL(settings.localAiUrl).host || 'Yerel Sunucu'; }
+        catch { primaryPill = 'Yerel Sunucu'; }
+      }
       const chain = Array.isArray(fo.fallbackChain) && fo.fallbackChain.length
         ? fo.fallbackChain
-        : [fo.fallbackModel || 'freellmapi/auto'];
+        : (fo.fallbackModel ? [fo.fallbackModel] : []);
 
       pane.appendChild(el('h2', 'sm-h1', 'Modeller & Failover'));
       const subRow = el('div', 'sm-sub-row');
@@ -526,14 +533,14 @@
       const r1 = el('div', 'sm-row');
       r1.appendChild(el('div', 'sm-row-label', 'Birincil Model'));
       const r1v = el('div', 'sm-row-val');
-      r1v.append(document.createTextNode(primary), el('span', 'sm-pill', 'Yan PC · 12 GB VRAM'));
-      r1.append(r1v, makeStatus('Bağlı', 'green'));
+      r1v.append(document.createTextNode(primaryLabel), el('span', 'sm-pill', primaryPill));
+      r1.append(r1v, makeStatus(hasPrimary ? 'Yapılandırıldı' : 'Bağlı değil', hasPrimary ? 'green' : 'amber'));
       pane.appendChild(r1);
 
       const r2 = el('div', 'sm-row');
       r2.appendChild(el('div', 'sm-row-label', 'Yedek 1'));
       const r2v = el('div', 'sm-row-val');
-      r2v.append(document.createTextNode(chain[0] || 'Gemini 2.5 Flash'), el('span', 'sm-pill', 'API'));
+      r2v.append(document.createTextNode(chain[0] || 'Tanımlı değil'), el('span', 'sm-pill', 'API'));
       r2.append(r2v, makeToggle(fo.fallbackEnabled !== false, 'Yedek 1 failover', async (val) => {
         await apiPost('/api/studio/settings', { fallbackEnabled: val }).catch(() => {});
         updateFooter(val ? 'Failover yedek etkinleştirildi' : 'Failover yedek kapatıldı');
@@ -543,8 +550,8 @@
       const r3 = el('div', 'sm-row');
       r3.appendChild(el('div', 'sm-row-label', 'Yedek 2'));
       const r3v = el('div', 'sm-row-val');
-      r3v.append(document.createTextNode(chain[1] || 'FreeLLMAPI Havuzu'), el('span', 'sm-pill', 'Fallback'));
-      r3.append(r3v, makeToggle(true, 'Yedek 2 failover', () => updateFooter('Yedek havuz tercihi güncellendi')));
+      r3v.append(document.createTextNode(chain[1] || 'Tanımlı değil'), el('span', 'sm-pill', 'Fallback'));
+      r3.append(r3v, makeToggle(Boolean(chain[1]), 'Yedek 2 failover', () => updateFooter('Yedek havuz tercihi güncellendi')));
       pane.appendChild(r3);
 
       const r4 = el('div', 'sm-row');
