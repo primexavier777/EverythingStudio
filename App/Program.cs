@@ -252,10 +252,10 @@ static class Program
                 var curPid = Process.GetCurrentProcess().Id;
                 for (int i = 0; i < 25; i++)
                 {
-                    if (!Process.GetProcessesByName("EverythingStudio").Any(p => p.Id != curPid)) break;
+                    if (!Process.GetProcessesByName("MetaNova").Any(p => p.Id != curPid)) break;
                     Thread.Sleep(80);
                 }
-                foreach (var oldP in Process.GetProcessesByName("EverythingStudio"))
+                foreach (var oldP in Process.GetProcessesByName("MetaNova"))
                 {
                     if (oldP.Id == curPid) continue;
                     try { oldP.Kill(entireProcessTree: true); } catch { }
@@ -1004,7 +1004,7 @@ static class Program
             if (!File.Exists(script))
             {
                 MessageBox.Show(
-                    "server.py bulunamadı!\n\nEverythingStudio.exe tek başına çalışmaz; core klasöründeki dosyalarla birlikte çalıştırılmalıdır.",
+                    "server.py bulunamadı!\n\nMetaNova.exe tek başına çalışmaz; core klasöründeki dosyalarla birlikte çalıştırılmalıdır.",
                     "MetaNova",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);

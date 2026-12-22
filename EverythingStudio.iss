@@ -2,7 +2,7 @@
 #define MyAppName "MetaNova"
 #define MyAppVersion "1.0.21"
 #define MyAppPublisher "MetaNova"
-#define MyAppExeName "EverythingStudio.exe"
+#define MyAppExeName "MetaNova.exe"
 
 [Setup]
 AppId={{E7A3C1D4-8B52-4F19-A6E0-4D2C9F8B1A77}
@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=D:\EverythingStudio\dist
-OutputBaseFilename=EverythingStudio-Setup
+OutputBaseFilename=MetaNova-Setup
 SetupIconFile=D:\EverythingStudio\App\extreme_studio_v7.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/fast
@@ -31,7 +31,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Masaustu kabugu (WebView2 + WinForms)
-Source: "D:\EverythingStudio\App\publish\EverythingStudio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\App\publish\MetaNova.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Python backend & kopruler
 Source: "D:\EverythingStudio\server.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\studio_tools.py"; DestDir: "{app}"; Flags: ignoreversion

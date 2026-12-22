@@ -5,10 +5,13 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <AssemblyName>EverythingStudio</AssemblyName>
+    <AssemblyName>MetaNova</AssemblyName>
     <AssemblyTitle>MetaNova</AssemblyTitle>
     <Product>MetaNova</Product>
     <Description>MetaNova</Description>
+    <FileVersion>1.0.21.0</FileVersion>
+    <AssemblyVersion>1.0.21.0</AssemblyVersion>
+    <InformationalVersion>1.0.21</InformationalVersion>
     <ApplicationIcon>extreme_studio_v7.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
