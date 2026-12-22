@@ -1547,6 +1547,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "p2p": peer_mesh.stop_p2p()})
             elif path == "/api/update/apply":
                 self.send_json(updater.apply_update())
+            elif path == "/api/update/restart":
+                _ = self.read_body()
+                self.send_json({"ok": True, "restarting": True})
+                def _do_restart():
+                    try:
+                        srv_script = os.path.abspath(__file__)
+                        flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+                        subprocess.Popen([sys.executable, "-u", srv_script], cwd=os.path.dirname(srv_script), creationflags=flags, close_fds=True)
+                    except Exception:
+                        pass
+                    os._exit(0)
+                threading.Timer(0.6, _do_restart).start()
             elif path == "/api/peer/token/regen":
                 self.send_json({"ok": True, "token": peer_mesh.regenerate_peer_token()})
             elif path == "/api/peer/share-settings":

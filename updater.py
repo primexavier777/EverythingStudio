@@ -24,6 +24,7 @@ MANAGED_FILES = [
     "js/runtime.js",
     "js/openbot_ext.js",
     "js/voice.js",
+    "js/vendor/model-viewer.min.js",
     "server.py",
     "peer_mesh.py",
     "studio_tools.py",

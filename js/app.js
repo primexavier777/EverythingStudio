@@ -5568,6 +5568,9 @@
         const connected = builtIns.filter(p => p.connected && matchQ(p.name + ' ' + p.summary));
         const others = builtIns.filter(p => !p.connected && matchQ(p.name + ' ' + p.summary));
         const cpNames = cps.map(c => c.name || c.id).join(', ');
+        const cpTotalModels = cps.reduce((sum, c) => sum + (Array.isArray(c.models) ? c.models.length : 0), 0);
+        const cpBadgeCls = !cps.length ? 'muted' : (cpTotalModels > 0 ? 'ok' : 'warn');
+        const cpBadgeTxt = !cps.length ? 'Eklenmedi' : `${cps.length} uç nokta · ${cpTotalModels} model`;
         const customRow = `
           <button class="ob-nav-row" onclick="settingsApiRoute='custom';renderSettings()">
             <div class="ob-nav-left">
@@ -5578,7 +5581,7 @@
               </div>
             </div>
             <div class="ob-nav-right">
-              <span class="ob-badge ${cps.length ? 'ok' : 'muted'}">${cps.length ? cps.length + ' uç nokta' : 'Eklenmedi'}</span>
+              <span class="ob-badge ${cpBadgeCls}">${cpBadgeTxt}</span>
               <span style="color:var(--muted);font-size:16px">›</span>
             </div>
           </button>`;
@@ -6183,7 +6186,14 @@
           obFoundSelected = new Set(d.models.map(m => m.id));
           renderCustomProviderDialog();
         } else {
-          if (msg) { msg.style.color = '#FBBF24'; msg.textContent = res.error ? `Hata: ${res.error}` : 'Uç nokta model listelemedi. Elle ekleyebilirsin.'; }
+          const rawErr = String(res.error || '');
+          let friendly = rawErr ? `Hata: ${rawErr}` : 'Uç nokta model listelemedi. Elle ekleyebilirsin.';
+          if (/10061|refused|reddet/i.test(rawErr)) {
+            friendly = 'Bağlantı reddedildi: Bionic / LM Studio sunucusunun açık olduğundan ve Base URL/portun doğru olduğundan emin ol.';
+          } else if (/timed out|timeout|10060/i.test(rawErr)) {
+            friendly = 'Zaman aşımı: Hedef bilgisayara ulaşılamıyor (IP, port veya güvenlik duvarını kontrol et).';
+          }
+          if (msg) { msg.style.color = '#FBBF24'; msg.textContent = friendly; }
         }
       } catch (e) {
         if (msg) { msg.style.color = '#FCA5A5'; msg.textContent = e.message; }
@@ -7147,7 +7157,20 @@
             const newVer = ad.version || d.remoteVersion;
             appUpdateState = { ...d, hasUpdate: false, appliedVersion: newVer };
             _showUpdateBanner(newVer);
-            if (typeof showToast === 'function') showToast(`✨ v${newVer} güncellendi — yeniden başlatınca aktif olur`, 6000);
+            if (ad.mode === 'hot') {
+              if (typeof showToast === 'function') showToast(`✨ v${newVer} yüklendi — uygulama otomatik yeniden başlatılıyor…`, 4500);
+              try { await fetch('/api/update/restart', { method: 'POST', body: '{}' }); } catch {}
+              const waitReload = (tries = 0) => {
+                if (tries > 20) { location.reload(); return; }
+                fetch('/api/studio/settings?_=' + Date.now()).then(rr => {
+                  if (rr.ok) location.reload();
+                  else setTimeout(() => waitReload(tries + 1), 600);
+                }).catch(() => setTimeout(() => waitReload(tries + 1), 600));
+              };
+              setTimeout(() => waitReload(0), 1200);
+            } else {
+              if (typeof showToast === 'function') showToast(`✨ v${newVer} kurulumu başlatıldı — otomatik yeniden başlatılacak…`, 6000);
+            }
           }
           _appUpdateApplying = false;
         }
