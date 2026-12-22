@@ -336,13 +336,194 @@ def tool_read_file(path, start_line=1, end_line=160):
     return {"ok": True, "path": ap, "totalLines": len(lines), "start": s, "end": e, "content": snippet[:12000]}
 
 
+_BACKUP_DIR = os.path.join(BASE_DIR, ".metanova_backups")
+_MAX_BACKUPS = 50
+
+
+def _backup_file(ap):
+    """Create a timestamped backup before modifying an existing file."""
+    if not os.path.isfile(ap):
+        return None
+    os.makedirs(_BACKUP_DIR, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    safe_base = os.path.basename(ap)
+    bname = f"{ts}_{int(time.time() * 1000) % 1000:03d}_{safe_base}.bak"
+    bpath = os.path.join(_BACKUP_DIR, bname)
+    with open(ap, "rb") as src, open(bpath, "wb") as dst:
+        dst.write(src.read())
+    # Prune old backups beyond _MAX_BACKUPS
+    try:
+        entries = [
+            os.path.join(_BACKUP_DIR, f)
+            for f in os.listdir(_BACKUP_DIR)
+            if f.endswith(".bak")
+        ]
+        if len(entries) > _MAX_BACKUPS:
+            entries.sort(key=lambda p: os.path.getmtime(p))
+            for old in entries[: len(entries) - _MAX_BACKUPS]:
+                try:
+                    os.remove(old)
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return bpath
+
+
+def _verify_file_syntax(ap):
+    """Run fast syntax check for JS, Python, and JSON files."""
+    ext = os.path.splitext(ap)[1].lower()
+    if ext in (".js", ".mjs", ".cjs"):
+        try:
+            r = subprocess.run(
+                ["node", "--check", ap],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=12,
+            )
+            if r.returncode != 0:
+                return False, (r.stderr or r.stdout or "JS sözdizimi hatası").strip()[:1200]
+            return True, "node --check OK"
+        except FileNotFoundError:
+            return True, "node bulunamadı (kontrol atlandı)"
+    if ext == ".py":
+        r = subprocess.run(
+            ["python", "-m", "py_compile", ap],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=12,
+        )
+        if r.returncode != 0:
+            return False, (r.stderr or r.stdout or "Python sözdizimi hatası").strip()[:1200]
+        return True, "py_compile OK"
+    if ext == ".json":
+        try:
+            with open(ap, "r", encoding="utf-8") as f:
+                json.load(f)
+            return True, "JSON OK"
+        except Exception as e:
+            return False, f"JSON hatası: {e}"
+    return True, "Doğrulama gerekmiyor"
+
+
 def tool_write_file(path, content, append=False):
     ap = _check_path(path)
     os.makedirs(os.path.dirname(ap), exist_ok=True)
+    bpath = _backup_file(ap)
     mode = "a" if append else "w"
     with open(ap, mode, encoding="utf-8") as f:
         f.write(content or "")
-    return {"ok": True, "path": ap, "bytes": len((content or "").encode("utf-8"))}
+    ok_syn, syn_msg = _verify_file_syntax(ap)
+    if not ok_syn and bpath and os.path.isfile(bpath):
+        with open(bpath, "rb") as src, open(ap, "wb") as dst:
+            dst.write(src.read())
+        return {
+            "ok": False,
+            "path": ap,
+            "rolledBack": True,
+            "backupPath": bpath,
+            "error": f"Sözdizimi hatası nedeniyle değişiklik otomatik geri alındı: {syn_msg}",
+        }
+    return {
+        "ok": True,
+        "path": ap,
+        "bytes": len((content or "").encode("utf-8")),
+        "backupPath": bpath,
+        "verified": ok_syn,
+        "verifyMsg": syn_msg,
+    }
+
+
+def tool_edit_file(path, target, replacement, replace_all=False):
+    """Safely patch an existing file with backup, syntax verification, and auto-rollback."""
+    ap = _check_path(path)
+    if not os.path.isfile(ap):
+        return {"ok": False, "error": f"Dosya bulunamadı: {ap}"}
+    if target is None or target == "":
+        return {"ok": False, "error": "target boş olamaz."}
+    with open(ap, "r", encoding="utf-8") as f:
+        src = f.read()
+    count = src.count(target)
+    if count == 0:
+        return {"ok": False, "path": ap, "error": "target metni dosyada bulunamadı (birebir eşleşme gerekir)."}
+    if count > 1 and not replace_all:
+        return {
+            "ok": False,
+            "path": ap,
+            "matchCount": count,
+            "error": f"target metni {count} yerde eşleşti. Daha fazla çevre satırı ver veya replace_all=true kullan.",
+        }
+    bpath = _backup_file(ap)
+    new_src = src.replace(target, replacement or "") if replace_all else src.replace(target, replacement or "", 1)
+    with open(ap, "w", encoding="utf-8") as f:
+        f.write(new_src)
+    ok_syn, syn_msg = _verify_file_syntax(ap)
+    if not ok_syn and bpath and os.path.isfile(bpath):
+        with open(bpath, "rb") as src_b, open(ap, "wb") as dst_b:
+            dst_b.write(src_b.read())
+        return {
+            "ok": False,
+            "path": ap,
+            "rolledBack": True,
+            "backupPath": bpath,
+            "error": f"Sözdizimi hatası nedeniyle değişiklik otomatik geri alındı: {syn_msg}",
+        }
+    return {
+        "ok": True,
+        "path": ap,
+        "replacedCount": count if replace_all else 1,
+        "backupPath": bpath,
+        "verified": ok_syn,
+        "verifyMsg": syn_msg,
+    }
+
+
+def tool_list_backups(path=None):
+    """List recent backups created by edit_file/write_file."""
+    if not os.path.isdir(_BACKUP_DIR):
+        return {"ok": True, "backups": []}
+    base_filter = os.path.basename(str(path)).lower() if path else ""
+    items = []
+    for fname in os.listdir(_BACKUP_DIR):
+        if not fname.endswith(".bak"):
+            continue
+        if base_filter and base_filter not in fname.lower():
+            continue
+        fp = os.path.join(_BACKUP_DIR, fname)
+        try:
+            st = os.stat(fp)
+            items.append({
+                "name": fname,
+                "path": fp,
+                "sizeBytes": st.st_size,
+                "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime)),
+                "_ts": st.st_mtime,
+            })
+        except OSError:
+            continue
+    items.sort(key=lambda x: x["_ts"], reverse=True)
+    for it in items:
+        it.pop("_ts", None)
+    return {"ok": True, "backups": items[:25]}
+
+
+def tool_rollback_file(path, backup_path=None):
+    """Restore a file from an explicit backup_path or its most recent backup."""
+    ap = _check_path(path)
+    chosen = None
+    if backup_path:
+        bp = os.path.abspath(str(backup_path))
+        broot = os.path.abspath(_BACKUP_DIR)
+        if os.path.commonpath([broot.lower(), bp.lower()]) == broot.lower() and os.path.isfile(bp):
+            chosen = bp
+        else:
+            return {"ok": False, "error": "Geçersiz yedek yolu (yalnızca .metanova_backups içinden geri alınabilir)."}
+    else:
+        listing = tool_list_backups(ap).get("backups", [])
+        if listing:
+            chosen = listing[0]["path"]
+    if not chosen:
+        return {"ok": False, "path": ap, "error": "Bu dosya için kayıtlı yedek bulunamadı."}
+    with open(chosen, "rb") as src, open(ap, "wb") as dst:
+        dst.write(src.read())
+    ok_syn, syn_msg = _verify_file_syntax(ap)
+    return {"ok": True, "path": ap, "restoredFrom": chosen, "verified": ok_syn, "verifyMsg": syn_msg}
 
 
 _DANGEROUS_CMD_RE = re.compile(
@@ -1018,7 +1199,7 @@ STUDIO_TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "write_file",
-            "description": "Belirtilen dosyaya içerik yazar veya ekler.",
+            "description": "Yeni dosya oluşturur veya belirtilen dosyaya içerik yazar. Mevcut dosyalarda önce otomatik yedek alır; JS/PY/JSON sözdizimi bozuksa otomatik geri alır. Büyük/mevcut dosyalarda edit_file tercih et.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1027,6 +1208,49 @@ STUDIO_TOOL_SCHEMAS = [
                     "append": {"type": "boolean"},
                 },
                 "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_file",
+            "description": "Mevcut bir dosyada yalnızca hedef (target) bloğu replacement ile güvenli şekilde değiştirir. Değişiklikten önce otomatik yedek alır, ardından JS/PY/JSON sözdizimi doğrulaması yapar; hata varsa değişikliği otomatik geri alır.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "target": {"type": "string"},
+                    "replacement": {"type": "string"},
+                    "replace_all": {"type": "boolean"},
+                },
+                "required": ["path", "target", "replacement"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_backups",
+            "description": "edit_file / write_file tarafından .metanova_backups altına alınan son yedekleri listeler.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "rollback_file",
+            "description": "Bir dosyayı belirtilen yedekten (veya en son yedeğinden) geri yükler.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "backup_path": {"type": "string"},
+                },
+                "required": ["path"],
             },
         },
     },
@@ -2728,6 +2952,12 @@ def execute_tool(name, args):
             return tool_read_file(args["path"], args.get("start_line", 1), args.get("end_line", 160))
         if name == "write_file":
             return tool_write_file(args["path"], args.get("content", ""), bool(args.get("append", False)))
+        if name == "edit_file":
+            return tool_edit_file(args["path"], args.get("target", ""), args.get("replacement", ""), bool(args.get("replace_all", False)))
+        if name == "list_backups":
+            return tool_list_backups(args.get("path"))
+        if name == "rollback_file":
+            return tool_rollback_file(args["path"], args.get("backup_path"))
         if name == "run_command":
             return tool_run_command(args["command"])
         if name == "app_control":

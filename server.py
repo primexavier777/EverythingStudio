@@ -847,7 +847,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if os.path.commonpath([mod_root, fpath]) == mod_root and os.path.isfile(fpath):
                     with open(fpath, "rb") as f:
                         data = f.read()
-                    ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
+                    ext_low = os.path.splitext(fpath)[1].lower()
+                    if ext_low == ".glb":
+                        ctype = "model/gltf-binary"
+                    elif ext_low == ".gltf":
+                        ctype = "model/gltf+json"
+                    else:
+                        ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
                     self.send_bytes(data, ctype, extra_headers={"Cache-Control": "public, max-age=300"})
                 else:
                     self.send_bytes(b"Not found", "text/plain", status=404)
@@ -883,7 +889,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if fpath and is_allowed and os.path.isfile(fpath):
                     with open(fpath, "rb") as f:
                         data = f.read()
-                    ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
+                    ext_low = os.path.splitext(fpath)[1].lower()
+                    if ext_low == ".glb":
+                        ctype = "model/gltf-binary"
+                    elif ext_low == ".gltf":
+                        ctype = "model/gltf+json"
+                    else:
+                        ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
                     self.send_bytes(data, ctype, extra_headers={"Cache-Control": "public, max-age=300"})
                 else:
                     self.send_bytes(b"Not found", "text/plain", status=404)

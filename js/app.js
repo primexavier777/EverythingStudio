@@ -364,14 +364,72 @@
 
     const ICO_TRASH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`;
 
+    let _curModel3dPath = '';
+    function openModel3dViewer(url, name, path, posterUrl) {
+      const modal = document.getElementById('model3dModal');
+      const stage = document.getElementById('model3dStage');
+      const title = document.getElementById('model3dTitle');
+      const rotBtn = document.getElementById('model3dRotBtn');
+      if (!modal || !stage || !url) return;
+      _curModel3dPath = path || '';
+      if (title) title.textContent = name || '3D Model';
+      if (rotBtn) rotBtn.classList.add('active');
+      const posterAttr = posterUrl ? `poster="${esc(posterUrl)}"` : '';
+      stage.innerHTML = `<model-viewer id="activeModelViewer" src="${esc(url)}" ${posterAttr} alt="${esc(name || '3D Model')}" camera-controls touch-action="pan-y" auto-rotate auto-rotate-delay="400" rotation-per-second="22deg" shadow-intensity="1.15" exposure="1.05" environment-image="neutral" interaction-prompt="auto"></model-viewer>`;
+      modal.classList.add('open');
+    }
+    function closeModel3dViewer() {
+      const modal = document.getElementById('model3dModal');
+      const stage = document.getElementById('model3dStage');
+      if (modal) modal.classList.remove('open');
+      if (stage) stage.innerHTML = '';
+      _curModel3dPath = '';
+    }
+    function toggleModel3dRotate() {
+      const mv = document.getElementById('activeModelViewer');
+      const btn = document.getElementById('model3dRotBtn');
+      if (!mv) return;
+      if (mv.hasAttribute('auto-rotate')) {
+        mv.removeAttribute('auto-rotate');
+        if (btn) btn.classList.remove('active');
+      } else {
+        mv.setAttribute('auto-rotate', '');
+        if (btn) btn.classList.add('active');
+      }
+    }
+    function resetModel3dCamera() {
+      const mv = document.getElementById('activeModelViewer');
+      if (!mv) return;
+      mv.cameraOrbit = 'auto auto auto';
+      mv.cameraTarget = 'auto auto auto';
+      mv.fieldOfView = 'auto';
+      if (typeof mv.jumpCameraToGoal === 'function') mv.jumpCameraToGoal();
+    }
+    function openCurrentModel3dFolder() {
+      if (_curModel3dPath && typeof openVaultItem === 'function') openVaultItem(_curModel3dPath, 'folder');
+    }
+    window.openModel3dViewer = openModel3dViewer;
+    window.closeModel3dViewer = closeModel3dViewer;
+    window.toggleModel3dRotate = toggleModel3dRotate;
+    window.resetModel3dCamera = resetModel3dCamera;
+    window.openCurrentModel3dFolder = openCurrentModel3dFolder;
+
     function renderVaultModelCard(m) {
       const pEsc = esc(m.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const projEsc = esc(m.project).replace(/'/g, "\\'");
+      const is3dLive = (m.ext === 'GLB' || m.ext === 'GLTF') && !!m.url;
+      const uEsc = esc(m.url || '').replace(/'/g, "\\'");
+      const nEsc = esc(m.name || '').replace(/'/g, "\\'");
+      const prevEsc = esc(m.previewUrl || '').replace(/'/g, "\\'");
+      const thumbClick = is3dLive
+        ? `onclick="openModel3dViewer('${uEsc}','${nEsc}','${pEsc}','${prevEsc}')"`
+        : (m.previewUrl ? `onclick="openLightbox('${prevEsc}','${nEsc}')"` : '');
       return `
         <article class="vk-card ${m.isApproved ? 'approved' : ''}">
-          <div class="vk-thumb ${m.previewUrl ? 'clickable' : ''}" ${m.previewUrl ? `onclick="openLightbox('${esc(m.previewUrl)}','${esc(m.name)}')"` : ''}>
+          <div class="vk-thumb ${(is3dLive || m.previewUrl) ? 'clickable' : ''}" ${thumbClick}>
             ${m.previewUrl ? `<img src="${esc(m.previewUrl)}" alt="${esc(m.name)}">` : `<div class="vk-thumb-glyph">${VK_ICO.cube}</div>`}
             <span class="vk-ext-badge ${m.isApproved ? 'is-ok' : ''}">${m.isApproved ? '★ ' : ''}${esc(m.ext || '3D')}</span>
+            ${is3dLive ? `<span class="vk-3d-pill">↻ 3D Döndür</span>` : ''}
             <button type="button" class="vk-trash-btn" onclick="event.stopPropagation();trashVaultItem('${pEsc}','${projEsc}')" title="Çöp Kutusuna At (10 gün saklanır)">${ICO_TRASH}</button>
           </div>
           <div class="vk-body">
@@ -382,6 +440,7 @@
             </div>
             <div class="vk-actions">
               <button type="button" class="vk-btn ${m.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${m.isApproved ? 'true' : 'false'})">${m.isApproved ? VK_ICO.starFill : VK_ICO.star}${m.isApproved ? 'Onaylı' : 'Onayla'}</button>
+              ${is3dLive ? `<button type="button" class="vk-btn primary" onclick="openModel3dViewer('${uEsc}','${nEsc}','${pEsc}','${prevEsc}')">3D</button>` : ''}
               ${m.ext === 'BLEND' ? `<button type="button" class="vk-btn primary" onclick="openVaultItem('${pEsc}','blender')">Blender</button>` : ''}
               <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
             </div>
@@ -940,10 +999,10 @@
                 </linearGradient>
               </defs>
               ${freeOn ? `
-                <path d="M 10 142 L 62 142" class="tfr-wire on"/>
-                <path d="M 244 142 L 298 142" class="tfr-wire on"/>
-                <path d="M 244 142 L 298 142" class="tfr-wire-pulse"/>
-                ${tfrNode('freellmapi', 62, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', true, 'CANLI')}
+                <path d="M 24 142 L 82 142" class="tfr-wire on"/>
+                <path d="M 264 142 L 298 142" class="tfr-wire on"/>
+                <path d="M 264 142 L 298 142" class="tfr-wire-pulse"/>
+                ${tfrNode('freellmapi', 82, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', true, 'CANLI')}
               ` : ''}
               ${tfrNode('metanova', 298, 92, 182, 100, 'MetaNova', 'MODEL', activeModelShort.slice(0, 18), 'PORT', ':4173', metaOn, 'ÇEKİRDEK')}
               ${blenOn ? `
@@ -995,8 +1054,8 @@
                           ? `<button type="button" class="tfr-btn" onclick="switchView('chat')">SOHBETE GİT</button>`
                           : dSel.isAgents
                             ? `<button type="button" class="tfr-btn" onclick="switchView('overview')">GÖREV MERKEZİ</button>`
-                            : `<button type="button" class="tfr-btn" onclick="activeSettingsCat='localapps';openSettingsModal()">ARAÇLAR</button>`}
-                      <button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="activeSettingsCat='localapps';openSettingsModal()">TÜM LOCAL ARAÇLAR</button>
+                            : `<button type="button" class="tfr-btn" onclick="openSistemModal('cfg_localapps')">ARAÇLAR</button>`}
+                      <button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="openSistemModal('cfg_localapps')">TÜM LOCAL ARAÇLAR</button>
                     `}
                 </div>
               </aside>
@@ -1184,7 +1243,7 @@
         <header class="vk-hdr">
           <div class="vk-title">
             <span class="vk-dot"></span>
-            <span>STÜDYO</span><span style="color:#475569">//</span><span style="color:#6EE7B7">ÜRETİM KASASI</span>
+            <span>METANOVA</span><span style="color:#475569">//</span><span style="color:#6EE7B7">${t('tb_vault')}</span>
           </div>
           <div class="vk-controls">
             <div class="vk-search-wrap">
@@ -3275,6 +3334,11 @@
           ? studioSettings.defaultModel
           : (availableModels[0] || 'gemini-api/gemini-3.5-flash');
       }
+      if (curModel.startsWith('local/') && Array.isArray(localDetectedModels) && !localDetectedModels.some(lm => ('local/' + lm.name) === curModel)) {
+        curModel = (typeof studioSettings !== 'undefined' && studioSettings.defaultModel && !String(studioSettings.defaultModel).startsWith('local/'))
+          ? studioSettings.defaultModel
+          : (availableModels.find(m => !m.startsWith('local/')) || 'gemini-api/gemini-3.5-flash');
+      }
       if (cur) cur.model = curModel;
 
       const meta = resolveModelMeta(curModel);
@@ -5351,7 +5415,7 @@
       const kCount = getProviderKeySlots('gemini-api').length;
       const furl = (studioSettings.freellmUrl || 'http://127.0.0.1:3001/v1/chat/completions').trim();
       const locCount = Array.isArray(localDetectedModels) ? localDetectedModels.length : 0;
-      const locOn = !!studioSettings.localAiEnabled || locCount > 0;
+      const locOn = locCount > 0;
       const pk = (studioSettings.providerKeys && typeof studioSettings.providerKeys === 'object') ? studioSettings.providerKeys : {};
       const hasPk = (id) => getProviderKeySlots(id).length > 0;
       return [
@@ -5484,7 +5548,9 @@
           name: 'Yerel AI (Ollama / LM Studio)',
           icon: 'fallback',
           connected: locOn,
-          summary: locCount > 0 ? `${locCount} yerel model algılandı • ${studioSettings.localAiUrl || ''}` : 'Ollama (:11434) veya LM Studio (:1234)',
+          summary: locCount > 0
+            ? `${locCount} yerel model algılandı • ${studioSettings.localAiUrl || ''}`
+            : (studioSettings.localAiUrl ? `Son URL kapalı: ${studioSettings.localAiUrl}` : 'Ollama (:11434) veya LM Studio (:1234)'),
           badge: locCount > 0 ? { cls: 'ok', text: `${locCount} Model` } : { cls: 'muted', text: 'Kapalı' },
           models: (Array.isArray(localDetectedModels) ? localDetectedModels : []).map(m => ({ id: 'local/' + m.name, name: `${m.provider} • ${m.name}` }))
         }
@@ -5505,7 +5571,7 @@
         const customRow = `
           <button class="ob-nav-row" onclick="settingsApiRoute='custom';renderSettings()">
             <div class="ob-nav-left">
-              <div class="ob-ico-box">⚙</div>
+              <div class="ob-ico-box" data-prov="custom">⚙</div>
               <div>
                 <div class="ob-nav-title">Özel Sağlayıcılar (Custom Provider)</div>
                 <div class="ob-nav-sub">${cps.length ? esc(cpNames) : 'Kendi OpenAI-uyumlu uç noktan (OpenRouter, DeepSeek, Groq...)'}</div>
@@ -5577,7 +5643,7 @@
             ${connected.map(p => `
               <button class="ob-nav-row" onclick="settingsApiModelQuery='';settingsApiRoute='provider:${p.id}';renderSettings()">
                 <div class="ob-nav-left">
-                  <div class="ob-ico-box">${obProviderIconHtml(p)}</div>
+                  <div class="ob-ico-box" data-prov="${esc(p.id)}">${obProviderIconHtml(p)}</div>
                   <div>
                     <div class="ob-nav-title">${esc(p.name)}</div>
                     <div class="ob-nav-sub">${esc(p.summary)}</div>
@@ -5596,7 +5662,7 @@
             ${others.map(p => `
               <button class="ob-nav-row" onclick="settingsApiModelQuery='';settingsApiRoute='provider:${p.id}';renderSettings()">
                 <div class="ob-nav-left">
-                  <div class="ob-ico-box">${obProviderIconHtml(p)}</div>
+                  <div class="ob-ico-box" data-prov="${esc(p.id)}">${obProviderIconHtml(p)}</div>
                   <div>
                     <div class="ob-nav-title">${esc(p.name)}</div>
                     <div class="ob-nav-sub">${esc(p.summary)}</div>
@@ -5616,7 +5682,7 @@
         return `
           <div class="ob-detail-hdr">
             <div style="display:flex;align-items:center;gap:10px">
-              <div class="ob-ico-box"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
+              <div class="ob-ico-box" data-prov="custom"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
               <div>
                 <div style="font-size:14px;font-weight:700;color:var(--text)">Özel Sağlayıcılar</div>
                 <div style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px">
@@ -5669,7 +5735,7 @@
         return `
           <div class="ob-detail-hdr">
             <div style="display:flex;align-items:center;gap:10px">
-              <div class="ob-ico-box">${obProviderIconHtml(p)}</div>
+              <div class="ob-ico-box" data-prov="${esc(p.id)}">${obProviderIconHtml(p)}</div>
               <div>
                 <div style="font-size:14px;font-weight:700;color:var(--text)">${esc(p.name)}</div>
                 <div style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px">
@@ -7253,7 +7319,11 @@
     async function createStudioTeam() {
       const inp = document.getElementById('teamNameInp');
       const name = (inp?.value || '').trim();
-      if (!name) { inp?.focus(); return; }
+      if (!name) {
+        inp?.focus();
+        if (typeof showToast === 'function') showToast('⚠ Bir takım adı yaz.');
+        return;
+      }
       localStorage.setItem(TEAM_STORE_KEY, JSON.stringify({ name, role: 'leader', createdAt: Date.now() }));
       try {
         await fetch('/api/peer/team/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) });
@@ -7359,55 +7429,27 @@
           ? `<span class="lapp-chip" style="color:#fcd34d">${p2p.status === 'downloading' ? 'İndiriliyor...' : 'Başlatılıyor...'}</span>`
           : `<span class="lapp-chip">P2P Kapalı</span>`;
 
-      const lanCard = `
-        <div style="padding:16px;border-radius:12px;border:1px solid rgba(56,189,248,0.28);background:rgba(10,20,38,0.82);display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <div>
-              <div style="font-size:13.5px;font-weight:700;color:#f1f5f9">Aynı Ağ (LAN) Yerel AI Sunucusu</div>
-              <div style="font-size:11.5px;color:#94a3b8;margin-top:2px">Yan bilgisayardaki Bionic / LM Studio / Ollama sunucusunu doğrudan bağla — takım kurmadan tam tool-calling çalışır.</div>
-            </div>
-            <span class="lapp-chip" style="color:${lanEnabled ? '#6ee7b7' : '#94a3b8'};border-color:${lanEnabled ? 'rgba(52,211,153,0.40)' : 'rgba(148,163,184,0.24)'}">${lanEnabled ? 'Aktif' : 'Yapılandırılmadı'}</span>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <input id="lanAiUrlInp" class="settings-search" style="margin:0;flex:1;min-width:220px;background:#071120!important;border-color:rgba(56,189,248,0.26)!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:12px" value="${esc(lanUrl)}" placeholder="http://192.168.1.25:1234/v1" onkeydown="if(event.key==='Enter')connectLanAiEndpoint(this.nextElementSibling)">
-            <button type="button" class="btn-prim" style="padding:7px 14px;font-size:12px;white-space:nowrap" onclick="connectLanAiEndpoint(this)">Bağlan &amp; Test Et</button>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px">
-              <span style="color:#64748b">Port şablonları:</span>
-              <button type="button" class="am-pill" onclick="setLanPortPreset(1234)">Bionic / LM Studio (:1234)</button>
-              <button type="button" class="am-pill" onclick="setLanPortPreset(11434)">Ollama (:11434)</button>
-              <button type="button" class="am-pill" onclick="setLanPortPreset(8080)">llama.cpp (:8080)</button>
-            </div>
-            <span id="lanAiConnRes" style="font-size:11px;color:#94a3b8"></span>
-          </div>
-        </div>
-      `;
-
       if (!team && peers.length === 0) {
         return `
-          <div style="display:flex;flex-direction:column;gap:12px">
-            ${lanCard}
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
-              <div style="padding:16px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:10px">
-                <div>
-                  <div style="font-size:13px;font-weight:700;color:#f1f5f9">P2P Takım Kur</div>
-                  <div style="font-size:11.5px;color:#94a3b8;margin-top:2px">Farklı ağdaki arkadaşlarla şifreli davet kodu (dumbpipe) üzerinden model paylaş.</div>
-                </div>
-                <div style="display:flex;gap:8px;align-items:center">
-                  <input id="teamNameInp" class="settings-search" style="margin:0;flex:1;background:#071120!important;border-color:rgba(148,197,255,0.22)!important;color:#f1f5f9!important" placeholder="Takım adı" onkeydown="if(event.key==='Enter')createStudioTeam()">
-                  <button type="button" class="btn-prim" style="padding:7px 14px;font-size:12px;white-space:nowrap" onclick="createStudioTeam()">Kur</button>
-                </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+            <div style="padding:18px;border-radius:12px;border:1px solid rgba(56,189,248,0.24);background:rgba(10,18,34,0.78);display:flex;flex-direction:column;gap:10px">
+              <div>
+                <div style="font-size:14px;font-weight:700;color:#f1f5f9">Takım Kur</div>
+                <div style="font-size:11.5px;color:#94a3b8;margin-top:3px">Yeni bir takım oluştur ve davet koduyla paylaş.</div>
               </div>
-              <div style="padding:16px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:10px">
-                <div>
-                  <div style="font-size:13px;font-weight:700;color:#f1f5f9">Davet Kodu ile Katıl</div>
-                  <div style="font-size:11.5px;color:#94a3b8;margin-top:2px">Başka bir bilgisayardan aldığın espeer:// davet kodunu yapıştır.</div>
-                </div>
-                <div style="display:flex;gap:8px;align-items:center">
-                  <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;background:#071120!important;border-color:rgba(148,197,255,0.22)!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:11.5px" placeholder="espeer://...">
-                  <button type="button" class="btn-ghost" style="padding:7px 14px;font-size:12px;white-space:nowrap" onclick="addPeerFriend(this)">Katıl</button>
-                </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input id="teamNameInp" class="settings-search" style="margin:0;flex:1;min-width:0;background:#071120!important;border-color:rgba(56,189,248,0.24)!important;color:#f1f5f9!important" placeholder="Takım adı" onkeydown="if(event.key==='Enter')createStudioTeam()">
+                <button type="button" class="btn-prim" style="padding:8px 18px;font-size:12px;white-space:nowrap" onclick="createStudioTeam()">Kur</button>
+              </div>
+            </div>
+            <div style="padding:18px;border-radius:12px;border:1px solid rgba(148,197,255,0.18);background:rgba(10,18,34,0.78);display:flex;flex-direction:column;gap:10px">
+              <div>
+                <div style="font-size:14px;font-weight:700;color:#f1f5f9">Davet Kodu ile Katıl</div>
+                <div style="font-size:11.5px;color:#94a3b8;margin-top:3px">Arkadaşından aldığın davet kodunu yapıştır.</div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:0;background:#071120!important;border-color:rgba(148,197,255,0.22)!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:11.5px" placeholder="espeer://...">
+                <button type="button" class="btn-ghost" style="padding:8px 18px;font-size:12px;white-space:nowrap" onclick="addPeerFriend(this)">Katıl</button>
               </div>
             </div>
           </div>
@@ -7415,56 +7457,46 @@
       }
 
       return `
-        <div style="display:flex;flex-direction:column;gap:12px">
-          ${lanCard}
-          <div style="padding:13px 16px;border-radius:12px;border:1px solid rgba(52,211,153,0.28);background:rgba(16,185,129,0.06);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div style="padding:12px 14px;border-radius:12px;border:1px solid rgba(52,211,153,0.28);background:rgba(16,185,129,0.06);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <div style="font-size:13.5px;font-weight:700;color:#f1f5f9">${esc(teamTitle)}</div>
               <span class="lapp-chip" style="color:#6ee7b7;border-color:rgba(52,211,153,0.40)">${teamMemberCount} üye</span>
-              <span style="font-size:11.5px;color:#94a3b8">${myModels.length} yerel model paylaşımda</span>
+              ${p2pBadge}
             </div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;color:#fda4af;border-color:rgba(251,113,133,0.32)" onclick="dissolveStudioTeam()">${isMember ? 'Ayrıl' : 'Takımı Dağıt'}</button>
-              <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="AI Paylaşımını Aç/Kapat"></button>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              ${p2p.status === 'running' || p2p.status === 'starting' || p2p.status === 'downloading'
+                ? `<button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;color:#fca5a5" onclick="togglePeerP2p(false)">Durdur</button>`
+                : `<button type="button" class="btn-prim" style="padding:5px 12px;font-size:11.5px" onclick="togglePeerP2p(true)">Davet Kodu Al</button>`}
+              <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;color:#fda4af;border-color:rgba(251,113,133,0.32)" onclick="dissolveStudioTeam()">${isMember ? 'Ayrıl' : 'Dağıt'}</button>
+              <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="Paylaşımı Aç/Kapat"></button>
             </div>
           </div>
 
-          <div style="padding:14px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-              <div style="font-size:12.5px;font-weight:700;color:#f1f5f9">P2P Paylaşım &amp; Davet Kodu</div>
-              <div style="display:flex;gap:6px;align-items:center">
-                ${p2pBadge}
-                ${p2p.status === 'running' || p2p.status === 'starting' || p2p.status === 'downloading'
-                  ? `<button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;color:#fca5a5" onclick="togglePeerP2p(false)">Durdur</button>`
-                  : `<button type="button" class="btn-prim" style="padding:5px 12px;font-size:11.5px" onclick="togglePeerP2p(true)">P2P Başlat</button>`}
-              </div>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px">
-              <span style="color:#94a3b8">Paylaşılan kaynaklar:</span>
-              <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,ollama:${sh.ollama === false}}})">Ollama (:11434)</button>
-              <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,lmstudio:${sh.lmstudio === false}}})">LM Studio (:1234)</button>
-              <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,freellmapi:${!sh.freellmapi}}})">FreeLLMAPI (:3001)</button>
-            </div>
+          <div style="padding:12px 14px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:8px">
             ${p2p.error ? `<div style="font-size:11px;color:#fca5a5">Hata: ${esc(p2p.error)}</div>` : ''}
             ${p2p.status === 'running' && st.p2pInvite ? `
               <div style="display:flex;gap:6px;align-items:center">
-                <input class="settings-search" style="margin:0;flex:1;font-size:11px;font-family:ui-monospace,Consolas,monospace;background:#071120!important" readonly value="${esc(st.p2pInvite)}">
-                <button type="button" class="btn-prim" style="padding:6px 12px;font-size:11.5px;white-space:nowrap" onclick="copyTextToClipboard('${esc(st.p2pInvite)}','P2P davet kodu kopyalandı!')">Kopyala</button>
+                <input class="settings-search" style="margin:0;flex:1;min-width:0;font-size:11px;font-family:ui-monospace,Consolas,monospace;background:#071120!important" readonly value="${esc(st.p2pInvite)}">
+                <button type="button" class="btn-prim" style="padding:6px 12px;font-size:11.5px;white-space:nowrap" onclick="copyTextToClipboard('${esc(st.p2pInvite)}','Davet kodu kopyalandı!')">Kopyala</button>
               </div>
             ` : ''}
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <input id="peerMyNameInp" class="settings-search" style="margin:0;max-width:200px;background:#071120!important;color:#f1f5f9!important" value="${esc(st.displayName || '')}" placeholder="Cihaz adı">
-              <button type="button" class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="savePeerShareSettings({displayName:document.getElementById('peerMyNameInp').value})">Adı Kaydet</button>
-              <button type="button" class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="regenPeerToken()">Token Yenile</button>
-              <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:180px;background:#071120!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:11.5px" placeholder="Üye ekle: espeer://...">
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:0;background:#071120!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:11.5px" placeholder="Üye ekle: espeer://...">
               <button type="button" class="btn-ghost" style="padding:6px 12px;font-size:11.5px;white-space:nowrap" onclick="addPeerFriend(this)">+ Ekle</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px">
+              <span style="color:#64748b">Paylaş:</span>
+              <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,ollama:${sh.ollama === false}}})">Ollama</button>
+              <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,lmstudio:${sh.lmstudio === false}}})">LM Studio</button>
+              <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,freellmapi:${!sh.freellmapi}}})">FreeLLMAPI</button>
             </div>
           </div>
 
-          <div style="padding:14px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:8px">
+          <div style="padding:12px 14px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:8px">
             <div style="display:flex;align-items:center;justify-content:space-between">
-              <div style="font-size:12.5px;font-weight:700;color:#f1f5f9">Takım Üyeleri (${teamMemberCount})</div>
-              <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11.5px" onclick="refreshPeersList(this)">Yenile</button>
+              <div style="font-size:12.5px;font-weight:700;color:#f1f5f9">Üyeler (${teamMemberCount})</div>
+              <button type="button" class="btn-ghost" style="padding:4px 10px;font-size:11px" onclick="refreshPeersList(this)">Yenile</button>
             </div>
             <div style="display:flex;flex-direction:column;gap:6px">
               ${isMember && roster.length ? roster.map(m => `
@@ -7501,6 +7533,15 @@
               `).join('')}`}
             </div>
           </div>
+
+          <details style="border-radius:12px;border:1px solid rgba(148,197,255,0.14);background:rgba(7,17,32,0.5);padding:10px 14px">
+            <summary style="cursor:pointer;font-size:12px;font-weight:600;color:#94a3b8;user-select:none">Cihaz Adı &amp; Token</summary>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+              <input id="peerMyNameInp" class="settings-search" style="margin:0;flex:1;min-width:160px;background:#071120!important;color:#f1f5f9!important" value="${esc(st.displayName || '')}" placeholder="Cihaz adı">
+              <button type="button" class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="savePeerShareSettings({displayName:document.getElementById('peerMyNameInp').value})">Adı Kaydet</button>
+              <button type="button" class="btn-ghost" style="padding:6px 10px;font-size:11.5px" onclick="regenPeerToken()">Token Yenile</button>
+            </div>
+          </details>
         </div>
       `;
     }

@@ -1542,6 +1542,18 @@
       openSelectMenus.forEach((n) => n.classList.remove('open'));
       return;
     }
+    const m3d = document.getElementById('model3dModal');
+    if (m3d && m3d.classList.contains('open')) {
+      if (typeof window.closeModel3dViewer === 'function') window.closeModel3dViewer();
+      else m3d.classList.remove('open');
+      return;
+    }
+    const lb = document.getElementById('imgLightbox');
+    if (lb && (lb.classList.contains('open') || lb.style.display === 'flex')) {
+      if (typeof window.closeImgLightbox === 'function') window.closeImgLightbox();
+      else lb.classList.remove('open');
+      return;
+    }
     const ob = document.getElementById('obModalBg');
     const sd = document.getElementById('studioDialogBg');
     const tr = document.getElementById('trelloModal');
@@ -1558,8 +1570,9 @@
       if (typeof window.closeTrelloModal === 'function') window.closeTrelloModal();
       return;
     }
-    if (ag && ag.classList.contains('open')) {
+    if (ag && (ag.classList.contains('open') || ag.style.display === 'flex')) {
       if (typeof window.closeAgentManagerModal === 'function') window.closeAgentManagerModal();
+      else ag.classList.remove('open');
       return;
     }
     const bg = document.getElementById('sistemModal');

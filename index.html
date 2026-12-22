@@ -6,7 +6,8 @@
   <title>MetaNova</title>
   <link rel="icon" type="image/png" href="/extreme_logo.png?v=7" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/css/app.css?v=68">
+  <link rel="stylesheet" href="/css/app.css?v=74">
+  <script type="module" src="/js/vendor/model-viewer.min.js?v=1"></script>
 </head>
 <body>
   <div class="img-lightbox" id="imgLightbox" onclick="closeLightbox()">
@@ -444,12 +445,12 @@
     </div>
     <!-- Persistent Left Floating Vertical Dock & Slide-Out Close Button -->
     <aside class="hud-left-rail" id="hudLeftRail" aria-label="Hızlı Gezinme">
-      <button type="button" class="hud-rail-btn ring-amber active" data-view="chat" onclick="switchView('chat')" data-tip="MetaNova" aria-label="MetaNova">◉</button>
-      <button type="button" class="hud-rail-btn ring-violet" data-view="overview" onclick="toggleHudPanel('overview')" data-tip="Görev Merkezi" aria-label="Görev Merkezi">⊞</button>
-      <button type="button" class="hud-rail-btn ring-emerald" data-view="vault" onclick="toggleHudPanel('vault')" data-tip="Üretim Kasası" aria-label="Üretim Kasası">⬡</button>
-      <button type="button" class="hud-rail-btn ring-sky" data-view="workspace" onclick="toggleHudPanel('workspace')" data-tip="Workspace CAD" aria-label="Workspace CAD">⌘</button>
+      <button type="button" class="hud-rail-btn ring-amber active" data-view="chat" onclick="switchView('chat')" data-tip="MetaNova" aria-label="MetaNova"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/></svg></button>
+      <button type="button" class="hud-rail-btn ring-violet" data-view="overview" onclick="toggleHudPanel('overview')" data-tip="Görev Merkezi" aria-label="Görev Merkezi"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+      <button type="button" class="hud-rail-btn ring-emerald" data-view="vault" onclick="toggleHudPanel('vault')" data-tip="Üretim Kasası" aria-label="Üretim Kasası"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3.2 19.6 7.6 19.6 16.4 12 20.8 4.4 16.4 4.4 7.6 12 3.2"/></svg></button>
+      <button type="button" class="hud-rail-btn ring-sky" data-view="workspace" onclick="toggleHudPanel('workspace')" data-tip="Workspace CAD" aria-label="Workspace CAD"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg></button>
       <div class="hud-rail-sep"></div>
-      <button type="button" class="hud-rail-btn" onclick="openSettingsModal()" data-tip="Ayarlar" aria-label="Ayarlar" style="font-size:13px">⚙</button>
+      <button type="button" class="hud-rail-btn" onclick="openSettingsModal()" data-tip="Ayarlar" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </aside>
   </div>
   <div class="settings-modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettingsModal()">
@@ -483,10 +484,28 @@
     </div>
   </div>
 
-  <script src="/js/app.js?v=68"></script>
-  <script src="/js/voice.js?v=68"></script>
-  <script src="/js/runtime.js?v=68"></script>
-  <script src="/js/openbot_ext.js?v=68"></script>
-  <script src="/js/sistem_modal.js?v=68"></script>
+  <div class="m3d-modal-bg" id="model3dModal" onclick="if(event.target===this)closeModel3dViewer()">
+    <div class="m3d-modal" role="dialog" aria-modal="true" aria-label="3D Model Önizleme">
+      <div class="m3d-hdr">
+        <div class="m3d-title-wrap">
+          <span class="m3d-badge">3D</span>
+          <span class="m3d-title" id="model3dTitle">Model Önizleme</span>
+        </div>
+        <div class="m3d-hdr-actions">
+          <button type="button" class="m3d-btn" id="model3dRotBtn" onclick="toggleModel3dRotate()">Oto Döndür</button>
+          <button type="button" class="m3d-btn" onclick="resetModel3dCamera()">Sıfırla</button>
+          <button type="button" class="m3d-btn" id="model3dFolderBtn" onclick="openCurrentModel3dFolder()">Klasörde Aç</button>
+          <button type="button" class="m3d-btn m3d-close" onclick="closeModel3dViewer()" title="Kapat (ESC)">✕</button>
+        </div>
+      </div>
+      <div class="m3d-stage" id="model3dStage"></div>
+      <div class="m3d-foot">Sol tık sürükle: Döndür · Scroll: Yakınlaştır · Sağ tık sürükle: Kaydır · ESC: Kapat</div>
+    </div>
+  </div>
+  <script src="/js/app.js?v=74"></script>
+  <script src="/js/voice.js?v=74"></script>
+  <script src="/js/runtime.js?v=74"></script>
+  <script src="/js/openbot_ext.js?v=74"></script>
+  <script src="/js/sistem_modal.js?v=74"></script>
 </body>
 </html>

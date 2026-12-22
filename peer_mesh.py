@@ -359,8 +359,25 @@ def regenerate_peer_token():
     return cfg["peerToken"]
 
 
-def make_invite_code(name, url, token):
-    payload = json.dumps({"n": name, "u": url.rstrip("/"), "t": token}, ensure_ascii=False, separators=(",", ":"))
+def _is_safe_lan_url(u):
+    try:
+        import ipaddress
+        from urllib.parse import urlparse
+        p = urlparse((u or "").strip())
+        if p.scheme not in ("http", "https") or not p.hostname:
+            return False
+        ip = ipaddress.ip_address(p.hostname)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except Exception:
+        return False
+
+
+def make_invite_code(name, url, token, lan_urls=None):
+    obj = {"n": name, "u": url.rstrip("/"), "t": token}
+    clean_lan = [u.rstrip("/") for u in (lan_urls or []) if _is_safe_lan_url(u)]
+    if clean_lan:
+        obj["l"] = clean_lan[:4]
+    payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
     b64 = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
     return f"espeer://{b64}"
 
@@ -375,9 +392,10 @@ def parse_invite_code(code):
     url = (data.get("u") or "").strip().rstrip("/")
     token = (data.get("t") or "").strip()
     name = (data.get("n") or "").strip() or "Arkadaş PC"
+    lan_urls = [str(u).strip().rstrip("/") for u in (data.get("l") or []) if _is_safe_lan_url(str(u))]
     if not url or not token:
         raise ValueError("Davet kodu eksik (URL veya token yok).")
-    return {"name": name, "url": url, "token": token}
+    return {"name": name, "url": url, "token": token, "lanUrls": lan_urls}
 
 
 def _http_json(url, method="GET", body=None, headers=None, timeout=4.5):
@@ -864,6 +882,9 @@ def _stop_p2p_client(peer_id):
 
 
 def _resolve_peer_http_url(peer):
+    lan_url = (peer.get("activeLanUrl") or "").strip().rstrip("/")
+    if lan_url and _is_safe_lan_url(lan_url):
+        return lan_url
     raw_url = (peer.get("url") or "").strip().rstrip("/")
     if not raw_url.lower().startswith("iroh://"):
         return raw_url
@@ -922,6 +943,30 @@ def ping_peer(peer):
     token = (peer.get("token") or "").strip()
     if not url or not token:
         return {**peer, "online": False, "error": "URL veya token eksik", "models": []}
+    # Auto LAN fast-path: if invite included safe LAN URLs, try direct LAN before P2P relay
+    lan_urls = [u.rstrip("/") for u in (peer.get("lanUrls") or []) if _is_safe_lan_url(u)]
+    for lu in lan_urls:
+        t0_lan = time.time()
+        try:
+            data = _http_json(f"{lu}/api/peer/info", headers={"X-Studio-Peer-Token": token}, timeout=1.2)
+            if data.get("ok"):
+                ms = int((time.time() - t0_lan) * 1000)
+                return {
+                    **peer,
+                    "name": peer.get("name") or data.get("name") or "Arkadaş PC",
+                    "remoteName": data.get("name") or peer.get("name") or "Arkadaş PC",
+                    "online": True,
+                    "latencyMs": ms,
+                    "activeTransport": "lan",
+                    "activeLanUrl": lu,
+                    "error": "",
+                    "models": data.get("models") or [],
+                    "lastSeen": time.strftime("%H:%M:%S"),
+                    "_roster": data.get("roster") if isinstance(data.get("roster"), list) else None,
+                    "_teamName": (data.get("teamName") or "").strip() if data.get("teamName") else None,
+                }
+        except Exception:
+            continue
     t0 = time.time()
     try:
         eff_url = _resolve_peer_http_url(peer)
@@ -936,6 +981,8 @@ def ping_peer(peer):
             "remoteName": data.get("name") or peer.get("name") or "Arkadaş PC",
             "online": True,
             "latencyMs": ms,
+            "activeTransport": "p2p" if url.startswith("iroh://") else "lan",
+            "activeLanUrl": "",
             "error": "",
             "models": data.get("models") or [],
             "lastSeen": time.strftime("%H:%M:%S"),
@@ -971,11 +1018,13 @@ def refresh_peers():
 def add_peer(payload):
     cfg = ensure_peer_identity()
     invite = (payload.get("inviteCode") or "").strip()
+    lan_urls = []
     if invite:
         parsed = parse_invite_code(invite)
         name = (payload.get("name") or "").strip() or parsed["name"]
         url = parsed["url"]
         token = parsed["token"]
+        lan_urls = parsed.get("lanUrls") or []
     else:
         name = (payload.get("name") or "").strip() or "Arkadaş PC"
         url = (payload.get("url") or "").strip().rstrip("/")
@@ -986,7 +1035,7 @@ def add_peer(payload):
         return {"ok": False, "error": "Davet kodu veya URL + Token gerekli."}
 
     pid = "peer-" + secrets.token_hex(4)
-    candidate = {"id": pid, "name": name, "url": url, "token": token, "enabled": True, "models": []}
+    candidate = {"id": pid, "name": name, "url": url, "token": token, "lanUrls": lan_urls, "enabled": True, "models": []}
     checked = ping_peer(candidate)
     r_list = checked.pop("_roster", None)
     t_name = checked.pop("_teamName", None)
@@ -1219,7 +1268,8 @@ def build_status_payload():
     token = cfg.get("peerToken") or ""
 
     tunnel_invite = make_invite_code(name, tunnel["url"], token) if tunnel.get("url") else ""
-    p2p_invite = make_invite_code(name, f"iroh://{p2p['ticket']}", token) if p2p.get("ticket") else ""
+    lan_ep_urls = [ep["url"] for ep in net["endpoints"] if ep.get("url")]
+    p2p_invite = make_invite_code(name, f"iroh://{p2p['ticket']}", token, lan_urls=lan_ep_urls) if p2p.get("ticket") else ""
     lan_invites = [
         {**ep, "inviteCode": make_invite_code(name, ep["url"], token)}
         for ep in net["endpoints"]
