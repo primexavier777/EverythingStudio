@@ -9,9 +9,9 @@
     <AssemblyTitle>MetaNova</AssemblyTitle>
     <Product>MetaNova</Product>
     <Description>MetaNova</Description>
-    <FileVersion>1.0.27.0</FileVersion>
-    <AssemblyVersion>1.0.27.0</AssemblyVersion>
-    <InformationalVersion>1.0.27</InformationalVersion>
+    <FileVersion>1.0.28.0</FileVersion>
+    <AssemblyVersion>1.0.28.0</AssemblyVersion>
+    <InformationalVersion>1.0.28</InformationalVersion>
     <ApplicationIcon>extreme_studio_v7.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

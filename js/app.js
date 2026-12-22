@@ -5246,6 +5246,7 @@
         if (d.ok) {
           localDetectedModels = d.models || [];
           if (isSettingsOpen()) renderSettings();
+          if (typeof renderChatTabs === 'function') renderChatTabs();
         }
       } catch {
         localDetectedModels = [];
@@ -7488,26 +7489,28 @@
               ${p2pBadge}
             </div>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              ${p2p.status === 'running' || p2p.status === 'starting' || p2p.status === 'downloading'
+              ${!isMember ? (p2p.status === 'running' || p2p.status === 'starting' || p2p.status === 'downloading'
                 ? `<button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11.5px;color:#fca5a5" onclick="togglePeerP2p(false)">Durdur</button>`
-                : `<button type="button" class="btn-prim" style="padding:5px 12px;font-size:11.5px" onclick="togglePeerP2p(true)">Davet Kodu Al</button>`}
+                : `<button type="button" class="btn-prim" style="padding:5px 12px;font-size:11.5px" onclick="togglePeerP2p(true)">Davet Kodu Al</button>`) : `<span class="lapp-chip">Üye</span>`}
               <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;color:#fda4af;border-color:rgba(251,113,133,0.32)" onclick="dissolveStudioTeam()">${isMember ? 'Ayrıl' : 'Dağıt'}</button>
               <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="Paylaşımı Aç/Kapat"></button>
             </div>
           </div>
 
           <div style="padding:12px 14px;border-radius:12px;border:1px solid rgba(148,197,255,0.16);background:rgba(10,18,34,0.72);display:flex;flex-direction:column;gap:8px">
-            ${p2p.error ? `<div style="font-size:11px;color:#fca5a5">Hata: ${esc(p2p.error)}</div>` : ''}
-            ${p2p.status === 'running' && st.p2pInvite ? `
+            ${!isMember && p2p.error ? `<div style="font-size:11px;color:#fca5a5">Hata: ${esc(p2p.error)}</div>` : ''}
+            ${!isMember && p2p.status === 'running' && st.p2pInvite ? `
               <div style="display:flex;gap:6px;align-items:center">
                 <input class="settings-search" style="margin:0;flex:1;min-width:0;font-size:11px;font-family:ui-monospace,Consolas,monospace;background:#071120!important" readonly value="${esc(st.p2pInvite)}">
                 <button type="button" class="btn-prim" style="padding:6px 12px;font-size:11.5px;white-space:nowrap" onclick="copyTextToClipboard('${esc(st.p2pInvite)}','Davet kodu kopyalandı!')">Kopyala</button>
               </div>
             ` : ''}
+            ${!isMember ? `
             <div style="display:flex;gap:8px;align-items:center">
               <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:0;background:#071120!important;color:#f1f5f9!important;font-family:ui-monospace,Consolas,monospace;font-size:11.5px" placeholder="Üye ekle: espeer://...">
               <button type="button" class="btn-ghost" style="padding:6px 12px;font-size:11.5px;white-space:nowrap" onclick="addPeerFriend(this)">+ Ekle</button>
             </div>
+            ` : `<div style="font-size:11.5px;color:#94a3b8">Yalnızca takım lideri yeni üye davet edebilir.</div>`}
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:11px">
               <span style="color:#64748b">Paylaş:</span>
               <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...peerMeshState.shareServices,ollama:${sh.ollama === false}}})">Ollama</button>
@@ -7956,7 +7959,7 @@
     let _applyingRemoteSync = false;
 
     applyStudioLanguage(localStorage.getItem('es_lang') || studioSettings.language || 'tr');
-    loadSettings();
+    loadSettings().then(() => { scanLocalModels(); });
     checkTrelloAuth();
     loadTrello();
     loadCustomPages();

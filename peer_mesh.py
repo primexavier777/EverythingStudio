@@ -240,13 +240,20 @@ def handle_incoming_peer_join(payload):
     raw_url = (payload.get("url") or "").strip().rstrip("/")
     tok = (payload.get("token") or "").strip()
     name = (payload.get("name") or "").strip()[:48] or "Üye"
+    raw_lan = payload.get("lanUrls") if isinstance(payload.get("lanUrls"), list) else []
+    safe_lan = [u.strip().rstrip("/") for u in raw_lan if isinstance(u, str) and _is_safe_lan_url(u.strip())]
     if not raw_url or not tok:
         return {"ok": False, "error": "Eksik katılım bilgisi."}
-    # Security: strictly require iroh:// so members never pass LAN IPs or trigger SSRF
-    if not raw_url.lower().startswith("iroh://"):
-        return {"ok": False, "error": "Sadece güvenli P2P (iroh://) bağlantısı kabul edilir."}
+    # Accept secure P2P (iroh://), private LAN URLs, or pending://member (never public external URLs)
+    is_iroh = raw_url.lower().startswith("iroh://")
+    is_lan = _is_safe_lan_url(raw_url)
+    is_pending = raw_url.lower() == "pending://member"
+    if not (is_iroh or is_lan or is_pending):
+        return {"ok": False, "error": "Sadece güvenli P2P (iroh://) veya özel yerel ağ (LAN) adresi kabul edilir."}
+    if is_lan and raw_url not in safe_lan:
+        safe_lan.insert(0, raw_url)
     peers = cfg.get("peers") or []
-    idx = next((i for i, x in enumerate(peers) if (x.get("url") or "").rstrip("/") == raw_url or (x.get("token") or "") == tok), None)
+    idx = next((i for i, x in enumerate(peers) if (x.get("token") or "") == tok or (not is_pending and (x.get("url") or "").rstrip("/") == raw_url)), None)
     if idx is not None:
         member_id = peers[idx].get("id") or ("peer-" + secrets.token_hex(4))
         peers[idx] = {
@@ -254,7 +261,8 @@ def handle_incoming_peer_join(payload):
             "id": member_id,
             "name": name,
             "remoteName": name,
-            "url": raw_url,
+            "url": raw_url if (not is_pending or not peers[idx].get("url")) else peers[idx].get("url"),
+            "lanUrls": safe_lan or peers[idx].get("lanUrls") or [],
             "token": tok,
             "role": "member",
             "enabled": peers[idx].get("enabled", True) is not False,
@@ -269,6 +277,7 @@ def handle_incoming_peer_join(payload):
             "name": name,
             "remoteName": name,
             "url": raw_url,
+            "lanUrls": safe_lan,
             "token": tok,
             "role": "member",
             "enabled": True,
@@ -496,18 +505,17 @@ def get_available_local_models(cfg=None):
 
 
 def get_shared_local_models(cfg=None):
-    """Sadece kullanıcının açıkça paylaştığı (aç/kapa ile seçtiği) modelleri döner."""
+    """Paylaşım açıksa seçili modelleri (özel seçim yoksa açık servislerdeki modelleri) döner."""
     if cfg is None:
         cfg = ensure_peer_identity()
     if cfg.get("peerEnabled") is False:
         return []
-    # Privacy-first: nothing is shared until user explicitly toggles models ON
-    if not cfg.get("peerShareCustom"):
-        return []
-    allowed = set(cfg.get("peerSharedModels") or [])
-    if not allowed:
-        return []
-    return [m for m in get_available_local_models(cfg) if m.get("id") in allowed]
+    avail = get_available_local_models(cfg)
+    if cfg.get("peerShareCustom"):
+        allowed = set(cfg.get("peerSharedModels") or [])
+        return [m for m in avail if m.get("id") in allowed] if allowed else []
+    # Default: share models from services explicitly toggled ON in peerShareServices
+    return avail
 
 
 def detect_network_endpoints():
@@ -802,6 +810,9 @@ def _p2p_worker():
 
 def start_p2p():
     global _P2P_STATUS, _P2P_ERROR
+    cfg = ensure_peer_identity()
+    if (cfg.get("teamRole") or "leader") == "member" and cfg.get("teamLeaderId"):
+        return {**get_p2p_status(), "ok": False, "error": "Sadece takım lideri davet kodu oluşturabilir."}
     with _P2P_LOCK:
         if _P2P_STATUS in ("downloading", "starting", "running"):
             return get_p2p_status()
@@ -1017,6 +1028,8 @@ def refresh_peers():
 
 def add_peer(payload):
     cfg = ensure_peer_identity()
+    if (cfg.get("teamRole") or "leader") == "member" and cfg.get("teamLeaderId"):
+        return {"ok": False, "error": "Sadece takım lideri yeni üye davet edebilir."}
     invite = (payload.get("inviteCode") or "").strip()
     lan_urls = []
     if invite:
@@ -1050,36 +1063,41 @@ def add_peer(payload):
         peers.append(checked)
     cfg["peers"] = peers
 
-    # Mutual join: if joining via invite code & our own Iroh ticket is ready, register with Leader
+    # Mutual join: ALWAYS register with Leader (using Iroh ticket if ready, else safe LAN URL / pending)
     if invite and checked.get("online"):
         p2p = get_p2p_status()
+        my_net = detect_network_endpoints()
+        my_lan_urls = [ep["url"] for ep in my_net.get("endpoints") or [] if ep.get("url") and _is_safe_lan_url(ep["url"])]
         if p2p.get("ticket"):
-            try:
-                eff_url = _resolve_peer_http_url(checked)
-                join_res = _http_json(
-                    f"{eff_url}/api/peer/join",
-                    method="POST",
-                    body={
-                        "name": (cfg.get("peerDisplayName") or _default_name()).strip(),
-                        "url": f"iroh://{p2p['ticket']}",
-                        "token": (cfg.get("peerToken") or "").strip(),
-                    },
-                    headers={"X-Studio-Peer-Token": token},
-                    timeout=10.0,
-                )
-                if join_res.get("ok"):
-                    cfg["teamRole"] = "member"
-                    cfg["teamLeaderId"] = checked["id"]
-                    cfg["teamMemberId"] = join_res.get("memberId") or ""
-                    cfg["teamName"] = join_res.get("teamName") or t_name or f"{checked.get('name', 'Takım')} Takımı"
-                    if isinstance(join_res.get("roster"), list):
-                        cfg["teamRoster"] = join_res["roster"]
-            except Exception:
-                # Leader may still be on older version; keep basic connection intact
-                if isinstance(r_list, list):
-                    cfg["teamRoster"] = r_list
-        elif isinstance(r_list, list):
-            cfg["teamRoster"] = r_list
+            my_join_url = f"iroh://{p2p['ticket']}"
+        elif my_lan_urls:
+            my_join_url = my_lan_urls[0]
+        else:
+            my_join_url = "pending://member"
+        try:
+            eff_url = _resolve_peer_http_url(checked)
+            join_res = _http_json(
+                f"{eff_url}/api/peer/join",
+                method="POST",
+                body={
+                    "name": (cfg.get("peerDisplayName") or _default_name()).strip(),
+                    "url": my_join_url,
+                    "lanUrls": my_lan_urls,
+                    "token": (cfg.get("peerToken") or "").strip(),
+                },
+                headers={"X-Studio-Peer-Token": token},
+                timeout=10.0,
+            )
+            if join_res.get("ok"):
+                cfg["teamRole"] = "member"
+                cfg["teamLeaderId"] = checked["id"]
+                cfg["teamMemberId"] = join_res.get("memberId") or ""
+                cfg["teamName"] = join_res.get("teamName") or t_name or f"{checked.get('name', 'Takım')} Takımı"
+                if isinstance(join_res.get("roster"), list):
+                    cfg["teamRoster"] = join_res["roster"]
+        except Exception:
+            if isinstance(r_list, list):
+                cfg["teamRoster"] = r_list
         if t_name and not cfg.get("teamName"):
             cfg["teamName"] = t_name
 
@@ -1269,7 +1287,8 @@ def build_status_payload():
 
     tunnel_invite = make_invite_code(name, tunnel["url"], token) if tunnel.get("url") else ""
     lan_ep_urls = [ep["url"] for ep in net["endpoints"] if ep.get("url")]
-    p2p_invite = make_invite_code(name, f"iroh://{p2p['ticket']}", token, lan_urls=lan_ep_urls) if p2p.get("ticket") else ""
+    is_member_role = (cfg.get("teamRole") or "leader") == "member"
+    p2p_invite = (make_invite_code(name, f"iroh://{p2p['ticket']}", token, lan_urls=lan_ep_urls) if (p2p.get("ticket") and not is_member_role) else "")
     lan_invites = [
         {**ep, "inviteCode": make_invite_code(name, ep["url"], token)}
         for ep in net["endpoints"]
