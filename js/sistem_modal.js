@@ -386,6 +386,33 @@
       }
       .sm-foot-right svg { color: #38bdf8; }
 
+      .sm-form {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px;
+        margin: 10px 0 14px;
+        border-radius: 9px;
+        border: 1px solid rgba(148, 197, 255, 0.14);
+        background: rgba(11, 22, 39, 0.72);
+      }
+      .sm-form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .sm-input, .sm-textarea {
+        flex: 1 1 140px;
+        min-width: 120px;
+        height: 32px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid rgba(148, 197, 255, 0.22);
+        background: #071120;
+        color: #eef5ff;
+        font-size: 12.5px;
+        font-family: inherit;
+      }
+      .sm-textarea { height: 64px; padding: 8px 10px; resize: vertical; flex: 1 1 100%; }
+      .sm-input:focus, .sm-textarea:focus { outline: none; border-color: #38bdf8; }
+      .sm-input::placeholder, .sm-textarea::placeholder { color: #647b96; }
+
       @media (prefers-reduced-motion: reduce) {
         .sm-close, .sm-nav-btn, .sm-toggle, .sm-toggle::after, .sm-btn { transition: none !important; }
       }
@@ -537,6 +564,28 @@
       r1.append(r1v, makeStatus(hasPrimary ? 'Yapılandırıldı' : 'Bağlı değil', hasPrimary ? 'green' : 'amber'));
       pane.appendChild(r1);
 
+      const mForm = el('div', 'sm-form');
+      const mRow = el('div', 'sm-form-row');
+      const urlIn = el('input', 'sm-input'); urlIn.type = 'text'; urlIn.placeholder = 'Yerel API URL (ör. http://192.168.1.10:1234/v1)'; urlIn.value = settings.localAiUrl || '';
+      const modIn = el('input', 'sm-input'); modIn.type = 'text'; modIn.placeholder = 'Model adı (ör. gemma-4-12b-qat)'; modIn.value = settings.plannerModel || settings.model || '';
+      const saveModBtn = el('button', 'sm-btn prim', 'Kaydet'); saveModBtn.type = 'button';
+      saveModBtn.addEventListener('click', async () => {
+        const res = await apiPost('/api/studio/settings', { localAiUrl: urlIn.value.trim(), plannerModel: modIn.value.trim() });
+        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Model ayarları kaydedildi.';
+        await loadTabData('models'); renderPane(pane); updateFooter('Model ayarları kaydedildi');
+      });
+      const testModBtn = el('button', 'sm-btn', 'Test Et'); testModBtn.type = 'button';
+      testModBtn.addEventListener('click', async () => {
+        const base = urlIn.value.trim();
+        if (!base) { statusMsg = 'Önce Yerel API URL gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/providers/test', { baseUrl: base, model: modIn.value.trim() });
+        statusMsg = res.ok ? `Bağlantı başarılı (${res.latencyMs || lastLatencyMs} ms)` : `Bağlantı hatası: ${res.error || 'yanıt yok'}`;
+        renderPane(pane); updateFooter(res.ok ? 'Model bağlantısı doğrulandı' : 'Model bağlantı hatası');
+      });
+      mRow.append(urlIn, modIn, saveModBtn, testModBtn);
+      mForm.appendChild(mRow);
+      pane.appendChild(mForm);
+
       const r2 = el('div', 'sm-row');
       r2.appendChild(el('div', 'sm-row-label', 'Yedek 1'));
       const r2v = el('div', 'sm-row-val');
@@ -587,6 +636,18 @@
       });
       sr.appendChild(rec);
       pane.appendChild(sr);
+      const qForm = el('div', 'sm-form');
+      const qRow = el('div', 'sm-form-row');
+      const qt = el('input', 'sm-input'); qt.placeholder = 'Görev başlığı';
+      const qp = el('input', 'sm-input'); qp.placeholder = 'İstek / prompt';
+      const qAdd = el('button', 'sm-btn prim', 'Görev Ekle'); qAdd.type = 'button';
+      qAdd.addEventListener('click', async () => {
+        if (!qt.value.trim() && !qp.value.trim()) { statusMsg = 'Başlık veya prompt gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/queue/enqueue', { title: qt.value.trim() || qp.value.trim().slice(0, 48), prompt: qp.value.trim() || qt.value.trim() });
+        statusMsg = res.ok === false ? (res.error || 'Eklenemedi.') : 'Görev kuyruğa eklendi.';
+        await loadTabData('queue'); renderPane(pane); updateFooter('Görev kuyruğa eklendi');
+      });
+      qRow.append(qt, qp, qAdd); qForm.appendChild(qRow); pane.appendChild(qForm);
       if (!tasks.length) { pane.appendChild(el('div', 'sm-empty', 'Şu an kuyrukta görev yok.')); return; }
       tasks.slice(0, 12).forEach((t) => {
         const row = el('div', 'sm-row simple');
@@ -599,7 +660,13 @@
           await apiPost('/api/studio/queue/action', { id: t.id, action: t.status === 'paused' ? 'resume' : 'pause' });
           await loadTabData('queue'); renderPane(pane); updateFooter('Kuyruk durumu güncellendi');
         });
-        acts.appendChild(b);
+        const del = el('button', 'sm-btn danger', 'İptal');
+        del.type = 'button';
+        del.addEventListener('click', async () => {
+          await apiPost('/api/studio/queue/action', { id: t.id, action: 'cancel' });
+          await loadTabData('queue'); renderPane(pane); updateFooter('Görev iptal edildi');
+        });
+        acts.append(b, del);
         row.append(info, acts);
         pane.appendChild(row);
       });
@@ -610,6 +677,23 @@
       const items = (cache.routines && cache.routines.routines) || [];
       pane.appendChild(el('h2', 'sm-h1', 'Rutinler'));
       pane.appendChild(el('p', 'sm-sub', 'Zamanlanmış arka plan görevleri (dakikalık, günlük veya cron).'));
+      const rtForm = el('div', 'sm-form');
+      const rtRow1 = el('div', 'sm-form-row');
+      const rtName = el('input', 'sm-input'); rtName.placeholder = 'Rutin adı';
+      const rtType = el('select', 'sm-select');
+      [['interval_min', 'Dakikada bir'], ['daily', 'Günlük (SS:DD)'], ['cron', 'Cron']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; rtType.appendChild(o); });
+      const rtVal = el('input', 'sm-input'); rtVal.placeholder = 'Ör. 60 veya 09:00';
+      rtRow1.append(rtName, rtType, rtVal);
+      const rtRow2 = el('div', 'sm-form-row');
+      const rtPrompt = el('input', 'sm-input'); rtPrompt.placeholder = 'Çalıştırılacak prompt / görev';
+      const rtAdd = el('button', 'sm-btn prim', 'Rutin Ekle'); rtAdd.type = 'button';
+      rtAdd.addEventListener('click', async () => {
+        if (!rtName.value.trim() || !rtVal.value.trim()) { statusMsg = 'Ad ve zaman değeri zorunlu.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/routines/save', { name: rtName.value.trim(), scheduleType: rtType.value, scheduleValue: rtVal.value.trim(), prompt: rtPrompt.value.trim(), enabled: true });
+        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Rutin oluşturuldu.';
+        await loadTabData('routines'); renderPane(pane); updateFooter('Rutin kaydedildi');
+      });
+      rtRow2.append(rtPrompt, rtAdd); rtForm.append(rtRow1, rtRow2); pane.appendChild(rtForm);
       if (!items.length) { pane.appendChild(el('div', 'sm-empty', 'Tanımlı rutin bulunmuyor.')); return; }
       items.forEach((rt) => {
         const row = el('div', 'sm-row simple');
@@ -623,7 +707,13 @@
           statusMsg = `"${rt.name}" kuyruğa eklendi.`;
           await loadTabData('routines'); renderPane(pane); updateFooter('Rutin tetiklendi');
         });
-        acts.append(runBtn, makeToggle(rt.enabled !== false, rt.name || 'Rutin', async (val) => {
+        const delBtn = el('button', 'sm-btn danger', 'Sil');
+        delBtn.type = 'button';
+        delBtn.addEventListener('click', async () => {
+          await apiPost('/api/studio/routines/delete', { id: rt.id });
+          await loadTabData('routines'); renderPane(pane); updateFooter('Rutin silindi');
+        });
+        acts.append(runBtn, delBtn, makeToggle(rt.enabled !== false, rt.name || 'Rutin', async (val) => {
           await apiPost('/api/studio/routines/toggle', { id: rt.id, enabled: val });
           updateFooter('Rutin durumu güncellendi');
         }));
@@ -637,11 +727,29 @@
       const items = (cache.triggers && cache.triggers.triggers) || [];
       pane.appendChild(el('h2', 'sm-h1', 'Tetikleyiciler'));
       pane.appendChild(el('p', 'sm-sub', 'Webhook, dosya değişimi veya manuel olay tetikleyicileri.'));
+      const trForm = el('div', 'sm-form');
+      const trRow1 = el('div', 'sm-form-row');
+      const trName = el('input', 'sm-input'); trName.placeholder = 'Tetikleyici adı';
+      const trKind = el('select', 'sm-select');
+      [['manual', 'Manuel'], ['webhook', 'Webhook'], ['file_watch', 'Dosya İzleme']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; trKind.appendChild(o); });
+      const trTarget = el('input', 'sm-input'); trTarget.placeholder = 'Hedef (yol veya anahtar)';
+      trRow1.append(trName, trKind, trTarget);
+      const trRow2 = el('div', 'sm-form-row');
+      const trPrompt = el('input', 'sm-input'); trPrompt.placeholder = 'Çalışacak prompt';
+      const trAdd = el('button', 'sm-btn prim', 'Ekle'); trAdd.type = 'button';
+      trAdd.addEventListener('click', async () => {
+        if (!trName.value.trim()) { statusMsg = 'Tetikleyici adı gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/triggers/save', { name: trName.value.trim(), kind: trKind.value, target: trTarget.value.trim(), prompt: trPrompt.value.trim(), enabled: true });
+        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Tetikleyici eklendi.';
+        await loadTabData('triggers'); renderPane(pane); updateFooter('Tetikleyici kaydedildi');
+      });
+      trRow2.append(trPrompt, trAdd); trForm.append(trRow1, trRow2); pane.appendChild(trForm);
       if (!items.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz tetikleyici eklenmedi.')); return; }
       items.forEach((tr) => {
         const row = el('div', 'sm-row simple');
         const info = el('div');
         info.append(el('div', 'sm-row-val', tr.name || tr.id), el('div', 'sm-row-desc', `${tr.kind || 'manual'} · ${tr.target || '-'}`));
+        const acts = el('div', 'sm-hdr-right');
         const fire = el('button', 'sm-btn', 'Tetikle');
         fire.type = 'button';
         fire.addEventListener('click', async () => {
@@ -649,7 +757,14 @@
           statusMsg = `"${tr.name}" tetiklendi.`;
           await loadTabData('triggers'); renderPane(pane); updateFooter('Tetikleyici çalıştırıldı');
         });
-        row.append(info, fire);
+        const del = el('button', 'sm-btn danger', 'Sil');
+        del.type = 'button';
+        del.addEventListener('click', async () => {
+          await apiPost('/api/studio/triggers/delete', { id: tr.id });
+          await loadTabData('triggers'); renderPane(pane); updateFooter('Tetikleyici silindi');
+        });
+        acts.append(fire, del);
+        row.append(info, acts);
         pane.appendChild(row);
       });
       return;
@@ -685,22 +800,150 @@
       return;
     }
 
-    if (activeTab === 'channels' || activeTab === 'a2a' || activeTab === 'memory' || activeTab === 'skills') {
-      const titles = {
-        channels: ['Kanallar', 'Paylaşımlı ajan kanalları ve @etiket devirleri.', (cache.channels && cache.channels.channels) || [], (x) => `#${x.name}`, (x) => `${(x.messages || []).length} mesaj`],
-        a2a: ['A2A İnceleme', 'Ajanlar arası doğrudan mesaj ve inceleme kayıtları.', (cache.a2a && cache.a2a.messages) || [], (x) => `${x.fromAgent || '?'} → ${x.toAgent || '?'}`, (x) => x.summary || x.content || '-'],
-        memory: ['Uzun Süreli Bellek', 'Tüm ajanlar arasında paylaşılan kalıcı tercih ve kurallar.', (cache.memory && cache.memory.items) || [], (x) => x.key || x.category || 'Bellek', (x) => x.value || x.content || '-'],
-        skills: ['Skill Önerileri', 'Konuşmalardan çıkarılan ve onay bekleyen SKILL.md önerileri.', (cache.skills && cache.skills.proposals) || [], (x) => x.name || x.slug || 'Skill', (x) => x.status || 'pending'],
-      };
-      const [h, s, list, getTitle, getDesc] = titles[activeTab];
-      pane.appendChild(el('h2', 'sm-h1', h));
-      pane.appendChild(el('p', 'sm-sub', s));
-      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz kayıt bulunmuyor.')); return; }
-      list.slice(0, 15).forEach((item) => {
+    if (activeTab === 'channels') {
+      const list = (cache.channels && cache.channels.channels) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Kanallar'));
+      pane.appendChild(el('p', 'sm-sub', 'Paylaşımlı ajan kanalları ve @etiket devirleri.'));
+      const f = el('div', 'sm-form');
+      const r = el('div', 'sm-form-row');
+      const nm = el('input', 'sm-input'); nm.placeholder = 'Kanal adı (ör. oyun-ekibi)';
+      const ds = el('input', 'sm-input'); ds.placeholder = 'Açıklama';
+      const add = el('button', 'sm-btn prim', 'Oluştur'); add.type = 'button';
+      add.addEventListener('click', async () => {
+        if (!nm.value.trim()) { statusMsg = 'Kanal adı gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/channels/create', { name: nm.value.trim(), description: ds.value.trim() });
+        statusMsg = res.ok === false ? (res.error || 'Oluşturulamadı.') : 'Kanal oluşturuldu.';
+        await loadTabData('channels'); renderPane(pane); updateFooter('Kanal oluşturuldu');
+      });
+      r.append(nm, ds, add); f.appendChild(r); pane.appendChild(f);
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz kanal bulunmuyor.')); return; }
+      list.slice(0, 15).forEach((ch) => {
         const row = el('div', 'sm-row simple');
         const info = el('div');
-        info.append(el('div', 'sm-row-val', getTitle(item)), el('div', 'sm-row-desc', getDesc(item)));
-        row.append(info, el('span', 'sm-pill', activeTab.toUpperCase()));
+        info.append(el('div', 'sm-row-val', `#${ch.name}`), el('div', 'sm-row-desc', `${(ch.messages || []).length} mesaj · ${ch.description || '-'}`));
+        const acts = el('div', 'sm-hdr-right');
+        const del = el('button', 'sm-btn danger', 'Sil'); del.type = 'button';
+        del.addEventListener('click', async () => {
+          await apiPost('/api/studio/channels/delete', { id: ch.id });
+          await loadTabData('channels'); renderPane(pane); updateFooter('Kanal silindi');
+        });
+        acts.appendChild(del);
+        row.append(info, acts);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'a2a') {
+      const list = (cache.a2a && cache.a2a.messages) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'A2A İnceleme'));
+      pane.appendChild(el('p', 'sm-sub', 'Ajanlar arası doğrudan mesaj ve inceleme kayıtları.'));
+      const f = el('div', 'sm-form');
+      const r1 = el('div', 'sm-form-row');
+      const fr = el('input', 'sm-input'); fr.placeholder = 'Gönderen ajan';
+      const to = el('input', 'sm-input'); to.placeholder = 'Alıcı ajan';
+      const sb = el('input', 'sm-input'); sb.placeholder = 'Konu';
+      r1.append(fr, to, sb);
+      const r2 = el('div', 'sm-form-row');
+      const ct = el('input', 'sm-input'); ct.placeholder = 'Mesaj / inceleme içeriği';
+      const send = el('button', 'sm-btn prim', 'Gönder'); send.type = 'button';
+      send.addEventListener('click', async () => {
+        if (!to.value.trim() || !ct.value.trim()) { statusMsg = 'Alıcı ajan ve içerik gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/a2a/send', { fromAgent: fr.value.trim() || 'MetaNova', toAgent: to.value.trim(), subject: sb.value.trim(), content: ct.value.trim() });
+        statusMsg = res.ok === false ? (res.error || 'Gönderilemedi.') : 'A2A mesajı gönderildi.';
+        await loadTabData('a2a'); renderPane(pane); updateFooter('A2A mesajı gönderildi');
+      });
+      r2.append(ct, send); f.append(r1, r2); pane.appendChild(f);
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz A2A kaydı yok.')); return; }
+      list.slice(0, 15).forEach((x) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', `${x.fromAgent || '?'} → ${x.toAgent || '?'}`), el('div', 'sm-row-desc', x.subject || x.content || '-'));
+        row.append(info, el('span', 'sm-pill', (x.type || 'A2A').toUpperCase()));
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'memory') {
+      const list = (cache.memory && cache.memory.items) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Uzun Süreli Bellek'));
+      pane.appendChild(el('p', 'sm-sub', 'Tüm ajanlar arasında paylaşılan kalıcı tercih ve kurallar.'));
+      const f = el('div', 'sm-form');
+      const r = el('div', 'sm-form-row');
+      const ky = el('input', 'sm-input'); ky.placeholder = 'Anahtar (ör. oyun_motoru)';
+      const vl = el('input', 'sm-input'); vl.placeholder = 'Değer (ör. Unity 6)';
+      const cat = el('select', 'sm-select');
+      [['preference', 'Tercih'], ['rule', 'Kural'], ['project', 'Proje']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; cat.appendChild(o); });
+      const add = el('button', 'sm-btn prim', 'Kaydet'); add.type = 'button';
+      add.addEventListener('click', async () => {
+        if (!ky.value.trim() || !vl.value.trim()) { statusMsg = 'Anahtar ve değer gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/memory/save', { key: ky.value.trim(), value: vl.value.trim(), category: cat.value });
+        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Belleğe kaydedildi.';
+        await loadTabData('memory'); renderPane(pane); updateFooter('Bellek güncellendi');
+      });
+      r.append(ky, vl, cat, add); f.appendChild(r); pane.appendChild(f);
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz bellek kaydı yok.')); return; }
+      list.slice(0, 20).forEach((item) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', item.key || item.category || 'Bellek'), el('div', 'sm-row-desc', item.value || item.content || '-'));
+        const del = el('button', 'sm-btn danger', 'Sil'); del.type = 'button';
+        del.addEventListener('click', async () => {
+          await apiPost('/api/studio/memory/delete', { id: item.id, key: item.key });
+          await loadTabData('memory'); renderPane(pane); updateFooter('Bellek silindi');
+        });
+        row.append(info, del);
+        pane.appendChild(row);
+      });
+      return;
+    }
+
+    if (activeTab === 'skills') {
+      const list = (cache.skills && cache.skills.proposals) || [];
+      pane.appendChild(el('h2', 'sm-h1', 'Skill Önerileri'));
+      const sr = el('div', 'sm-sub-row');
+      sr.appendChild(el('p', 'sm-sub', 'Konuşmalardan çıkarılan ve onay bekleyen SKILL.md önerileri.'));
+      const syncBtn = el('button', 'sm-btn', 'Sağlayıcılara Eşitle'); syncBtn.type = 'button';
+      syncBtn.addEventListener('click', async () => {
+        const res = await apiPost('/api/studio/skills/sync', {});
+        statusMsg = res.ok ? 'Skill klasörleri eşitlendi.' : (res.error || 'Eşitleme hatası.');
+        renderPane(pane); updateFooter('Skill eşitleme çalıştı');
+      });
+      sr.appendChild(syncBtn); pane.appendChild(sr);
+      const f = el('div', 'sm-form');
+      const r1 = el('div', 'sm-form-row');
+      const nm = el('input', 'sm-input'); nm.placeholder = 'Skill adı (ör. blender-bridge)';
+      const ds = el('input', 'sm-input'); ds.placeholder = 'Kısa açıklama';
+      r1.append(nm, ds);
+      const md = el('textarea', 'sm-textarea'); md.placeholder = 'SKILL.md içeriği...';
+      const r2 = el('div', 'sm-form-row');
+      const add = el('button', 'sm-btn prim', 'Öner'); add.type = 'button';
+      add.addEventListener('click', async () => {
+        if (!nm.value.trim() || !md.value.trim()) { statusMsg = 'Ad ve SKILL.md içeriği gir.'; renderPane(pane); return; }
+        const res = await apiPost('/api/studio/skills/propose', { name: nm.value.trim(), description: ds.value.trim(), markdown: md.value });
+        statusMsg = res.ok === false ? (res.error || 'Eklenemedi.') : 'Skill önerisi oluşturuldu.';
+        await loadTabData('skills'); renderPane(pane); updateFooter('Skill önerisi eklendi');
+      });
+      r2.appendChild(add); f.append(r1, md, r2); pane.appendChild(f);
+      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz skill önerisi yok.')); return; }
+      list.slice(0, 15).forEach((sk) => {
+        const row = el('div', 'sm-row simple');
+        const info = el('div');
+        info.append(el('div', 'sm-row-val', sk.name || sk.slug || 'Skill'), el('div', 'sm-row-desc', sk.description || sk.status || 'pending'));
+        const acts = el('div', 'sm-hdr-right');
+        const ok = el('button', 'sm-btn prim', 'Onayla'); ok.type = 'button';
+        ok.addEventListener('click', async () => {
+          await apiPost('/api/studio/skills/decide', { id: sk.id, approve: true });
+          await loadTabData('skills'); renderPane(pane); updateFooter('Skill onaylandı');
+        });
+        const no = el('button', 'sm-btn danger', 'Reddet'); no.type = 'button';
+        no.addEventListener('click', async () => {
+          await apiPost('/api/studio/skills/decide', { id: sk.id, approve: false });
+          await loadTabData('skills'); renderPane(pane); updateFooter('Skill reddedildi');
+        });
+        acts.append(ok, no);
+        row.append(info, acts);
         pane.appendChild(row);
       });
       return;
@@ -710,12 +953,41 @@
       const list = (cache.mcp && cache.mcp.servers) || [];
       pane.appendChild(el('h2', 'sm-h1', 'MCP Sunucuları'));
       pane.appendChild(el('p', 'sm-sub', 'Yerel ve uzak MCP araç sunucuları (stdio / http / sse).'));
+      const f = el('div', 'sm-form');
+      const r = el('div', 'sm-form-row');
+      const nm = el('input', 'sm-input'); nm.placeholder = 'Sunucu adı (ör. blender)';
+      const tr = el('select', 'sm-select');
+      [['stdio', 'stdio'], ['http', 'http'], ['sse', 'sse']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; tr.appendChild(o); });
+      const cmd = el('input', 'sm-input'); cmd.placeholder = 'Komut veya URL';
+      const add = el('button', 'sm-btn prim', 'Ekle'); add.type = 'button';
+      add.addEventListener('click', async () => {
+        if (!nm.value.trim() || !cmd.value.trim()) { statusMsg = 'Sunucu adı ve komut/URL gir.'; renderPane(pane); return; }
+        const payload = { name: nm.value.trim(), transport: tr.value, enabled: true };
+        if (tr.value === 'stdio') payload.command = cmd.value.trim(); else payload.url = cmd.value.trim();
+        const res = await apiPost('/api/studio/mcp/save', payload);
+        statusMsg = res.ok === false ? (res.error || 'Eklenemedi.') : 'MCP sunucusu kaydedildi.';
+        await loadTabData('mcp'); renderPane(pane); updateFooter('MCP sunucusu eklendi');
+      });
+      r.append(nm, tr, cmd, add); f.appendChild(r); pane.appendChild(f);
       if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Kayıtlı MCP sunucusu yok.')); return; }
       list.forEach((m) => {
         const row = el('div', 'sm-row simple');
         const info = el('div');
         info.append(el('div', 'sm-row-val', m.name || m.id), el('div', 'sm-row-desc', `${m.transport || 'stdio'} · ${m.command || m.url || '-'}`));
-        row.append(info, makeStatus(m.enabled !== false ? 'Aktif' : 'Pasif', m.enabled !== false ? 'green' : 'muted'));
+        const acts = el('div', 'sm-hdr-right');
+        const test = el('button', 'sm-btn', 'Test'); test.type = 'button';
+        test.addEventListener('click', async () => {
+          const res = await apiPost('/api/studio/mcp/probe', { id: m.id, name: m.name });
+          statusMsg = res.ok ? `${m.name}: bağlantı tamam.` : `${m.name}: ${res.error || 'erişilemedi'}`;
+          renderPane(pane); updateFooter('MCP test edildi');
+        });
+        const del = el('button', 'sm-btn danger', 'Sil'); del.type = 'button';
+        del.addEventListener('click', async () => {
+          await apiPost('/api/studio/mcp/delete', { id: m.id, name: m.name });
+          await loadTabData('mcp'); renderPane(pane); updateFooter('MCP silindi');
+        });
+        acts.append(makeStatus(m.enabled !== false ? 'Aktif' : 'Pasif', m.enabled !== false ? 'green' : 'muted'), test, del);
+        row.append(info, acts);
         pane.appendChild(row);
       });
       return;
@@ -739,13 +1011,22 @@
     if (activeTab === 'connectors') {
       const list = (cache.connectors && cache.connectors.connectors) || [];
       pane.appendChild(el('h2', 'sm-h1', 'Bağlayıcılar'));
-      pane.appendChild(el('p', 'sm-sub', 'Harici SaaS ve mesajlaşma köprüleri.'));
+      pane.appendChild(el('p', 'sm-sub', 'Harici SaaS ve mesajlaşma köprüleri. Token girip doğrudan kaydedebilirsin.'));
       if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Bağlayıcı listesi boş.')); return; }
       list.forEach((c) => {
         const row = el('div', 'sm-row simple');
         const info = el('div');
         info.append(el('div', 'sm-row-val', c.name || c.id), el('div', 'sm-row-desc', c.category || 'SaaS'));
-        row.append(info, makeStatus(c.configured ? 'Bağlı' : 'Token Gerekli', c.configured ? 'green' : 'amber'));
+        const acts = el('div', 'sm-hdr-right');
+        const tok = el('input', 'sm-input'); tok.type = 'password'; tok.placeholder = c.configured ? '••••••••' : 'API / Bot Token'; tok.style.width = '150px'; tok.style.flex = '0 0 150px';
+        const save = el('button', 'sm-btn prim', 'Kaydet'); save.type = 'button';
+        save.addEventListener('click', async () => {
+          const res = await apiPost('/api/studio/connectors/save', { id: c.id, token: tok.value.trim() });
+          statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : `${c.name} kaydedildi.`;
+          await loadTabData('connectors'); renderPane(pane); updateFooter(`${c.name} güncellendi`);
+        });
+        acts.append(makeStatus(c.configured ? 'Bağlı' : 'Token Gerekli', c.configured ? 'green' : 'amber'), tok, save);
+        row.append(info, acts);
         pane.appendChild(row);
       });
       return;
@@ -785,11 +1066,20 @@
       const verBtn = el('button', 'sm-btn prim', 'Zinciri Doğrula');
       verBtn.type = 'button';
       verBtn.addEventListener('click', async () => {
-        const r = await apiPost('/api/studio/audit/verify', {});
+        const r = await apiGet('/api/studio/audit/verify');
         statusMsg = r.ok ? 'Audit zinciri doğrulandı: bozulma yok.' : 'Audit zincirinde uyarı bulundu.';
         renderPane(pane); updateFooter('Audit zinciri doğrulandı');
       });
-      sr.appendChild(verBtn);
+      const expBtn = el('button', 'sm-btn', 'Dışa Aktar');
+      expBtn.type = 'button';
+      expBtn.addEventListener('click', async () => {
+        const r = await apiGet('/api/studio/audit/export').catch(() => null);
+        if (!r) { statusMsg = 'Dışa aktarma başarısız.'; renderPane(pane); return; }
+        const blob = new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'metanova-audit.json'; a.click();
+        statusMsg = 'Audit günlüğü indirildi (metanova-audit.json).'; renderPane(pane); updateFooter('Audit dışa aktarıldı');
+      });
+      sr.append(verBtn, expBtn);
       pane.appendChild(sr);
       list.slice(0, 14).forEach((e) => {
         const row = el('div', 'sm-row simple');
@@ -828,11 +1118,29 @@
       const keys = Object.keys(sessions);
       pane.appendChild(el('h2', 'sm-h1', 'Tarayıcı Oturumları'));
       pane.appendChild(el('p', 'sm-sub', 'Kalıcı tarayıcı profilleri ve insan devralma (takeover) durumu.'));
+      const bf = el('div', 'sm-form');
+      const br = el('div', 'sm-form-row');
+      const bAg = el('input', 'sm-input'); bAg.placeholder = 'Profil / Ajan ID (ör. default)';
+      const bUrl = el('input', 'sm-input'); bUrl.placeholder = 'URL (ör. https://...)';
+      const bBtn = el('button', 'sm-btn prim', 'Devralma Başlat'); bBtn.type = 'button';
+      bBtn.addEventListener('click', async () => {
+        await apiPost('/api/studio/browser/takeover', { agentId: bAg.value.trim() || 'default', url: bUrl.value.trim(), state: 'takeover_requested' });
+        statusMsg = 'Tarayıcı devralma isteği kaydedildi.';
+        await loadTabData('browser'); renderPane(pane); updateFooter('Tarayıcı devralma güncellendi');
+      });
+      br.append(bAg, bUrl, bBtn); bf.appendChild(br); pane.appendChild(bf);
       if (!keys.length) { pane.appendChild(el('div', 'sm-empty', 'Açık tarayıcı oturumu yok.')); return; }
       keys.forEach((k) => {
         const s = sessions[k] || {};
         const row = el('div', 'sm-row simple');
-        row.append(el('div', 'sm-row-val', k), makeStatus(s.takeover ? 'İnsan Devraldı' : 'Hazır', s.takeover ? 'amber' : 'green'));
+        const acts = el('div', 'sm-hdr-right');
+        const tg = el('button', 'sm-btn', s.takeover ? 'Ajana Bırak' : 'Devral'); tg.type = 'button';
+        tg.addEventListener('click', async () => {
+          await apiPost('/api/studio/browser/takeover', { agentId: k, url: s.url || '', state: s.takeover ? 'ready' : 'takeover_requested' });
+          await loadTabData('browser'); renderPane(pane); updateFooter('Oturum durumu güncellendi');
+        });
+        acts.append(makeStatus(s.takeover ? 'İnsan Devraldı' : 'Hazır', s.takeover ? 'amber' : 'green'), tg);
+        row.append(el('div', 'sm-row-val', k), acts);
         pane.appendChild(row);
       });
     }
