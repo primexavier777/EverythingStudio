@@ -557,7 +557,12 @@
         cache.a2a = a2aRes;
         cache.agents = agRes.agents || [];
       } else if (tab === 'memory') {
-        cache.memory = await apiGet('/api/studio/memory');
+        const [memRes, stRes] = await Promise.all([
+          apiGet('/api/studio/memory'),
+          cache.settings ? Promise.resolve(cache.settings) : apiGet('/api/studio/settings').catch(() => ({})),
+        ]);
+        cache.memory = memRes;
+        if (!cache.settings && stRes) cache.settings = stRes;
       } else if (tab === 'skills') {
         cache.skills = await apiGet('/api/studio/skills/proposed');
       } else if (tab === 'mcp') {
@@ -1095,13 +1100,30 @@
     if (activeTab === 'memory') {
       const list = (cache.memory && cache.memory.items) || [];
       pane.appendChild(el('h2', 'sm-h1', 'Uzun Süreli Bellek'));
-      pane.appendChild(el('p', 'sm-sub', 'Tüm ajanlar arasında paylaşılan kalıcı tercih ve kurallar.'));
+      pane.appendChild(el('p', 'sm-sub', 'Tüm sohbetler, planlayıcı ve ajanlar tarafından doğrudan kullanılan kalıcı tercih, kural, stil ve bilgiler.'));
+      const autoRow = el('div', 'sm-row');
+      const autoInfo = el('div');
+      autoInfo.append(
+        el('div', 'sm-row-val', 'Otomatik Bellek Öğrenme'),
+        el('div', 'sm-row-desc', 'Her sohbet sonrası kalıcı tercih, kural ve düzeltmeleri arka planda otomatik belleğe ekler.')
+      );
+      const memSettings = cache.settings || {};
+      const autoOn = memSettings.autoMemory !== false;
+      const autoTog = makeToggle(autoOn, 'Otomatik Bellek Öğrenme', async (val) => {
+        memSettings.autoMemory = val;
+        cache.settings = memSettings;
+        await apiPost('/api/studio/settings', { autoMemory: val });
+        statusMsg = val ? 'Otomatik bellek açıldı.' : 'Otomatik bellek kapatıldı.';
+        updateFooter(statusMsg);
+      });
+      autoRow.append(autoInfo, autoTog);
+      pane.appendChild(autoRow);
       const f = el('div', 'sm-form');
       const r = el('div', 'sm-form-row');
       const ky = el('input', 'sm-input'); ky.placeholder = 'Anahtar (ör. oyun_motoru)';
       const vl = el('input', 'sm-input'); vl.placeholder = 'Değer (ör. Unity 6)';
       const cat = el('select', 'sm-select');
-      [['preference', 'Tercih'], ['rule', 'Kural'], ['project', 'Proje']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; cat.appendChild(o); });
+      [['preference', 'Tercih'], ['rule', 'Kural'], ['style', 'Stil'], ['goal', 'Hedef'], ['fact', 'Bilgi']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; cat.appendChild(o); });
       const add = el('button', 'sm-btn prim', 'Kaydet'); add.type = 'button';
       add.addEventListener('click', async () => {
         if (!ky.value.trim() || !vl.value.trim()) { statusMsg = 'Anahtar ve değer gir.'; renderPane(pane); return; }
@@ -1111,10 +1133,14 @@
       });
       r.append(ky, vl, cat, add); f.appendChild(r); pane.appendChild(f);
       if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz bellek kaydı yok.')); return; }
-      list.slice(0, 20).forEach((item) => {
+      list.slice(0, 40).forEach((item) => {
         const row = el('div', 'sm-row simple');
         const info = el('div');
-        info.append(el('div', 'sm-row-val', item.key || item.category || 'Bellek'), el('div', 'sm-row-desc', item.value || item.content || '-'));
+        const srcTag = item.source === 'auto' ? ' · Oto' : (item.source === 'ai' ? ' · AI' : '');
+        info.append(
+          el('div', 'sm-row-val', `${item.key || item.category || 'Bellek'} [${item.category || 'preference'}${srcTag}]`),
+          el('div', 'sm-row-desc', item.value || item.content || '-')
+        );
         const del = el('button', 'sm-btn danger', 'Sil'); del.type = 'button';
         del.addEventListener('click', async () => {
           await apiPost('/api/studio/memory/delete', { id: item.id, key: item.key });

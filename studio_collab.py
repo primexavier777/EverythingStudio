@@ -505,7 +505,10 @@ def list_user_memory(query="", category=""):
     return {"ok": True, "items": list(reversed(items))}
 
 
-def save_user_memory(key, value, category="preference"):
+MAX_USER_MEMORY = 60
+
+
+def save_user_memory(key, value, category="preference", source="manual"):
     key = str(key or "").strip()
     value = str(value or "").strip()
     if not key or not value:
@@ -513,12 +516,16 @@ def save_user_memory(key, value, category="preference"):
     cat = str(category or "preference").strip().lower()
     if cat not in ("preference", "style", "rule", "goal", "fact"):
         cat = "preference"
+    src = str(source or "manual").strip().lower()
+    if src not in ("manual", "auto", "ai"):
+        src = "manual"
     with _LOCK:
         store = _load_user_memory()
         existing = next((i for i in store["items"] if (i.get("key") or "").lower() == key.lower()), None)
         if existing:
-            existing["value"] = value
+            existing["value"] = value[:1200]
             existing["category"] = cat
+            existing["source"] = src if src != "auto" or existing.get("source") != "manual" else "manual"
             existing["updatedAt"] = _now_iso()
             item = existing
         else:
@@ -527,33 +534,46 @@ def save_user_memory(key, value, category="preference"):
                 "key": key[:80],
                 "value": value[:1200],
                 "category": cat,
+                "source": src,
                 "createdAt": _now_iso(),
                 "updatedAt": _now_iso(),
             }
             store["items"].append(item)
+            if len(store["items"]) > MAX_USER_MEMORY:
+                auto_idx = [idx for idx, x in enumerate(store["items"]) if x.get("source") == "auto"]
+                while len(store["items"]) > MAX_USER_MEMORY and auto_idx:
+                    store["items"].pop(auto_idx.pop(0))
+                while len(store["items"]) > MAX_USER_MEMORY:
+                    store["items"].pop(0)
         _write_json_atomic(USER_MEMORY_PATH, store)
         return {"ok": True, "item": item, **list_user_memory()}
 
 
-def delete_user_memory(mem_id):
+def delete_user_memory(mem_id, key=""):
+    mid = str(mem_id or "").strip()
+    k = str(key or "").strip().lower()
     with _LOCK:
         store = _load_user_memory()
         before = len(store["items"])
-        store["items"] = [i for i in store["items"] if i.get("id") != mem_id]
+        store["items"] = [
+            i for i in store["items"]
+            if not ((mid and i.get("id") == mid) or (k and (i.get("key") or "").lower() == k))
+        ]
         _write_json_atomic(USER_MEMORY_PATH, store)
         return {"ok": len(store["items"]) != before, **list_user_memory()}
 
 
-def format_user_memory_context(max_chars=1200):
+def format_user_memory_context(max_chars=1800):
     items = list_user_memory().get("items", [])
     if not items:
         return ""
-    lines = ["[Uzun Süreli Kullanıcı Belleği]"]
-    total = 0
+    lines = ["<metanova_saved_memories>"]
+    total = len(lines[0])
     for it in items:
-        line = f"- ({it.get('category', 'preference')}) {it.get('key')}: {it.get('value')}"
-        if total + len(line) > max_chars:
+        line = f"- [{it.get('category', 'preference')}] {it.get('key')}: {it.get('value')}"
+        if total + len(line) + 30 > max_chars:
             break
         lines.append(line)
-        total += len(line)
+        total += len(line) + 1
+    lines.append("</metanova_saved_memories>")
     return "\n".join(lines)

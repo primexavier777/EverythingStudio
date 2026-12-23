@@ -168,6 +168,63 @@ def _format_agent_routing_table(agents):
     return "\n".join(lines)
 
 
+def load_user_memory_block(max_chars=1800):
+    try:
+        import studio_collab as _sc
+        return _sc.format_user_memory_context(max_chars=max_chars)
+    except Exception:
+        return ""
+
+
+def auto_review_user_memory(user_msg, assistant_reply, preferred_model=None):
+    """OpenBot-style background memory extractor: saves durable preferences/rules/facts."""
+    um = (user_msg or "").strip()
+    if len(um) < 12 or um.startswith("/"):
+        return
+    try:
+        cfg = studio_tools.load_settings()
+        if not cfg.get("autoMemory", True):
+            return
+        import studio_collab as _sc
+        existing = _sc.format_user_memory_context(max_chars=900)
+        sys_msg = (
+            "Sen arka plan bellek yöneticisisin. Kullanıcının mesajından KALICI olarak hatırlanması gereken "
+            "tercih, kural, tarz, hedef veya teknik gerçekleri çıkar (geçici sohbet/selam/soruları ALMA).\n"
+            "Eğer mevcut bir kayıtla çelişiyorsa aynı `key` ile güncelle.\n"
+            "SADECE geçerli JSON dizi döndür: "
+            '[{"key":"kisa_anahtar","value":"net bilgi","category":"preference|style|rule|goal|fact"}] '
+            "veya kaydedilecek yeni kalıcı bilgi yoksa `[]`."
+        )
+        usr_msg = (
+            f"Mevcut Bellek:\n{existing or '(boş)'}\n\n"
+            f"Kullanıcı Mesajı:\n{um[:900]}\n\n"
+            f"Asistan Yanıtı (sadece bağlam):\n{(assistant_reply or '')[:500]}"
+        )
+        raw, _ = call_planner_llm(
+            [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
+            temperature=0.05,
+            max_tokens=320,
+            preferred_model=preferred_model,
+            thinking_level="off",
+        )
+        m = re.search(r"\[.*\]", raw or "", flags=re.DOTALL)
+        if not m:
+            return
+        arr = json.loads(m.group(0))
+        if not isinstance(arr, list):
+            return
+        for item in arr[:5]:
+            if not isinstance(item, dict):
+                continue
+            k = str(item.get("key") or "").strip()
+            v = str(item.get("value") or "").strip()
+            c = str(item.get("category") or "preference").strip().lower()
+            if k and v:
+                _sc.save_user_memory(k, v, category=c, source="auto")
+    except Exception:
+        pass
+
+
 def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_summary, agent_name, agent_title, linked_apps, project_memory="", compiler_model=None, agent_description=""):
     raw_detail = (task_detail or "").strip()
     lower_det = raw_detail.lower()
@@ -175,7 +232,8 @@ def compile_agent_task_brief(project, phase_name, task_title, task_detail, plan_
     if already_structured:
         return raw_detail
     apps_txt = ", ".join(str(x).strip() for x in (linked_apps or []) if str(x).strip()) or "Belirtilmemiş"
-    mem_txt = (project_memory or "").strip()[:1000] or "(Kayıtlı proje hafızası yok.)"
+    user_mem_txt = load_user_memory_block(max_chars=900)
+    mem_txt = "\n".join(x for x in (user_mem_txt, (project_memory or "").strip()[:1000]) if x) or "(Kayıtlı hafıza yok.)"
     ag_desc_txt = " ".join((agent_description or "").split())[:420] or "-"
     sys_msg = (
         "Sen bir görev derleyicisisin (Brief Compiler). Kısa veya belirsiz bir görev tarifini, uzman AI ajanının "
@@ -1982,6 +2040,7 @@ def cmd_chat(payload):
     agents = [a for a in read_studio_agents() if _is_active_agent(a)]
     agent_lines = _format_agent_routing_table(agents)
     project_memory = load_project_memory(project, max_chars=2400)
+    user_memory = load_user_memory_block(max_chars=1800)
     graphify_summary = load_graphify_summary(project, max_chars=1400)
     cfg = studio_tools.load_settings()
     ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
@@ -2109,7 +2168,7 @@ def cmd_chat(payload):
         "İŞ DAĞITIMI / DELEGASYON KURALI (ÇOK ÖNEMLİ):\n"
         "- Sen esasen bir **sohbet ve koordinasyon modelisin**. Asıl üretim işlerini (Blender/3D modelleme, kod/script yazma, motor/shader/blueprint geliştirme, UI/ses/SFX üretimi, QA/test/optimizasyon, konsept art, derin araştırma, mimari tasarım) kendi başına sohbette YAPMA.\n"
         "- Kullanıcı somut bir iş istediğinde (ör. 'Blender'da şunu tasarla', 'UE5'te şu mekaniği yaz', 'şu kodu test et/optimize et', 'şu arayüzü/sesi üret', 'şu konuyu derinlemesine araştırıp raporla'), yukarıdaki **aktif ajan tablosunda** bu işe uygun hazır bir ajan varsa işi mutlaka o ajan(lar)a devret. **Sadece 'devrediyorum' yazıp bırakma — mutlaka `submit_for_approval` aracını GERÇEKTEN çağır (veya `<STUDIO_PLAN>` üret) ki onay kartı çıksın.** Kapsam belirsizse önce tek kısa netleştirme sorusu sor.\n"
-        "- Kendin doğrudan yalnızca şu durumlarda yap: (a) günlük sohbet / kısa soru-cevap / açıklama, (b) hafif kontrol ve koordinasyon (`list_files`, `read_file`, `trello_sync_and_read`, `save_project_memory`, `app_control`), (c) kullanıcı açıkça **'ajan kullanma / kendin yap'** derse veya aktif ajan tablosunda o işe uygun **hiçbir ajan yoksa**.\n"
+        "- Kendin doğrudan yalnızca şu durumlarda yap: (a) günlük sohbet / kısa soru-cevap / açıklama, (b) hafif kontrol ve koordinasyon (`list_files`, `read_file`, `trello_sync_and_read`, `save_project_memory`, `manage_user_memory`, `app_control`), (c) kullanıcı açıkça **'ajan kullanma / kendin yap'** derse veya aktif ajan tablosunda o işe uygun **hiçbir ajan yoksa**.\n"
         "- Uygun bir ajan yoksa ama tekrar edecek bir uzmanlık ise `manage_studio_agent` ile yeni uzman ajan kurmayı önerebilirsin.\n\n"
         f"HEDEF PROJE: {project}\n"
         + focus_rule
@@ -2118,6 +2177,7 @@ def cmd_chat(payload):
         f"REFERANS KLASÖRÜ: `{ref_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{ref_dir}\\MechForge`). Referans sorulduğunda `list_files` / `read_file` / `inspect_image` ile burayı oku.\n"
         f"ÜRETİLEN MODELLER KLASÖRÜ: `{mod_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{mod_dir}\\MechForge`). Üretilen 3D modeller ve asset çıktıları oyuna göre buraya ayrışır.\n\n"
         f"GÖREV DAĞITABİLECEĞİN {len(agents)} UZMAN AJAN (YETENEK & YÖNLENDİRME TABLOSU):\n{agent_lines}\n\n"
+        + (f"UZUN SÜRELİ KÜRESEL BELLEK (TÜM SOHBET VE AJANLARDA GEÇERLİ):\n{user_memory}\n\n" if user_memory else "")
         + (f"PROJE KALICI HAFIZASI (`PROJECT_MEMORY.md`):\n{project_memory}\n\n" if project_memory else "")
         + (f"GRAPHIFY MİMARİ ÖZETİ (`graphify-out/GRAPH_REPORT.md`):\n{graphify_summary}\n\n" if graphify_summary and (slash_cmd == "graphify" or any(k in user_msg.lower() for k in ("graphify", "mimari", "bağımlılık", "ilişki", "kod", "dosya"))) else "")
         + (f"CANLI STÜDYO DURUMU:\n{snapshot}\n\n" if snapshot else "")
@@ -2128,7 +2188,7 @@ def cmd_chat(payload):
         )
         + "ARAÇ YETKİLERİN (DOĞRUDAN KULLANABİLİRSİN):\n"
         "- GÖREV ANLAMA VE NETLEŞTİRME KURALI: Kullanıcı 'şunu yap', 'bunu düzelt', 'devam et' gibi kısa veya belirsiz bir şey söylerse ve hangi dosya/obje/özellik olduğu bağlamdan veya proje hafızasından %100 belli değilse, ASLA kafandan uydurup yanlış ajan görevi başlatma; önce **tek kısa netleştirme sorusu** sor.\n"
-        "- Kullanıcı projeyle ilgili kalıcı bir karar, kural, tarz, motor veya hedef söylediğinde (veya 'bunu hafızaya al / unutma' dediğinde) `save_project_memory` aracını (`action: 'append'`) kullanarak `PROJECT_MEMORY.md` içine kaydet.\n"
+        "- Kullanıcı projeyle ilgili kalıcı bir karar, kural, tarz, motor veya hedef söylediğinde (veya 'bunu hafızaya al / unutma' dediğinde) `save_project_memory` aracını (`action: 'append'`) kullanarak `PROJECT_MEMORY.md` içine kaydet. Proje dışı / tüm sohbetler ve ajanlar için geçerli kişisel tercih, kural, stil veya düzeltmeleri ise `manage_user_memory` (`action: 'save'`) ile küresel belleğe kaydet.\n"
         "- Kullanıcı Trello hakkında soru sorduğunda veya 'Trello'ya bak / güncelle / kart aç / taşı / tamamla' dediğinde MUTLAKA `trello_sync_and_read`, `trello_create_card`, `trello_update_card`, `trello_create_list` araçlarını kullan; böylece kullanıcının Trello'da yaptığı son değişiklikleri anlık görürsün.\n"
         "- Kullanıcı 'yeni sayfa aç / dashboard sayfası oluştur / GDD sayfası yap' dediğinde `create_dashboard_page` aracını kullanarak sol menüde yeni sayfa aç.\n"
         "- Kullanıcı derdini/projesini anlatıp veya kullandığı programları (Blender, Unreal, Unity, Roblox, Godot, SwarmUI, ComfyUI, Modly vb.) sayıp ajan kurmanı istediğinde `manage_studio_agent` aracını kullan (`action: 'list'` ile mevcutlara bak, ardından `action: 'create'` ile `name`, `title`, `description` ve `linked_apps` vererek ihtiyacına özel uzman ajanları doğrudan oluştur).\n"
@@ -2356,6 +2416,13 @@ def cmd_chat(payload):
         asst_entry["approval"] = approval_card
     history.append(asst_entry)
     save_chat(history, tab_id, preferred_model or model_used, project=project)
+    if not voice_mode and user_msg and not user_msg.startswith("/"):
+        import threading as _th
+        _th.Thread(
+            target=auto_review_user_memory,
+            args=(user_msg, display_text, preferred_model or model_used),
+            daemon=True,
+        ).start()
     return {
         "ok": True,
         "reply": display_text,
@@ -2393,11 +2460,13 @@ def cmd_plan(payload):
     valid_names = {a["name"] for a in agents}
     default_agent = "Oyun Mimarı" if "Oyun Mimarı" in valid_names else (agents[0]["name"] if agents else "Oyun Mimarı")
 
+    user_memory_plan = load_user_memory_block(max_chars=1400)
     sys_prompt = (
         "Sen oyun stüdyosunun baş Planlayıcı AI'sısın (Oyun Mimarı). "
         "Kullanıcının oyun/özellik fikrini net aşamalara (fazlara) böl ve her görevi aşağıdaki stüdyo AI ajanlarından en uygun olanına ata.\n\n"
         f"MEVCUT AJANLAR:\n{agent_lines}\n\n"
-        "KESİN FORMAT: Sadece geçerli bir JSON objesi döndür, başka açıklama yazma:\n"
+        + (f"KÜRESEL KULLANICI BELLEĞİ:\n{user_memory_plan}\n\n" if user_memory_plan else "")
+        + "KESİN FORMAT: Sadece geçerli bir JSON objesi döndür, başka açıklama yazma:\n"
         '{"title":"Proje/Özellik Başlığı","summary":"1-2 cümle özet","phases":[{"name":"Faz 1: ...","tasks":[{"title":"Kısa görev adı","agent":"Ajan Adı","detail":"Ajanın tam olarak ne üreteceği"}]}]}\n'
         "Kurallar: 3-5 faz üret, her fazda 2-4 somut görev olsun. `agent` alanı yukarıdaki listedeki ajan adıyla birebir aynı olmalı. Dil Türkçe olsun."
     )
@@ -2733,6 +2802,9 @@ def _cmd_run_locked():
             "Asla chat'e uzun kod blokları, .bat komutları, markdown tabloları veya öğretici rehber yapıştırma; "
             "sadece yapılan işi, varsa üretilen dosya yolunu ve sonucu yaz."
         )
+        user_memory_ag = load_user_memory_block(max_chars=1200)
+        if user_memory_ag:
+            sys_prompt += f"\n\nKüresel Kullanıcı Belleği (tüm ajanlar için geçerli):\n{user_memory_ag}"
         if project_memory:
             sys_prompt += f"\n\nProje Kalıcı Hafızası (`PROJECT_MEMORY.md`):\n{project_memory}"
         if linked_context_lines:

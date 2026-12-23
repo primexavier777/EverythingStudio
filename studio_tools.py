@@ -1134,6 +1134,32 @@ STUDIO_TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "manage_user_memory",
+            "description": "Tüm sohbetlerde, planlayıcıda ve uzman ajanlarda ortak kullanılan **küresel uzun süreli belleği** (`studio_user_memory.json`) okur, kaydeder/günceller veya siler. Kullanıcı bir tercih, stil, kural, hedef veya düzeltme söylediğinde doğrudan kaydet.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["list", "save", "delete"],
+                        "description": "list: kayıtları listele, save: ekle/güncelle, delete: sil",
+                    },
+                    "key": {"type": "string", "description": "Kısa benzersiz anahtar (örn: 'oyun_motoru', 'kod_dili', 'yanit_tarzi')"},
+                    "value": {"type": "string", "description": "Hatırlanacak net bilgi (save için)"},
+                    "category": {
+                        "type": "string",
+                        "enum": ["preference", "style", "rule", "goal", "fact"],
+                        "description": "Bellek kategorisi",
+                    },
+                    "id": {"type": "string", "description": "Silinecek kayıt ID'si (delete için, key de verilebilir)"},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_dashboard_page",
             "description": "Durum Panosu sol menüsünde yeni bir özel sayfa/sekme açar veya günceller (GDD, Sprint panosu, rapor, tasarım sayfası vb.). Zengin HTML içerik verebilirsin (inline style desteklenir, script etiketi olmadan).",
             "parameters": {
@@ -2940,6 +2966,21 @@ def execute_tool(name, args):
             if act in ("append", "replace"):
                 return _ob.save_project_memory(proj, args.get("content", ""), mode=act)
             return {"ok": False, "error": "Desteklenmeyen işlem (read/append/replace)."}
+        if name == "manage_user_memory":
+            import studio_collab as _sc
+            act = (args.get("action") or "list").strip().lower()
+            if act == "list":
+                return _sc.list_user_memory(args.get("key", ""), args.get("category", ""))
+            if act == "save":
+                return _sc.save_user_memory(
+                    args.get("key", ""),
+                    args.get("value", ""),
+                    args.get("category", "preference"),
+                    source="ai",
+                )
+            if act == "delete":
+                return _sc.delete_user_memory(args.get("id", ""), key=args.get("key", ""))
+            return {"ok": False, "error": "Desteklenmeyen işlem (list/save/delete)."}
         if name == "create_dashboard_page":
             return tool_create_dashboard_page(args["title"], args.get("subtitle", ""), args.get("icon", "📄"), args.get("content_html", ""))
         if name == "list_dashboard_pages":
