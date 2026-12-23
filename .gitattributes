@@ -1,0 +1,11 @@
+# Exclude vendored libraries, build/installer scripts, and unused scaffolding from GitHub Languages stats
+js/vendor/** linguist-vendored
+frontend/** linguist-vendored
+deploy/** linguist-vendored
+chrome_extension/** linguist-vendored
+*.iss linguist-vendored
+*.csproj linguist-vendored
+*.yml linguist-vendored
+*.yaml linguist-vendored
+*.service linguist-vendored
+Dockerfile linguist-vendored
