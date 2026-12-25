@@ -7,10 +7,21 @@
     let trelloSearchQuery = '';
     let openTrelloCards = new Set();
 
-    function toggleHudDrawer() {
-      const dr = document.getElementById('hudRightDrawer');
-      if (!dr) return;
-      dr.classList.toggle('collapsed');
+    function toggleHudDrawer(ev) {
+      if (ev) ev.stopPropagation();
+      const wrap = document.getElementById('hudBoardsWrap');
+      if (wrap) {
+        const voiceWrap = document.getElementById('hudVoiceWrap');
+        if (voiceWrap) voiceWrap.classList.remove('open');
+        const agWrap = document.getElementById('hudAgentMemWrap');
+        if (agWrap) agWrap.classList.remove('open');
+        const memWrap = document.getElementById('hudMemWrap');
+        if (memWrap) memWrap.classList.remove('open');
+        wrap.classList.toggle('open');
+      } else {
+        const dr = document.getElementById('hudRightDrawer');
+        if (dr) dr.classList.toggle('collapsed');
+      }
       const cntEl = document.getElementById('hudBoardsCountLbl');
       if (cntEl) cntEl.textContent = `${Array.isArray(trelloBoards) ? trelloBoards.length : 0}`;
     }
@@ -149,7 +160,11 @@
         renderChat();
       } else if (viewId === 'overview') {
         if (titleEl) titleEl.innerHTML = `METANOVA <span style="color:var(--cyan)">//</span> ${t('tb_overview')}`;
-        if (subEl) subEl.textContent = 'RTX 4060 Ti (8 GB VRAM) • Onay & 9 Ajan İş Dağıtımı';
+        if (subEl) {
+          const hwNow = window._lastHw || {};
+          const gLabel = hwNow.gpuName ? `${hwNow.gpuName}${hwNow.vramTotalGb ? ` (${hwNow.vramTotalGb} GB VRAM)` : ''}` : 'Yerel Donanım';
+          subEl.textContent = `${gLabel} • Onay & Ajan İş Dağıtımı`;
+        }
         overview.style.display = 'grid';
         tv.style.display = 'none';
       } else if (viewId.startsWith('page-')) {
@@ -832,251 +847,352 @@
       renderWorkspaceBlueprint();
     }
 
+    let teamSelectedNodeId = 'self';
+
+    function selectTeamNode(id) {
+      teamSelectedNodeId = id;
+      renderWorkspaceBlueprint();
+    }
+
+    async function quickInviteTeamServer() {
+      const st = peerMeshState || {};
+      const p2p = st.p2p || {};
+      if (p2p.status === 'running' && st.p2pInvite) {
+        copyTextToClipboard(st.p2pInvite, 'Sunucu davet kodu kopyalandı!');
+        return;
+      }
+      await togglePeerP2p(true);
+    }
+
     function renderWorkspaceBlueprint() {
       const wv = document.getElementById('workspaceView');
       if (!wv) return;
       wv.classList.add('tfr-root');
-      _syncBpNodes();
-      const sel = BP_NODES.find(x => x.id === bpSelectedId) || BP_NODES[0];
-      const selOn = _bpNodeOnline(sel);
-      const clockTxt = (document.getElementById('clock')?.textContent || '--:--:--').replace('SYNC ', '');
-      const ags = studioAgents || [];
-      const agActive = ags.filter(a => !a.hidden && a.enabled !== false).length;
-      const agTotal = ags.length;
-      const agRunning = ags.filter(a => getAgentVisualState(a) === 'running').length;
+      if (!peerMeshState) {
+        loadPeerMeshStatus(false);
+      }
+      const st = peerMeshState || {};
+      const p2p = st.p2p || {};
+      const sh = st.shareServices || {};
+      const myModels = st.myModels || [];
+      const peers = st.peers || [];
+      const team = _getStudioTeam();
+      const isMember = st.teamRole === 'member';
+      const roster = Array.isArray(st.roster) ? st.roster : [];
+      const hasTeam = Boolean(team || peers.length > 0 || roster.length > 0);
+      const serverName = st.teamName || (team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'MetaNova Sunucusu'));
       const hw = (typeof lastStatusData !== 'undefined' && lastStatusData && lastStatusData.hardware) ? lastStatusData.hardware : {};
       const vramPct = Number(hw.vramPct || parseInt(document.getElementById('cp09VramPct')?.textContent || '25', 10) || 25);
-      const ramPct = Number(hw.ramPct || parseInt(document.getElementById('cp09RamPct')?.textContent || '62', 10) || 62);
       const vramSub = document.getElementById('cp09VramGb')?.textContent || '2.0 / 8.0 GB';
-      const ramSub = document.getElementById('cp09RamGb')?.textContent || '9.8 / 15.9 GB';
-      _tfrPushSample(vramPct, ramPct);
 
-      const freeOn = _bpNodeOnline(BP_NODES.find(n => n.id === 'freellmapi') || { svcKey: 'freellmapi' });
-      const metaOn = true;
-      const blenOn = _bpNodeOnline(BP_NODES.find(n => n.id === 'blender') || { svcKey: 'blender' });
-      const agsOn = agActive > 0;
-      const vaultCnt = (typeof vaultData !== 'undefined' && vaultData)
-        ? ((vaultData.models?.length || 0) + (vaultData.images?.length || 0) + (vaultData.ui?.length || 0) + (vaultData.audio?.length || 0))
-        : (Number(lastStatusData?.assets?.glb || 0) + Number(lastStatusData?.assets?.fbx || 0));
-      const vaultOn = vaultCnt > 0;
-      const activeCoreCnt = [freeOn, metaOn, blenOn, agsOn, vaultOn].filter(Boolean).length;
-      const pinnedIds = _getBpPinnedIds();
-      const addableApps = (localAppsList || []).filter(a => a && a.id !== 'blender' && a.id !== 'freellmapi').slice(0, 40);
-      const extraNodes = BP_NODES.filter(n => !['freellmapi', 'metanova', 'blender', 'agents'].includes(n.id));
-      const _wsTab = (typeof chatTabs !== 'undefined' && Array.isArray(chatTabs)) ? (chatTabs.find(x => x.id === activeChatTab) || chatTabs[0]) : null;
-      const activeModelShort = String((_wsTab && _wsTab.model) || studioSettings?.defaultModel || '').split('/').pop() || 'Yapılandırılmadı';
-
-      const ringR = 20, ringC = 2 * Math.PI * ringR;
-      const ringOff = ringC - (Math.max(0, Math.min(100, vramPct)) / 100) * ringC;
-
-      const tfrNode = (id, x, y, w, h, title, k1, v1, k2, v2, on, stateTxt) => {
-        const isSel = bpInspectorOpen && sel && sel.id === id;
-        const stColor = on ? '#5EEAD4' : '#F5B041';
-        const stBg = on ? 'rgba(20,184,166,0.16)' : 'rgba(245,158,11,0.14)';
-        return `
-          <g class="tfr-node-g ${isSel ? 'selected' : ''}" transform="translate(${x},${y})" onclick="openTfrNode('${id}')">
-            <rect class="tfr-node-card" width="${w}" height="${h}" rx="10" ry="10"/>
-            <line x1="12" y1="26" x2="${w - 12}" y2="26" stroke="rgba(148,163,184,0.12)" stroke-width="1"/>
-            <circle cx="14" cy="14" r="3.5" fill="${on ? '#2DD4BF' : '#F59E0B'}"/>
-            <text x="24" y="18" fill="#F1F5F9" font-size="11.5" font-weight="700" font-family="Segoe UI, sans-serif">${esc(title)}</text>
-            <text x="14" y="43" fill="#64748B" font-size="9.5" font-family="Consolas, monospace">${esc(k1)}</text>
-            <text x="${w - 14}" y="43" fill="#CBD5E1" font-size="9.5" text-anchor="end" font-family="Consolas, monospace">${esc(v1)}</text>
-            <text x="14" y="59" fill="#64748B" font-size="9.5" font-family="Consolas, monospace">${esc(k2)}</text>
-            <text x="${w - 14}" y="59" fill="#CBD5E1" font-size="9.5" text-anchor="end" font-family="Consolas, monospace">${esc(v2)}</text>
-            <rect x="${w - 72}" y="${h - 24}" width="60" height="16" rx="4" fill="${stBg}"/>
-            <text class="tfr-node-badge" x="${w - 42}" y="${h - 13}" fill="${stColor}" text-anchor="middle">${esc(stateTxt)}</text>
-            <text x="14" y="${h - 13}" fill="#64748B" font-size="8.5" font-family="Consolas, monospace">İNCELE →</text>
-            <circle cx="0" cy="${h / 2}" r="3.5" fill="#0B1220" stroke="${on ? '#2DD4BF' : '#64748B'}" stroke-width="1.5"/>
-            <circle cx="${w}" cy="${h / 2}" r="3.5" fill="#0B1220" stroke="${on ? '#2DD4BF' : '#64748B'}" stroke-width="1.5"/>
-          </g>`;
+      const selfName = st.displayName || 'Bu Bilgisayar';
+      const selfEntry = {
+        id: 'self',
+        name: selfName,
+        role: isMember ? 'Üye' : 'Sunucu Sahibi',
+        isSelf: true,
+        online: true,
+        modelCount: myModels.length,
+        models: myModels,
       };
+      const remoteMembers = [];
+      if (isMember && roster.length) {
+        roster.filter(m => !m.isSelf).forEach((m, idx) => {
+          remoteMembers.push({
+            id: m.id || `roster_${idx}`,
+            name: m.name || `Üye ${idx + 1}`,
+            role: m.role === 'leader' ? 'Sunucu Sahibi' : 'Üye',
+            isSelf: false,
+            online: Boolean(m.online),
+            modelCount: Number(m.modelCount || 0),
+            models: m.models || [],
+          });
+        });
+      } else {
+        peers.forEach((p, idx) => {
+          const isOn = Boolean(p.online || p.status === 'online' || p.connected);
+          remoteMembers.push({
+            id: p.id || `peer_${idx}`,
+            name: p.name || p.remoteName || `Üye ${idx + 1}`,
+            role: p.role === 'leader' ? 'Sunucu Sahibi' : 'Üye',
+            isSelf: false,
+            online: isOn,
+            modelCount: Array.isArray(p.models) ? p.models.length : Number(p.modelCount || 0),
+            models: Array.isArray(p.models) ? p.models : [],
+          });
+        });
+      }
+      const allMembers = [selfEntry, ...remoteMembers];
+      const onlineCount = allMembers.filter(m => m.online).length;
+      const totalCount = allMembers.length;
+      const p2pRunning = p2p.status === 'running';
+      const p2pBusy = p2p.status === 'starting' || p2p.status === 'downloading';
 
-      const chartVals = bpChartMetric === 'ram' ? bpRamHist : bpVramHist;
-      const chartColor = bpChartMetric === 'ram' ? '#A78BFA' : '#2DD4BF';
-      const chartCur = bpChartMetric === 'ram' ? `${ramPct}% (${ramSub})` : `${vramPct}% (${vramSub})`;
+      const initials = (name) => String(name || 'U').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'U';
 
-      const vaultMetaNode = bpSelectedId === 'vault_out'
-        ? { id: 'vault_out', modId: 'EX-OUT-05', name: 'Üretim Kasası', proto: 'FS / GLB / IMG', bind: 'D:\\AI Models', inDesc: '3D, Görsel, Ses ve UI çıktıları', outDesc: 'Onaylı oyun varlıkları', cap: `${vaultCnt} DOSYA`, isVault: true }
-        : null;
-      const dSel = vaultMetaNode || sel;
-      const dOn = vaultMetaNode ? vaultOn : selOn;
+      // EMPTY STATE: Server Creation & Join Lobby
+      if (!hasTeam) {
+        wv.innerHTML = `
+          <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;overflow-y:auto">
+            <div style="width:100%;max-width:860px;display:flex;flex-direction:column;gap:22px">
+              <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+                <div style="width:52px;height:52px;border-radius:14px;background:rgba(15,118,110,0.18);border:1px solid rgba(45,212,191,0.35);display:flex;align-items:center;justify-content:center;color:#5EEAD4">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4.5m0 0-5.2 4.1M12 12l5.2 4.1"/></svg>
+                </div>
+                <h2 style="margin:0;font-size:22px;font-weight:700;color:#F8FAFC;letter-spacing:-0.02em">Stüdyo Sunucusu Kur veya Katıl</h2>
+                <p style="margin:0;font-size:13px;color:#94A3B8;max-width:520px;line-height:1.5">Kendi özel P2P stüdyo sunucunu başlatıp takım arkadaşlarını davet et; bilgisayarları açık olduğunda canlı olarak bağlanıp yerel modelleri ve üretimi paylaşın.</p>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+                <div style="padding:24px;border-radius:16px;background:rgba(15,23,42,0.82);border:1px solid rgba(45,212,191,0.28);display:flex;flex-direction:column;gap:16px">
+                  <div>
+                    <div style="font-size:11px;font-weight:700;color:#5EEAD4;letter-spacing:0.08em;text-transform:uppercase">Yeni Sunucu</div>
+                    <div style="font-size:17px;font-weight:700;color:#F8FAFC;margin-top:4px">Kendi Sunucunu Başlat</div>
+                    <div style="font-size:12.5px;color:#94A3B8;margin-top:4px">Sunucuya bir isim ver; anında şifreli davet kodu üretip arkadaşlarını içeri al.</div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    <label style="font-size:11.5px;color:#CBD5E1;font-weight:600">Sunucu Adı</label>
+                    <input id="teamNameInp" class="settings-search" style="margin:0;width:100%;padding:10px 12px;font-size:13px;background:#071120!important;border:1px solid rgba(148,163,184,0.22)!important;border-radius:10px;color:#F8FAFC!important" placeholder="Örn: MechForge Stüdyo" onkeydown="if(event.key==='Enter')createStudioTeam()">
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    <span style="font-size:11.5px;color:#94A3B8">Sunucuda paylaşılacak servisler:</span>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap">
+                      <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),ollama:${sh.ollama === false}}})">Ollama</button>
+                      <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),lmstudio:${sh.lmstudio === false}}})">LM Studio</button>
+                      <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),freellmapi:${!sh.freellmapi}}})">FreeLLMAPI</button>
+                    </div>
+                  </div>
+                  <button type="button" class="btn-prim" style="margin-top:auto;padding:11px 16px;font-size:13px;font-weight:600;border-radius:10px;width:100%" onclick="createStudioTeam()">Sunucuyu Kur</button>
+                </div>
+
+                <div style="padding:24px;border-radius:16px;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);display:flex;flex-direction:column;gap:16px">
+                  <div>
+                    <div style="font-size:11px;font-weight:700;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase">Davet ile Bağlan</div>
+                    <div style="font-size:17px;font-weight:700;color:#F8FAFC;margin-top:4px">Mevcut Sunucuya Katıl</div>
+                    <div style="font-size:12.5px;color:#94A3B8;margin-top:4px">Sunucu sahibinden aldığın <code style="color:#5EEAD4">espeer://</code> davet kodunu aşağıya yapıştır.</div>
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    <label style="font-size:11.5px;color:#CBD5E1;font-weight:600">Davet Kodu</label>
+                    <input id="peerInviteInput" class="settings-search" style="margin:0;width:100%;padding:10px 12px;font-size:12px;font-family:Consolas,monospace;background:#071120!important;border:1px solid rgba(148,163,184,0.22)!important;border-radius:10px;color:#F8FAFC!important" placeholder="espeer://..." onkeydown="if(event.key==='Enter')addPeerFriend(this)">
+                  </div>
+                  <div style="font-size:11.5px;color:#64748B;line-height:1.45;padding:10px 12px;border-radius:10px;background:rgba(7,17,32,0.6);border:1px solid rgba(148,163,184,0.1)">
+                    Bağlandığında sunucudaki tüm üyelerin çevrimiçi durumu ve paylaşılan AI modelleri otomatik olarak senkronize edilir.
+                  </div>
+                  <button type="button" class="btn-ghost" style="margin-top:auto;padding:11px 16px;font-size:13px;font-weight:600;border-radius:10px;width:100%;border-color:rgba(148,163,184,0.3)" onclick="addPeerFriend(this)">Sunucuya Katıl</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // ACTIVE SERVER LOBBY (Full-width, Industrial Orange & Graphite Gray, High-Craft Density)
+      const totalSharedModels = allMembers.reduce((acc, m) => acc + (m.modelCount || 0), 0);
+      const clockTxt = (document.getElementById('clock')?.textContent || '--:--:--').replace('SYNC ', '');
+      const ramPct = Number(hw.ramPct || parseInt(document.getElementById('cp09RamPct')?.textContent || '62', 10) || 62);
+      const ramSub = document.getElementById('cp09RamGb')?.textContent || '9.8 / 15.9 GB';
+      const allSharedModelRows = [];
+      allMembers.forEach(m => {
+        (m.models || []).forEach(mm => {
+          allSharedModelRows.push({
+            model: typeof mm === 'string' ? mm : (mm.name || mm.id || 'Model'),
+            owner: m.name + (m.isSelf ? ' (Sen)' : ''),
+            online: m.online,
+          });
+        });
+      });
 
       wv.innerHTML = `
-        <div class="tfr-topbar">
-          <div class="tfr-brand">
-            <span class="tfr-brand-dot"></span>
-            <span>WORKSPACE</span><span style="color:#475569">//</span><span style="color:#5EEAD4">TRAJECTORY FLOW RAIL</span>
-          </div>
-          <div class="tfr-pills">
-            <span class="tfr-pill ok">AKTİF: ${activeCoreCnt}/5</span>
-            <span class="tfr-pill sky">AJAN: ${agActive}/${agTotal}</span>
-            <span class="tfr-pill ${freeOn ? 'ok' : 'warn'}">API: ${freeOn ? 'CANLI' : 'BEKLEMEDE'}</span>
-            <div class="bp-add-wrap">
-              <button type="button" class="tfr-btn" onclick="bpAddMenuOpen=!bpAddMenuOpen;renderWorkspaceBlueprint()">+ NODE EKLE</button>
-              ${bpAddMenuOpen ? `
-                <div class="bp-add-menu">
-                  ${addableApps.length ? addableApps.map(a => {
-                    const isP = pinnedIds.has(a.id);
-                    return `<button type="button" class="bp-add-item ${isP ? 'pinned' : ''}" onclick="toggleBpPinApp('${esc(a.id)}')">
-                      <span>${esc(a.name || a.id)}</span><span>${isP ? '✓' : '+'}</span>
-                    </button>`;
-                  }).join('') : `<div style="font-size:10.5px;color:#64748B;padding:6px">Uygulama listesi yükleniyor...</div>`}
+        <div style="height:100%;display:flex;flex-direction:column;padding:18px 24px 20px 84px;gap:16px;overflow-y:auto;width:100%;background:radial-gradient(circle at 18% 0%, rgba(249,115,22,0.08), transparent 46%), #111317">
+          <!-- Full-Width Industrial Server Header -->
+          <div style="padding:18px 22px;border-radius:14px;background:linear-gradient(180deg, #1B1E24 0%, #15181D 100%);border:1px solid rgba(249,115,22,0.28);box-shadow:inset 0 1px 0 rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:14px;min-width:0">
+              <div style="width:48px;height:48px;border-radius:12px;background:rgba(249,115,22,0.16);border:1px solid rgba(249,115,22,0.45);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:#FB923C;flex-shrink:0">
+                ${esc(initials(serverName))}
+              </div>
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+                  <h2 style="margin:0;font-size:19px;font-weight:700;color:#F4F4F5;letter-spacing:-0.01em">${esc(serverName)}</h2>
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:600;background:${p2pRunning ? 'rgba(249,115,22,0.16)' : 'rgba(113,113,122,0.18)'};color:${p2pRunning ? '#FB923C' : '#D4D4D8'};border:1px solid ${p2pRunning ? 'rgba(249,115,22,0.4)' : 'rgba(113,113,122,0.3)'}">
+                    <span style="width:6px;height:6px;border-radius:50%;background:${p2pRunning ? '#F97316' : (p2pBusy ? '#FBBF24' : '#A1A1AA')}"></span>
+                    ${p2pRunning ? 'SUNUCU AÇIK · P2P ŞİFRELİ' : (p2pBusy ? 'BAŞLATILIYOR...' : 'YEREL HAZIR')}
+                  </span>
+                  <span style="padding:3px 8px;border-radius:6px;font-size:10.5px;font-family:Consolas,monospace;background:#20242B;color:#A1A1AA;border:1px solid rgba(255,255,255,0.06)">IROH QUIC · E2E</span>
                 </div>
+                <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:#A1A1AA;margin-top:5px;font-variant-numeric:tabular-nums">
+                  <span><strong style="color:#F4F4F5">${onlineCount}/${totalCount}</strong> Çevrimiçi Üye</span>
+                  <span style="color:#3F3F46">•</span>
+                  <span><strong style="color:#FB923C">${totalSharedModels}</strong> Paylaşılan Model</span>
+                  <span style="color:#3F3F46">•</span>
+                  <span>GPU VRAM <strong style="color:#F4F4F5">${esc(vramSub)}</strong> (${vramPct}%)</span>
+                  <span style="color:#3F3F46">•</span>
+                  <span>RAM <strong style="color:#F4F4F5">${esc(ramSub)}</strong> (${ramPct}%)</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              ${!isMember ? `
+                <button type="button" style="padding:9px 16px;font-size:12.5px;font-weight:700;border-radius:9px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer" onclick="quickInviteTeamServer()">
+                  ${p2pRunning && st.p2pInvite ? 'Davet Kodunu Kopyala' : '+ Üye Davet Et'}
+                </button>
               ` : ''}
+              <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;background:#20242B;border-color:rgba(255,255,255,0.1);color:#E4E4E7" onclick="refreshPeersList(this)">↻ Yenile</button>
+              ${!isMember && (p2pRunning || p2pBusy) ? `<button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;color:#FCA5A5;border-color:rgba(248,113,113,0.28)" onclick="togglePeerP2p(false)">Yayını Durdur</button>` : ''}
+              <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;color:#FCA5A5;border-color:rgba(248,113,113,0.28)" onclick="dissolveStudioTeam()">${isMember ? 'Sunucudan Ayrıl' : 'Sunucuyu Kapat'}</button>
             </div>
-            <button type="button" class="tfr-btn" onclick="bpInspectorOpen=!bpInspectorOpen;renderWorkspaceBlueprint()">${bpInspectorOpen ? 'DETAYI GİZLE' : 'DETAY PANELİ'}</button>
-            <button type="button" class="tfr-btn" onclick="resetBpLayout()">HİZALA</button>
           </div>
-        </div>
 
-        <div class="tfr-main">
-          <div class="tfr-cards">
-            <div class="tfr-card">
-              <div class="tfr-card-hdr">
-                <span class="tfr-card-title">Sistem &amp; GPU Özeti</span>
-                <span style="font-size:9.5px;color:#5EEAD4;font-family:Consolas,monospace">${esc(activeModelShort)}</span>
-              </div>
-              <div class="tfr-sys-row">
-                <div class="tfr-sys-meta">
-                  <div class="tfr-sys-big">${esc(vramSub)}</div>
-                  <div class="tfr-sys-sub">RAM: ${esc(ramSub)} (${ramPct}%)</div>
-                  <div class="tfr-bar-bg"><div class="tfr-bar-fill" style="width:${Math.min(100, Math.max(4, vramPct))}%"></div></div>
-                </div>
-                <div class="tfr-ring-wrap">
-                  <svg width="52" height="52" viewBox="0 0 52 52">
-                    <circle cx="26" cy="26" r="${ringR}" fill="none" stroke="rgba(51,65,85,0.65)" stroke-width="5"/>
-                    <circle cx="26" cy="26" r="${ringR}" fill="none" stroke="#2DD4BF" stroke-width="5" stroke-linecap="round"
-                      stroke-dasharray="${ringC.toFixed(1)}" stroke-dashoffset="${ringOff.toFixed(1)}" transform="rotate(-90 26 26)"/>
-                  </svg>
-                  <div class="tfr-ring-val">${vramPct}%</div>
-                </div>
+          <!-- Telemetry Strip (4 balanced KPI tiles) -->
+          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
+            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
+              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Aktif Bilgisayarlar</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
+                <span style="font-size:20px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${onlineCount} <span style="font-size:12px;color:#71717A">/ ${totalCount}</span></span>
+                <span style="font-size:11px;color:#FB923C;font-weight:600">${onlineCount === totalCount ? 'Tümü Açık' : 'Kısmi'}</span>
               </div>
             </div>
-
-            <div class="tfr-card">
-              <div class="tfr-card-hdr">
-                <span class="tfr-card-title">Akış Aşamaları</span>
-                <span style="font-size:9.5px;color:#7DD3FC;font-family:Consolas,monospace">${activeCoreCnt}/5 HAZIR</span>
+            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
+              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Model Havuzu</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
+                <span style="font-size:20px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${totalSharedModels}</span>
+                <span style="font-size:11px;color:#A1A1AA">Erişilebilir</span>
               </div>
-              <div class="tfr-rail-steps">
-                ${[
-                  ['01', 'API', freeOn],
-                  ['02', 'Çekirdek', metaOn],
-                  ['03', 'Blender', blenOn],
-                  ['04', 'Ajanlar', agsOn],
-                  ['05', 'Kasa', vaultOn],
-                ].map(([num, lbl, ok]) => `
-                  <div class="tfr-step ${ok ? 'on' : ''}">
-                    <div class="tfr-step-dot">${ok ? '✓' : num}</div>
-                    <div class="tfr-step-lbl">${lbl}</div>
+            </div>
+            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
+              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Tünel Protokolü</div>
+              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
+                <span style="font-size:16px;font-weight:700;color:${p2pRunning ? '#FB923C' : '#D4D4D8'}">${p2pRunning ? 'P2P Aktif' : 'Beklemede'}</span>
+                <span style="font-size:11px;font-family:Consolas,monospace;color:#71717A">QUIC</span>
+              </div>
+            </div>
+            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
+              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Yerel GPU Yükü</div>
+              <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+                <div style="flex:1;height:6px;border-radius:999px;background:#272B34;overflow:hidden">
+                  <div style="width:${Math.min(100, Math.max(4, vramPct))}%;height:100%;background:linear-gradient(90deg,#EA580C,#FB923C)"></div>
+                </div>
+                <span style="font-size:12px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${vramPct}%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Main 2-Column Balanced Workspace -->
+          <div style="display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;flex:1">
+            <!-- Left Column: Members + Shared Model Pool -->
+            <div style="display:flex;flex-direction:column;gap:16px">
+              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:14px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <div style="font-size:12.5px;font-weight:700;color:#E4E4E7;letter-spacing:0.04em;text-transform:uppercase">Bağlı Üyeler &amp; Bilgisayarlar</div>
+                  <span style="font-size:11px;color:#A1A1AA;font-variant-numeric:tabular-nums">${onlineCount} çevrimiçi · ${totalCount - onlineCount} çevrimdışı</span>
+                </div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">
+                  ${allMembers.map(m => `
+                    <div style="padding:15px;border-radius:12px;background:#1D2028;border:1px solid ${m.online ? 'rgba(249,115,22,0.34)' : 'rgba(255,255,255,0.07)'};display:flex;flex-direction:column;gap:11px">
+                      <div style="display:flex;align-items:center;gap:11px">
+                        <div style="position:relative;width:40px;height:40px;border-radius:10px;background:${m.isSelf ? 'rgba(249,115,22,0.18)' : '#262A34'};border:1px solid ${m.online ? 'rgba(249,115,22,0.45)' : 'rgba(255,255,255,0.1)'};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:${m.isSelf ? '#FB923C' : '#E4E4E7'};flex-shrink:0">
+                          ${esc(initials(m.name))}
+                          <span style="position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;background:${m.online ? '#F97316' : '#52525B'};border:2px solid #1D2028"></span>
+                        </div>
+                        <div style="min-width:0;flex:1">
+                          <div style="font-size:13.5px;font-weight:700;color:#F4F4F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}${m.isSelf ? ' (Sen)' : ''}</div>
+                          <div style="font-size:11.5px;color:${m.online ? '#FB923C' : '#71717A'};margin-top:2px">${m.online ? 'Bilgisayar Açık · Bağlı' : 'Çevrimdışı'}</div>
+                        </div>
+                      </div>
+                      <div style="display:flex;align-items:center;justify-content:space-between;padding-top:9px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;color:#A1A1AA">
+                        <span style="padding:2px 8px;border-radius:5px;background:#262A34;color:#D4D4D8;font-size:10.5px;font-weight:600">${esc(m.role)}</span>
+                        <span style="font-family:Consolas,monospace;color:#E4E4E7">${m.modelCount} model</span>
+                      </div>
+                    </div>
+                  `).join('')}
+
+                  ${!isMember ? `
+                    <button type="button" onclick="quickInviteTeamServer()" style="padding:15px;border-radius:12px;background:rgba(249,115,22,0.05);border:1.5px dashed rgba(249,115,22,0.34);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;min-height:112px;color:#A1A1AA">
+                      <span style="font-size:20px;color:#FB923C;line-height:1">+</span>
+                      <span style="font-size:13px;font-weight:700;color:#F4F4F5">Yeni Üye Davet Et</span>
+                      <span style="font-size:11px;color:#A1A1AA">${p2pRunning && st.p2pInvite ? 'Davet kodunu kopyala' : 'P2P davet linki oluştur'}</span>
+                    </button>
+                  ` : ''}
+                </div>
+              </div>
+
+              <!-- Shared Models & Live Port Table -->
+              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <div style="font-size:12.5px;font-weight:700;color:#E4E4E7;letter-spacing:0.04em;text-transform:uppercase">Sunucudaki Paylaşılan Modeller</div>
+                  <span style="font-size:11px;font-family:Consolas,monospace;color:#71717A">${allSharedModelRows.length} KAYIT</span>
+                </div>
+                ${allSharedModelRows.length ? `
+                  <div style="display:flex;flex-direction:column;gap:6px">
+                    ${allSharedModelRows.slice(0, 8).map(row => `
+                      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:9px;background:#1D2028;border:1px solid rgba(255,255,255,0.05);font-size:12px">
+                        <span style="font-family:Consolas,monospace;color:#F4F4F5;font-weight:600">${esc(row.model)}</span>
+                        <div style="display:flex;align-items:center;gap:10px">
+                          <span style="color:#A1A1AA;font-size:11.5px">${esc(row.owner)}</span>
+                          <span style="padding:2px 7px;border-radius:5px;font-size:10px;font-weight:700;background:${row.online ? 'rgba(249,115,22,0.16)' : 'rgba(113,113,122,0.18)'};color:${row.online ? '#FB923C' : '#A1A1AA'}">${row.online ? 'HAZIR' : 'KAPALI'}</span>
+                        </div>
+                      </div>
+                    `).join('')}
                   </div>
-                `).join('')}
+                ` : `
+                  <div style="padding:14px;border-radius:10px;background:#1D2028;border:1px solid rgba(255,255,255,0.05);font-size:12px;color:#A1A1AA;display:flex;align-items:center;justify-content:space-between;gap:12px">
+                    <span>Henüz paylaşılan yerel model algılanmadı. Ollama, LM Studio veya FreeLLMAPI açıkken otomatik listelenir.</span>
+                    <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;white-space:nowrap" onclick="refreshPeersList(this)">Tara</button>
+                  </div>
+                `}
               </div>
             </div>
 
-            <div class="tfr-card">
-              <div class="tfr-card-hdr">
-                <span class="tfr-card-title">Canlı Düğümler</span>
-                <span style="font-size:9.5px;color:#64748B;font-family:Consolas,monospace">PORT / DURUM</span>
+            <!-- Right Column: Invite, Share Services & Tunnel Ports -->
+            <div style="display:flex;flex-direction:column;gap:14px">
+              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(249,115,22,0.24);display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <div style="font-size:13px;font-weight:700;color:#F4F4F5">İnsan Davet Et</div>
+                  <span style="font-size:10.5px;font-family:Consolas,monospace;color:#FB923C">espeer://</span>
+                </div>
+                ${!isMember ? `
+                  ${p2p.error ? `<div style="font-size:11.5px;color:#FCA5A5">Hata: ${esc(p2p.error)}</div>` : ''}
+                  ${p2pRunning && st.p2pInvite ? `
+                    <div style="display:flex;flex-direction:column;gap:8px">
+                      <div style="font-size:11.5px;color:#A1A1AA">Bu davet kodunu arkadaşına gönder:</div>
+                      <input class="settings-search" style="margin:0;width:100%;padding:9px 10px;font-size:11px;font-family:Consolas,monospace;background:#111317!important;border:1px solid rgba(249,115,22,0.3)!important;border-radius:8px;color:#FB923C!important" readonly value="${esc(st.p2pInvite)}">
+                      <button type="button" style="padding:9px 12px;font-size:12px;font-weight:700;border-radius:8px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer;width:100%" onclick="copyTextToClipboard('${esc(st.p2pInvite)}','Davet kodu kopyalandı!')">Davet Kodunu Kopyala</button>
+                    </div>
+                  ` : `
+                    <div style="font-size:12px;color:#A1A1AA;line-height:1.45">Arkadaşlarının sunucuna bağlanabilmesi için P2P davet bağlantısını başlat.</div>
+                    <button type="button" style="padding:9px 12px;font-size:12.5px;font-weight:700;border-radius:8px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer;width:100%" onclick="togglePeerP2p(true)">${p2pBusy ? 'Bağlantı Hazırlanıyor...' : 'Davet Kodu Oluştur'}</button>
+                  `}
+                  <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;flex-direction:column;gap:8px">
+                    <div style="font-size:11.5px;color:#A1A1AA">Başka bir üyenin kodunu ekle:</div>
+                    <div style="display:flex;gap:6px">
+                      <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:0;padding:8px 9px;font-size:11px;font-family:Consolas,monospace;background:#111317!important;border:1px solid rgba(255,255,255,0.12)!important;border-radius:8px;color:#F4F4F5!important" placeholder="espeer://...">
+                      <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:11.5px;border-radius:8px;white-space:nowrap;background:#20242B;color:#F4F4F5" onclick="addPeerFriend(this)">+ Ekle</button>
+                    </div>
+                  </div>
+                ` : `<div style="font-size:12px;color:#A1A1AA">Bu sunucuya üye olarak bağlısın. Yeni üye davetini yalnızca sunucu sahibi oluşturabilir.</div>`}
               </div>
-              <div class="tfr-tbl">
-                ${(freeOn || blenOn || agsOn) ? `
-                  ${freeOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">FreeLLMAPI</span><span class="tfr-tbl-port">:3001</span><span class="tfr-tbl-st on">CANLI</span></div>` : ''}
-                  ${blenOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">Blender Bridge</span><span class="tfr-tbl-port">:9876</span><span class="tfr-tbl-st on">CANLI</span></div>` : ''}
-                  ${agsOn ? `<div class="tfr-tbl-row"><span class="tfr-tbl-name">AI Agents</span><span class="tfr-tbl-port">${agRunning} çalışıyor</span><span class="tfr-tbl-st on">${agActive}/${agTotal} AKTİF</span></div>` : ''}
-                ` : `<div class="tfr-tbl-row"><span class="tfr-tbl-name" style="color:#64748B">Bağlı düğüm yok</span><span class="tfr-tbl-port">—</span><span class="tfr-tbl-st">BOŞ</span></div>`}
+
+              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:12px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <div style="font-size:13px;font-weight:700;color:#F4F4F5">Paylaşılan Servisler</div>
+                  <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="Paylaşımı Aç/Kapat"></button>
+                </div>
+                <div style="font-size:11.5px;color:#A1A1AA">Sunucudaki üyelerin erişebileceği yerel kaynaklar:</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),ollama:${sh.ollama === false}}})">Ollama</button>
+                  <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),lmstudio:${sh.lmstudio === false}}})">LM Studio</button>
+                  <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),freellmapi:${!sh.freellmapi}}})">FreeLLMAPI</button>
+                </div>
+                <div style="border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;display:flex;flex-direction:column;gap:6px;font-size:11.5px">
+                  <div style="color:#71717A;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Yerel Stüdyo Portları</div>
+                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>MetaNova Sunucu</span><span style="font-family:Consolas,monospace;color:#FB923C">:4173</span></div>
+                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>Modly 3D Motoru</span><span style="font-family:Consolas,monospace;color:#A1A1AA">:8766</span></div>
+                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>Blender Köprüsü</span><span style="font-family:Consolas,monospace;color:#A1A1AA">:9876</span></div>
+                  <div style="display:flex;justify-content:space-between;color:#71717A;padding-top:4px"><span>Son Senkron</span><span style="font-family:Consolas,monospace">${esc(clockTxt)}</span></div>
+                </div>
               </div>
             </div>
           </div>
-
-          <div class="tfr-canvas-card ${bpInspectorOpen && dSel ? 'has-drawer' : ''}">
-            ${(freeOn || blenOn || agsOn || vaultOn) ? `
-            <svg class="tfr-svg-stage" viewBox="0 0 980 284" preserveAspectRatio="xMidYMid meet">
-              <defs>
-                <linearGradient id="tfrWireGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="980" y2="0">
-                  <stop offset="0%" stop-color="#2DD4BF"/>
-                  <stop offset="100%" stop-color="#38BDF8"/>
-                </linearGradient>
-              </defs>
-              ${freeOn ? `
-                <path d="M 24 142 L 82 142" class="tfr-wire on"/>
-                <path d="M 264 142 L 298 142" class="tfr-wire on"/>
-                <path d="M 264 142 L 298 142" class="tfr-wire-pulse"/>
-                ${tfrNode('freellmapi', 82, 92, 182, 100, 'FreeLLMAPI', 'PROTOKOL', 'REST / SSE', 'PORT', '127.0.0.1:3001', true, 'CANLI')}
-              ` : ''}
-              ${tfrNode('metanova', 298, 92, 182, 100, 'MetaNova', 'MODEL', activeModelShort.slice(0, 18), 'PORT', ':4173', metaOn, 'ÇEKİRDEK')}
-              ${blenOn ? `
-                <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire on"/>
-                <path d="M 480 142 C 516 142, 510 74, 546 74" class="tfr-wire-pulse"/>
-                ${tfrNode('blender', 546, 24, 182, 100, 'Blender Bridge', 'PROTOKOL', 'MCP / TCP', 'PORT', ':9876', true, 'CANLI')}
-              ` : ''}
-              ${agsOn ? `
-                <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire on"/>
-                <path d="M 480 142 C 516 142, 510 210, 546 210" class="tfr-wire-pulse"/>
-                ${tfrNode('agents', 546, 160, 182, 100, 'AI Agents', 'HAVUZ', `${agActive}/${agTotal} AJAN`, 'ÇALIŞAN', String(agRunning), true, 'HAZIR')}
-              ` : ''}
-              ${vaultOn ? `
-                ${blenOn ? `<path d="M 728 74 C 762 74, 756 142, 790 142" class="tfr-wire on"/>` : ''}
-                ${agsOn ? `<path d="M 728 210 C 762 210, 756 142, 790 142" class="tfr-wire on"/>` : ''}
-                <path d="M 918 142 L 970 142" class="tfr-wire on"/>
-                ${tfrNode('vault_out', 790, 92, 128, 100, 'Kasa', 'VARLIK', String(vaultCnt), 'DİZİN', 'AI Models', true, 'SENKRON')}
-              ` : ''}
-            </svg>` : `
-            <div style="min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#64748B;font-size:13px;">
-              <div>Henüz bağlı düğüm veya aktif servis yok.</div>
-              <button type="button" class="tfr-btn" onclick="openSettingsModal()">Ayarları Aç</button>
-            </div>`}
-
-            ${bpInspectorOpen && dSel ? `
-              <aside class="tfr-drawer">
-                <div class="tfr-drawer-hdr">
-                  <span>${esc(dSel.name)} // DETAY</span>
-                  <button type="button" class="tfr-btn" style="padding:2px 7px" onclick="bpInspectorOpen=false;renderWorkspaceBlueprint()">×</button>
-                </div>
-                <div class="tfr-drawer-body">
-                  <div class="tfr-kv"><span>MODULE ID</span><span>${esc(dSel.modId)}</span></div>
-                  <div class="tfr-kv"><span>DURUM</span><span style="color:${dOn ? '#5EEAD4' : '#FCD34D'}">${dOn ? 'CANLI [ONLINE]' : 'BEKLEMEDE'}</span></div>
-                  <div class="tfr-kv"><span>PROTOKOL</span><span>${esc(dSel.proto)}</span></div>
-                  <div class="tfr-kv"><span>PORT / YOL</span><span>${esc(dSel.bind)}</span></div>
-                  <div class="tfr-kv"><span>GİRİŞ</span><span>${esc(dSel.inDesc || '-')}</span></div>
-                  <div class="tfr-kv"><span>ÇIKIŞ</span><span>${esc(dSel.outDesc || '-')}</span></div>
-                  <div class="tfr-kv"><span>PROFİL</span><span>${esc(dSel.cap)}</span></div>
-                  <div id="bpLinkResult" style="font-size:10px;color:#94A3B8;padding-top:6px;min-height:16px"></div>
-                </div>
-                <div class="tfr-drawer-foot">
-                  ${dSel.isVault
-                    ? `<button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="switchView('vault')">ÜRETİM KASASINI AÇ</button>`
-                    : `
-                      <button type="button" class="tfr-btn" onclick="testBpLink('${dSel.id}')">BAĞLANTI TEST</button>
-                      ${dSel.svcKey
-                        ? `<button type="button" class="tfr-btn" onclick="toggleService('${dSel.svcKey}').then(()=>setTimeout(renderWorkspaceBlueprint,450))">${dOn ? 'DURDUR' : 'BAŞLAT'}</button>`
-                        : dSel.isMetaNova
-                          ? `<button type="button" class="tfr-btn" onclick="switchView('chat')">SOHBETE GİT</button>`
-                          : dSel.isAgents
-                            ? `<button type="button" class="tfr-btn" onclick="switchView('overview')">GÖREV MERKEZİ</button>`
-                            : `<button type="button" class="tfr-btn" onclick="openSistemModal('cfg_localapps')">ARAÇLAR</button>`}
-                      <button type="button" class="tfr-btn" style="grid-column:1/-1" onclick="openSistemModal('cfg_localapps')">TÜM LOCAL ARAÇLAR</button>
-                    `}
-                </div>
-              </aside>
-            ` : ''}
-          </div>
-
-          ${extraNodes.length ? `
-            <div class="tfr-extra-row">
-              ${extraNodes.map(en => {
-                const eon = _bpNodeOnline(en);
-                return `<button type="button" class="tfr-extra-chip ${eon ? 'on' : ''}" onclick="openTfrNode('${esc(en.id)}')">
-                  <span>${eon ? '●' : '○'}</span><span>${esc(en.name)}</span>
-                </button>`;
-              }).join('')}
-            </div>` : ''}
-
-        </div>
-
-        <div class="tfr-foot">
-          <span>TRAJECTORY FLOW // RAIL 1.0 • ${activeCoreCnt}/5 DÜĞÜM AKTİF</span>
-          <span>AJAN: ${agActive}/${agTotal} • SAAT: ${esc(clockTxt)}</span>
         </div>
       `;
     }
@@ -1698,13 +1814,21 @@
         const kpiRam = document.getElementById('kpiRam');
         const kpiRamSub = document.getElementById('kpiRamSub');
         const kpiRamBar = document.getElementById('kpiRamBar');
-        if (kpiRam) kpiRam.textContent = `${hw.ramUsedGb || 0} / ${hw.ramTotalGb || 16} GB`;
+        if (kpiRam) kpiRam.textContent = `${hw.ramUsedGb ?? 0} / ${hw.ramTotalGb || '—'} GB`;
         if (kpiRamSub) kpiRamSub.textContent = `%${ramPct} Kullanılıyor`;
         if (kpiRamBar) kpiRamBar.style.width = `${ramPct}%`;
+        const kpiGpu = document.getElementById('kpiGpuName');
         const vramBar = document.getElementById('kpiVramBar');
         const vramSub = document.getElementById('kpiVramSub');
+        window._lastHw = hw;
+        if (kpiGpu) kpiGpu.textContent = hw.gpuName || 'GPU Algılanmadı';
         if (vramBar) vramBar.style.width = `${vramPct}%`;
-        if (vramSub) vramSub.textContent = `VRAM ${hw.vramUsedGb || 0}/${hw.vramTotalGb || 8} GB • GPU %${hw.gpuLoad || 0} • ${hw.gpuTemp || 0}°C`;
+        if (vramSub) {
+          const vStr = hw.vramTotalGb ? `VRAM ${hw.vramUsedGb ?? 0}/${hw.vramTotalGb} GB` : 'VRAM —';
+          const lStr = hw.gpuLoad != null ? `GPU %${hw.gpuLoad}` : 'GPU —';
+          const tStr = hw.gpuTemp != null ? `${hw.gpuTemp}°C` : '—°C';
+          vramSub.textContent = `${vStr} • ${lStr} • ${tStr}`;
+        }
         if (typeof updateCockpit09 === 'function') updateCockpit09(hw, svcs);
         if (activeView === 'workspace' && typeof renderWorkspaceBlueprint === 'function') renderWorkspaceBlueprint();
       } catch (e) {
@@ -1988,7 +2112,7 @@
         id: '3d', icon: '🧊', name: '3D & Tasarım',
         programs: [
           { id: 'blender', icon: '🟠', name: 'Blender', role: 'Blender 3D & Python Uzmanı', hint: 'Clean topology, UV açılımı, PBR materyal ve bpy Python otomasyonu üretir.' },
-          { id: 'pbr', icon: '🪨', name: 'PBR & Materyal', role: 'Shader & Doku Uzmanı', hint: 'Albedo/Roughness/Normal haritaları ve 8 GB VRAM texture bütçesi kurallarına uyar.' },
+          { id: 'pbr', icon: '🪨', name: 'PBR & Materyal', role: 'Shader & Doku Uzmanı', hint: 'Albedo/Roughness/Normal haritaları ve yerel GPU VRAM bütçesi kurallarına uyar.' },
           { id: 'blockbench', icon: '🟩', name: 'Blockbench', role: 'Voxel & Low-Poly Sanatçısı', hint: 'Pixel-perfect UV, düşük üçgen sayısı ve oyun motoruna hazır export üretir.' },
         ],
         features: [
@@ -2232,7 +2356,8 @@
         amCustomName = ed.name || '';
         amCustomTitle = ed.title || '';
         amCustomDesc = ed.description || '';
-        amLinkedApps = Array.isArray(ed.linkedApps) ? [...ed.linkedApps] : [];
+        const skillIds = new Set(localAppsList.filter(x => x.kind === 'skill' || x.installType === 'skill').map(x => x.id));
+        amLinkedApps = Array.isArray(ed.linkedApps) ? ed.linkedApps.filter(x => !skillIds.has(x)) : [];
       }
       renderAgentManagerModal();
       if (!localAppsList.length) {
@@ -2374,13 +2499,11 @@
         : studioAgents;
 
       const appQ = (amAppSearch || '').trim().toLowerCase();
-      const skillCountAll = localAppsList.filter(x => x.kind === 'skill' || x.installType === 'skill').length;
-      const recCount = localAppsList.filter(x => _isAppRelevantForCategory(x, amCatId)).length;
-      const filteredApps = localAppsList.filter(la => {
-        const isSkill = la.kind === 'skill' || la.installType === 'skill';
+      const nonSkillApps = localAppsList.filter(x => x.kind !== 'skill' && x.installType !== 'skill');
+      if (amAppFilter === 'skill' || amAppFilter === 'app') amAppFilter = 'recommended';
+      const recCount = nonSkillApps.filter(x => _isAppRelevantForCategory(x, amCatId)).length;
+      const filteredApps = nonSkillApps.filter(la => {
         if (amAppFilter === 'recommended' && !_isAppRelevantForCategory(la, amCatId)) return false;
-        if (amAppFilter === 'skill' && !isSkill) return false;
-        if (amAppFilter === 'app' && isSkill) return false;
         if (amAppFilter === 'linked' && !amLinkedApps.includes(la.id)) return false;
         if (appQ && !(`${la.name} ${la.id} ${la.categoryLabel || ''} ${(la.chips || []).join(' ')}`).toLowerCase().includes(appQ)) return false;
         return true;
@@ -2417,7 +2540,7 @@
                 </button>
                 <button type="button" class="am-step-btn ${amWizardStep === 3 ? 'active' : (step3Done ? 'done' : '')}" onclick="amWizardStep=3;renderAgentManagerModal()">
                   <span class="sn">${step3Done && amWizardStep !== 3 ? '✓' : '3'}</span>
-                  <span class="st"><b>Uygulama & SKILL.md</b><span>${amLinkedApps.length} araç bağlı</span></span>
+                  <span class="st"><b>Yerel Uygulamalar</b><span>${amLinkedApps.length} uygulama bağlı</span></span>
                 </button>
               </div>
               <div class="am-split">
@@ -2467,36 +2590,32 @@
                   ${amWizardStep === 3 ? `
                     <div class="am-step">
                       <div class="am-step-hdr">
-                        <span><span class="am-step-num">3</span>${esc(cat.name)} için Önerilen Araçlar & SKILL.md</span>
+                        <span><span class="am-step-num">3</span>${esc(cat.name)} için Yerel Uygulamalar</span>
                         <span style="font-size:11px;color:#7DD3FC">${amLinkedApps.length} bağlı</span>
                       </div>
+                      <div style="font-size:11px;color:#A5B4FC;background:rgba(99,102,241,0.10);border:1px solid rgba(129,140,248,0.22);border-radius:8px;padding:7px 10px;margin-bottom:8px;line-height:1.45">
+                        ℹ <b>SKILL.md becerileri yalnızca MetaNova'ya eklenir</b> (Sistem &amp; Araçlar → SKILL.md). MetaNova görev sırasında hangi ajanın hangi beceriyi kullanacağına otomatik karar verir.
+                      </div>
                       <div class="am-app-toolbar">
-                        <input class="settings-search" style="flex:1;min-width:150px;margin:0;height:32px;font-size:11.5px;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#E2E8F0!important" placeholder="Ara... (örn. unity, graphify, blender)" value="${esc(amAppSearch)}" oninput="amAppSearch=this.value;renderAgentManagerModal()">
+                        <input class="settings-search" style="flex:1;min-width:150px;margin:0;height:32px;font-size:11.5px;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#E2E8F0!important" placeholder="Uygulama ara... (örn. blender, comfyui, piper)" value="${esc(amAppSearch)}" oninput="amAppSearch=this.value;renderAgentManagerModal()">
                         <button type="button" class="am-filter-pill ${amAppFilter === 'recommended' ? 'active' : ''}" onclick="amAppFilter='recommended';renderAgentManagerModal()">★ Önerilen (${recCount})</button>
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'skill' ? 'active' : ''}" onclick="amAppFilter='skill';renderAgentManagerModal()">SKILL (${skillCountAll})</button>
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'app' ? 'active' : ''}" onclick="amAppFilter='app';renderAgentManagerModal()">App (${localAppsList.length - skillCountAll})</button>
                         <button type="button" class="am-filter-pill ${amAppFilter === 'linked' ? 'active' : ''}" onclick="amAppFilter='linked';renderAgentManagerModal()">Bağlı (${amLinkedApps.length})</button>
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'all' ? 'active' : ''}" onclick="amAppFilter='all';renderAgentManagerModal()">Tümü (${localAppsList.length})</button>
+                        <button type="button" class="am-filter-pill ${amAppFilter === 'all' ? 'active' : ''}" onclick="amAppFilter='all';renderAgentManagerModal()">Tümü (${nonSkillApps.length})</button>
                       </div>
                       <div class="am-app-grid">
                         ${filteredApps.length ? filteredApps.map(la => {
                           const isSel = amLinkedApps.includes(la.id);
                           const isInst = Boolean(la.installed);
-                          const isSkill = la.kind === 'skill' || la.installType === 'skill';
-                          const subLabel = (isSkill && Array.isArray(la.chips) && la.chips.length > 1)
-                            ? la.chips.slice(1, 3).join(' · ')
-                            : (la.categoryLabel || (isSkill ? 'SKILL.md' : 'Yerel Araç'));
+                          const subLabel = la.categoryLabel || 'Yerel Araç';
                           const badge = isSel
                             ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(52,211,153,0.20);border:1px solid rgba(52,211,153,0.45);color:#6EE7B7;font-weight:800">BAĞLI</span>'
-                            : isSkill
-                              ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(139,92,246,0.20);border:1px solid rgba(167,139,250,0.42);color:#C4B5FD;font-weight:800">SKILL</span>'
-                              : (la.running ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(52,211,153,0.16);color:#6EE7B7;font-weight:700">CANLI</span>' : '');
+                            : (la.running ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(52,211,153,0.16);color:#6EE7B7;font-weight:700">CANLI</span>' : '');
                           return `<button type="button" class="am-app-card ${isSel ? 'active' : ''} ${!isInst ? 'dim' : ''}" onclick="toggleAmLinkedApp('${esc(la.id)}')" title="${esc(la.desc || la.name)}">
-                            <span class="aic">${la.icon || (isSkill ? '📄' : '📦')}</span>
+                            <span class="aic">${la.icon || '📦'}</span>
                             <span class="atx"><b>${esc(la.name)}</b><span>${esc(subLabel)}${!isInst ? ' · Kurulu değil' : ''}</span></span>
                             ${badge}
                           </button>`;
-                        }).join('') : `<div style="grid-column:1/-1;font-size:11.5px;color:#64748B;padding:12px 4px">Aramayla eşleşen uygulama veya skill bulunamadı.</div>`}
+                        }).join('') : `<div style="grid-column:1/-1;font-size:11.5px;color:#64748B;padding:12px 4px">Aramayla eşleşen yerel uygulama bulunamadı.</div>`}
                       </div>
                     </div>
                   ` : ''}
@@ -2523,7 +2642,7 @@
                   <div class="am-pv-meta">
                     <div class="am-pv-row"><span>Model</span><b id="amPvModel">${esc(defAmModel.split('/').pop())}</b></div>
                     <div class="am-pv-row"><span>Uzmanlık</span><b>${esc(cat.name)}</b></div>
-                    <div class="am-pv-row"><span>Araç / Skill</span><b>${amLinkedApps.length} bağlı</b></div>
+                    <div class="am-pv-row"><span>Bağlı Uygulama</span><b>${amLinkedApps.length} bağlı</b></div>
                   </div>
                   <div class="am-pv-prompt" id="amPvPrompt">${esc(previewDesc || 'Sistem talimatı yazıldığında burada önizlenir...')}</div>
                   <div class="am-pv-checks">
@@ -2754,7 +2873,7 @@
 
     const AGENT_ROLES = {
       'Ses & UI Uzmanı': 'Figma UI • SFX / VO',
-      'QA & Kod Denetçisi': 'Performans • 8GB VRAM',
+      'QA & Kod Denetçisi': 'Performans • Bellek',
       'Roblox Studio': 'Luau • Client-Server',
       'Güçlü kodlama modeli': 'Unity C# • URP/HDRP',
       'Motor Mühendisleri': 'UE 5.8 C++ • Blueprint',
@@ -3454,12 +3573,14 @@
           ? `<div class="agent-rep-hdr"><span>🤖 ${esc(m.agent || 'Ajan')}</span><span class="agent-rep-task">${esc(m.taskTitle || '')}</span></div>`
           : '';
         const imgsHtml = (Array.isArray(m.images) && m.images.length)
-          ? `<div class="chat-img-grid">${m.images.map(im => `
-              <div class="chat-img-card" onclick="openLightbox('${esc(im.url)}','${esc(im.title || '')}')">
-                <img src="${esc(im.url)}" alt="${esc(im.title || '')}">
-                <div class="chat-img-cap">${im.mode === '3d_render' ? '🧊 ' : '🎨 '}${esc(im.title || 'Görsel')}</div>
-              </div>
-            `).join('')}</div>`
+          ? `<div class="chat-img-grid${m.images.length === 1 ? ' single' : ''}">${m.images.map((im, imIdx) => {
+              const isUpload = im.mode === 'upload' || String(im.url || '').startsWith('/chat-uploads/') || String(im.url || '').startsWith('data:image/');
+              const capTxt = isUpload ? '' : (im.title || 'Görsel');
+              return `<div class="chat-img-card${isUpload ? ' upload-only' : ''}" data-cap="${esc(im.title || `Görsel ${imIdx + 1}`)}" onclick="const _i=this.querySelector('img');if(_i)openLightbox(_i.currentSrc||_i.src,this.dataset.cap||'')">
+                <img src="${esc(im.url)}" alt="${esc(im.title || 'Görsel')}" loading="lazy">
+                ${capTxt ? `<div class="chat-img-cap">${im.mode === '3d_render' ? '🧊 ' : '🎨 '}${esc(capTxt)}</div>` : ''}
+              </div>`;
+            }).join('')}</div>`
           : '';
         const isLatestApproval = Boolean(m.approval) && msgIdx === lastApprovalIdx;
         const appStatus = (m.approval && studioPlan && studioPlan.id === m.approval.planId ? studioPlan.status : null) || m.approval?.status || 'draft';
@@ -3503,6 +3624,9 @@
           const reCmd = new RegExp(`^/${patCmd}\\b\\s*`, 'i');
           displayContent = displayContent.replace(reCmd, '');
         }
+        if (isUser && Array.isArray(m.images) && m.images.length && (displayContent === '[Görsel]' || displayContent === '[Görsel eklendi]')) {
+          displayContent = '';
+        }
         const cNoteHtml = m.compactedNote
           ? `<div style="font-size:11px;color:#FBBF24;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.2);border-radius:8px;padding:5px 10px;margin-bottom:8px">🗜️ ${esc(m.compactedNote)}</div>`
           : '';
@@ -3518,7 +3642,7 @@
         const copyBtn = `<button type="button" class="tl-copy-btn" onclick="copyChatMsgByIdx(${msgIdx}, this)" title="Mesajı kopyala">Kopyala</button>`;
         const metaHdr = `<div class="tl-meta"><b>${esc(senderName)}</b>${badgeTxt ? `<span class="tl-role-badge">${esc(badgeTxt)}</span>` : ''}${tsStr ? `<span class="tl-time">${esc(tsStr)}</span>` : ''}${copyBtn}</div>`;
         return `<div class="chat-msg ${cls}"${msgStyle}>${metaHdr}${cNoteHtml}${slashPill}${repHdr}${toolsHtml}${fmtChat(displayContent)}${imgsHtml}${appHtml}</div>`;
-      }).join('') + (isChatTyping ? `<div class="chat-msg assistant" style="--ag-col:#38BDF8;--ag-acc:#818CF8"><div class="tl-meta"><b>MetaNova</b><span class="tl-role-badge">yazıyor</span></div><div class="typing-dots"><span></span><span></span><span></span></div></div>` : '');
+      }).join('') + (isChatTyping ? `<div class="chat-msg assistant" id="chatLiveBubble" style="--ag-col:#38BDF8;--ag-acc:#818CF8"><div class="tl-meta"><b>MetaNova</b><span class="tl-role-badge" id="chatLiveBadge">${_chatLiveState?.steps?.length ? 'ÇALIŞIYOR' : 'YAZIYOR'}</span><span class="chat-live-elapsed" id="chatLiveElapsed">${_chatLiveState?.elapsedSec ? `${_chatLiveState.elapsedSec.toFixed(0)}s` : ''}</span></div><div class="chat-live-card" id="chatLiveBody">${_buildChatLiveHtml(_chatLiveState)}</div></div>` : '');
       box.scrollTop = box.scrollHeight;
     }
 
@@ -3918,18 +4042,30 @@
     let pendingChatImages = [];
     function renderAttachPreview() {
       const box = document.getElementById('chatAttachPreview');
+      const comp = document.getElementById('chatComposerCard');
+      if (comp) comp.classList.toggle('has-attach', pendingChatImages.length > 0);
       if (!box) return;
       if (!pendingChatImages.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
       box.style.display = 'flex';
       box.innerHTML = pendingChatImages.map((src, i) => `
-        <div style="position:relative;display:inline-block">
-          <img src="${src}" style="height:48px;width:48px;object-fit:cover;border-radius:8px;border:1px solid rgba(255,255,255,0.18)">
-          <button onclick="pendingChatImages.splice(${i},1);renderAttachPreview()" style="position:absolute;top:-5px;right:-5px;width:16px;height:16px;border-radius:99px;border:0;background:#EF4444;color:#fff;font-size:10px;cursor:pointer;line-height:1">×</button>
+        <div class="chat-attach-thumb" data-cap="Görsel ${i + 1}" onclick="openLightbox(pendingChatImages[${i}], this.dataset.cap)">
+          <img src="${src}" alt="Görsel ${i + 1}">
+          <button type="button" class="chat-attach-rm" onclick="event.stopPropagation();pendingChatImages.splice(${i},1);renderAttachPreview()" title="Kaldır">×</button>
         </div>
       `).join('');
     }
+    function _isImageFile(file) {
+      if (!file) return false;
+      if (file.type && file.type.startsWith('image/')) return true;
+      return /\.(png|jpe?g|webp|gif|bmp)$/i.test(String(file.name || ''));
+    }
     function addImageFile(file) {
-      if (!file || !file.type.startsWith('image/')) return;
+      if (!_isImageFile(file)) return;
+      if (file.size && file.size > 12 * 1024 * 1024) {
+        const pm = document.getElementById('plannerMsg');
+        if (pm) { pm.style.color = '#F87171'; pm.textContent = 'Görsel 12 MB sınırını aşıyor.'; }
+        return;
+      }
       const r = new FileReader();
       r.onload = () => { if (typeof r.result === 'string') { pendingChatImages.push(r.result); renderAttachPreview(); } };
       r.readAsDataURL(file);
@@ -3940,18 +4076,119 @@
     }
     function onChatPaste(e) {
       const items = Array.from(e.clipboardData?.items || []);
+      let added = false;
       for (const it of items) {
         if (it.type && it.type.startsWith('image/')) {
-          addImageFile(it.getAsFile());
+          const f = it.getAsFile();
+          if (f) { addImageFile(f); added = true; }
         }
       }
+      if (!added && e.clipboardData?.files?.length) {
+        Array.from(e.clipboardData.files).forEach(f => { if (_isImageFile(f)) addImageFile(f); });
+      }
     }
+    (function initChatImageDropAndPaste() {
+      const attach = () => {
+        const chatView = document.getElementById('chatView');
+        const comp = document.getElementById('chatComposerCard');
+        if (!chatView || chatView._imgDropBound) return;
+        chatView._imgDropBound = true;
+        const hasFiles = ev => Array.from(ev.dataTransfer?.types || []).includes('Files');
+        chatView.addEventListener('dragover', ev => {
+          if (!hasFiles(ev)) return;
+          ev.preventDefault();
+          if (comp) comp.classList.add('drag-over');
+        });
+        chatView.addEventListener('dragleave', ev => {
+          if (ev.target === chatView && comp) comp.classList.remove('drag-over');
+        });
+        chatView.addEventListener('drop', ev => {
+          if (!hasFiles(ev)) return;
+          ev.preventDefault();
+          if (comp) comp.classList.remove('drag-over');
+          Array.from(ev.dataTransfer?.files || []).forEach(addImageFile);
+        });
+        document.addEventListener('paste', ev => {
+          const inp = document.getElementById('chatInput');
+          if (ev.target === inp) return;
+          const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+          if (activeTag === 'input' || activeTag === 'textarea' || document.activeElement?.isContentEditable) return;
+          if (!chatView.offsetParent) return;
+          onChatPaste(ev);
+        });
+        document.addEventListener('keydown', ev => {
+          if (ev.key === 'Escape') {
+            const lb = document.getElementById('imgLightbox');
+            if (lb && lb.classList.contains('open')) closeLightbox();
+          }
+        });
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attach);
+      else attach();
+    })();
 
     let _chatAbortCtrl = null;
     let _chatReqGen = 0;
+    let _chatLiveTimer = null;
+    let _chatLiveState = null;
+
+    function _buildChatLiveHtml(st) {
+      const steps = Array.isArray(st?.steps) ? st.steps : [];
+      const phase = st?.phase || 'Düşünüyor...';
+      if (!steps.length) {
+        return `<div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>`;
+      }
+      const rows = steps.map(s => {
+        const cls = s.status === 'done' ? 'done' : (s.status === 'error' ? 'error' : 'running');
+        const ico = s.status === 'done'
+          ? '<span style="color:#34D399">✓</span>'
+          : (s.status === 'error' ? '<span style="color:#F87171">×</span>' : '<span class="chat-live-spin"></span>');
+        const det = s.detail ? `<span class="chat-live-det" title="${esc(s.detail)}">${esc(s.detail)}</span>` : '';
+        const sum = s.summary ? `<span class="chat-live-sum">${esc(s.summary)}</span>` : '';
+        return `<div class="chat-live-step ${cls}"><span class="chat-live-ico">${ico}</span><span class="chat-live-lbl">${esc(s.label || s.tool)}</span>${det}${sum}</div>`;
+      }).join('');
+      return `<div class="chat-live-steps">${rows}</div><div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>`;
+    }
+
+    function _updateChatLiveDOM(st) {
+      const body = document.getElementById('chatLiveBody');
+      const badge = document.getElementById('chatLiveBadge');
+      const elap = document.getElementById('chatLiveElapsed');
+      const box = document.getElementById('chatHistory');
+      if (badge) badge.textContent = (st?.steps?.length ? 'ÇALIŞIYOR' : 'YAZIYOR');
+      if (elap) elap.textContent = st?.elapsedSec ? `${Math.floor(st.elapsedSec)}s` : '';
+      if (body) body.innerHTML = _buildChatLiveHtml(st);
+      if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    function _stopChatLivePoll() {
+      if (_chatLiveTimer) { clearInterval(_chatLiveTimer); _chatLiveTimer = null; }
+      _chatLiveState = null;
+    }
+
+    function _startChatLivePoll(tabId, gen) {
+      _stopChatLivePoll();
+      _chatLiveState = { active: true, phase: 'Düşünüyor...', elapsedSec: 0, steps: [] };
+      const tick = async () => {
+        if (!isChatTyping || gen !== _chatReqGen) { _stopChatLivePoll(); return; }
+        try {
+          const r = await fetch(`/api/studio/chat/live?tabId=${encodeURIComponent(tabId || 'tab-1')}`);
+          if (!r.ok) return;
+          const d = await r.json();
+          if (!isChatTyping || gen !== _chatReqGen) return;
+          _chatLiveState = d;
+          _updateChatLiveDOM(d);
+        } catch {}
+      };
+      tick();
+      _chatLiveTimer = setInterval(tick, 350);
+    }
 
     function cancelActiveChat(reason) {
       _chatReqGen++;
+      _stopChatLivePoll();
       if (_chatAbortCtrl) {
         try { _chatAbortCtrl.abort(); } catch {}
         _chatAbortCtrl = null;
@@ -3997,14 +4234,16 @@
       pendingChatImages = [];
       renderAttachPreview();
       if (message || imgsToSend.length) {
-        cur.messages.push({ role: 'user', content: message || '[Görsel eklendi]' });
+        const optImgs = imgsToSend.map((src, i) => ({ url: src, title: `Görsel ${i + 1}`, mode: 'upload' }));
+        cur.messages.push({ role: 'user', content: message || '', images: optImgs.length ? optImgs : undefined });
         inp.value = '';
       }
       isChatTyping = true;
+      if (!isVoiceTurn && !forcePlan) _startChatLivePoll(sendTabId, myGen);
       renderChat();
       btn.disabled = true;
       msg.style.color = 'var(--cyan)';
-      msg.textContent = forcePlan ? 'Konuşmadan taslak plan çıkarılıyor...' : 'Düşünüyor...';
+      msg.textContent = forcePlan ? 'Konuşmadan taslak plan çıkarılıyor...' : '';
 
       try {
         const reqThink = isVoiceTurn ? 'off' : getSelectedThinkingLevel(cur?.model);
@@ -4024,6 +4263,7 @@
           syncThinkingDialUI(cur?.model);
         }
         if (myGen !== _chatReqGen) return;
+        _stopChatLivePoll();
         const llmMs = Math.round(performance.now() - t0);
         if (window._voiceLastStats) window._voiceLastStats.llm_ms = llmMs;
         if (!res.ok || !d.ok) throw new Error(d.error || 'Yanıt alınamadı');
@@ -4072,6 +4312,7 @@
         }
       } catch (e) {
         if (myGen !== _chatReqGen) return;
+        _stopChatLivePoll();
         isChatTyping = false;
         _chatAbortCtrl = null;
         voiceLastWasSpoken = false;
@@ -4372,7 +4613,7 @@
     let studioSettings = {
       defaultView: 'chat', language: (localStorage.getItem('es_lang') || 'tr'), trelloSyncSec: 60, liveAgentPoll: true,
       defaultModel: 'gemini-api/gemini-3.5-flash', fallbackEnabled: true, fallbackModel: 'freellmapi/auto', freellmUrl: 'http://127.0.0.1:3001/v1/chat/completions', historyLimit: 60, autoCompact: true,
-      agentCooldownSec: 2.0, auto3dRender: true, autonomousMode: false, agenticReviewLoop: true, maxReplanRounds: 2, referencesDir: 'D:\\AI Referans', modelsDir: 'D:\\AI Models',
+      agentCooldownSec: 2.0, auto3dRender: true, autonomousMode: false, agenticReviewLoop: true, maxReplanRounds: 2, referencesDir: '', modelsDir: '',
       localAiEnabled: false, localAiUrl: 'http://127.0.0.1:11434/v1', localAiModel: '',
       clickEffect: 'spark', theme: 'obsidian_amber'
     };
@@ -4391,7 +4632,7 @@
         chat_placeholder: "MetaNova'ya yaz...", chat_add_img: 'Görsel Ekle', chat_slash: 'Slash Komutları (/browse, /goal, /grill-me, /compact)',
         chat_send: 'Gönder (Enter)', chat_tab_default: 'Sohbet', chat_new_tab: 'Yeni Sekme', chat_close_tab: 'Sekmeyi kapat',
         chat_compact: 'Compact', chat_compacting: 'Özetleniyor...', chat_compact_tip: 'Eski mesajları silmeden hafızada özetle',
-        chat_handoff: 'Durum', chat_handoffing: 'Durum hazırlanıyor...', chat_handoff_tip: 'Mevcut sohbeti ve sesli notları özetleyip yeni sohbete geç (önceki sohbet silinir)',
+        chat_handoff: 'Sekme', chat_handoffing: 'Aktarılıyor...', chat_handoff_tip: 'Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye geç (önceki sohbet silinir)',
         chat_clear: 'Temizle', chat_thinking: 'DÜŞÜNCE',
         chat_clear_ok: '✓ Sohbet temizlendi', chat_new_tab_ok: '✓ Yeni sohbet sekmesi açıldı', chat_close_tab_ok: 'Sekme kapatıldı',
         chat_handoff_ok: '✓ Durum kaydedildi, yeni sohbete geçildi ve önceki sohbet silindi.',
@@ -4414,7 +4655,7 @@
         set_close: 'Kapat', set_save_close: 'Kaydet & Kapat', set_saved: '✓ Kaydedildi', set_saved_toast: '✓ Ayar kaydedildi',
         set_lang_changed: '✓ Dil Türkçe olarak ayarlandı',
         set_sec_general: 'Genel', set_sec_api: 'API & Sağlayıcılar', set_sec_models: 'Modeller',
-        set_sec_localapps: 'Ücretsiz Local Araçlar', set_sec_mesh: 'Takım & Ağ', set_sec_integrations: 'Trello & Klasörler',
+        set_sec_localapps: 'Ücretsiz Local Araçlar', set_sec_mesh: 'Takım & Ağ', set_sec_integrations: 'Klasörler',
         set_sec_agents: 'Ajanlar', set_cnt_settings: 'ayar', set_cnt_providers: 'Sağlayıcılar', set_cnt_services: 'Servisler',
         set_badge_connected: 'bağlı', set_badge_ready: 'Hazır', set_badge_auto: 'Oto', set_badge_live: 'canlı',
         set_badge_local: 'Yerel', set_badge_team: 'Takım', set_badge_linked: 'Bağlı', set_badge_conc: 'eşz.',
@@ -4487,7 +4728,7 @@
         set_close: 'Close', set_save_close: 'Save & Close', set_saved: '✓ Saved', set_saved_toast: '✓ Setting saved',
         set_lang_changed: '✓ Language set to English',
         set_sec_general: 'General', set_sec_api: 'API & Providers', set_sec_models: 'Models',
-        set_sec_localapps: 'Free Local Tools', set_sec_mesh: 'Team & Mesh', set_sec_integrations: 'Trello & Folders',
+        set_sec_localapps: 'Free Local Tools', set_sec_mesh: 'Team & Mesh', set_sec_integrations: 'Folders',
         set_sec_agents: 'Agents', set_cnt_settings: 'settings', set_cnt_providers: 'Providers', set_cnt_services: 'Services',
         set_badge_connected: 'connected', set_badge_ready: 'Ready', set_badge_auto: 'Auto', set_badge_live: 'live',
         set_badge_local: 'Local', set_badge_team: 'Team', set_badge_linked: 'Linked', set_badge_conc: 'conc.',
@@ -5259,6 +5500,8 @@
         const d = await r.json();
         if (d.ok && d.settings) {
           studioSettings = { ...studioSettings, ...d.settings };
+          if (typeof syncHudMemoryBtn === 'function') syncHudMemoryBtn(studioSettings.autoMemory !== false);
+          if (typeof syncHudAgentMemoryBtn === 'function') syncHudAgentMemoryBtn();
           if (typeof applyStudioLanguage === 'function') applyStudioLanguage(studioSettings.language || 'tr');
           applyStudioTheme(studioSettings.theme);
           if (studioSettings.defaultView && activeView === 'overview') {
@@ -5268,6 +5511,323 @@
         }
       } catch {}
     }
+
+    function syncHudMemoryBtn(isOn) {
+      const btn = document.getElementById('hudMemBtn');
+      const val = document.getElementById('hudMemVal');
+      const on = isOn !== undefined ? !!isOn : (studioSettings.autoMemory !== false);
+      if (btn) {
+        btn.classList.toggle('on', on);
+        btn.classList.toggle('off', !on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      if (val) val.textContent = on ? 'AÇIK' : 'KAPALI';
+    }
+    window.syncHudMemoryBtn = syncHudMemoryBtn;
+
+    async function toggleHudAutoMemory(ev) {
+      if (ev && ev.shiftKey) {
+        if (typeof openSistemModal === 'function') openSistemModal('memory');
+        return;
+      }
+      const next = !(studioSettings.autoMemory !== false);
+      syncHudMemoryBtn(next);
+      await saveSetting({ autoMemory: next });
+      renderHudMemoryMenu();
+      renderHudAgentMemoryMenu();
+      if (typeof showToast === 'function') {
+        showToast(next ? 'Otomatik bellek öğrenme açıldı' : 'Otomatik bellek öğrenme kapatıldı', 'ok');
+      }
+    }
+    window.toggleHudAutoMemory = toggleHudAutoMemory;
+
+    let _hudMemItems = [];
+    async function onHudMemoryClick(ev) {
+      return onHudAgentMemoryClick(ev);
+    }
+    window.onHudMemoryClick = onHudMemoryClick;
+
+    function closeHudMemoryMenu() {
+      const wrap = document.getElementById('hudMemWrap');
+      if (wrap) wrap.classList.remove('open');
+      closeHudAgentMemoryMenu();
+    }
+    window.closeHudMemoryMenu = closeHudMemoryMenu;
+
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('hudMemWrap');
+      if (wrap && wrap.classList.contains('open') && !wrap.contains(e.target)) {
+        wrap.classList.remove('open');
+      }
+      const agWrap = document.getElementById('hudAgentMemWrap');
+      if (agWrap && agWrap.classList.contains('open') && !agWrap.contains(e.target)) {
+        agWrap.classList.remove('open');
+      }
+      const bWrap = document.getElementById('hudBoardsWrap');
+      if (bWrap && bWrap.classList.contains('open') && !bWrap.contains(e.target)) {
+        bWrap.classList.remove('open');
+      }
+    });
+
+    async function loadHudMemoryItems() {
+      try {
+        const [memR, stR] = await Promise.all([
+          fetch('/api/studio/memory?_=' + Date.now()),
+          fetch('/api/studio/settings?_=' + Date.now()).catch(() => null),
+        ]);
+        const d = await memR.json();
+        _hudMemItems = (d && d.items) || [];
+        if (stR) {
+          const sd = await stR.json();
+          if (sd && sd.ok && sd.settings) {
+            studioSettings = { ...studioSettings, ...sd.settings };
+          } else if (sd && !sd.ok && typeof sd.globalMemoryPrompt === 'string') {
+            studioSettings = { ...studioSettings, ...sd };
+          }
+          if (typeof syncHudMemoryBtn === 'function') syncHudMemoryBtn(studioSettings.autoMemory !== false);
+        }
+      } catch {
+        _hudMemItems = [];
+      }
+    }
+
+    function _escMem(s) {
+      return String(s || '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+
+    function renderHudMemoryMenu() {
+      const menu = document.getElementById('hudMemMenu');
+      if (!menu) return;
+      const autoOn = studioSettings.autoMemory !== false;
+      const promptVal = studioSettings.globalMemoryPrompt || '';
+      menu.innerHTML = `
+        <div class="hud-mem-menu-hdr">
+          <span>BELLEK & KALICI TALİMAT</span>
+          <button type="button" class="hud-mem-auto-pill ${autoOn ? 'on' : ''}" onclick="toggleHudAutoMemory(event)">Oto Öğrenme: ${autoOn ? 'AÇIK' : 'KAPALI'}</button>
+        </div>
+        <div class="hud-mem-lbl">Kalıcı Prompt (sadece ana AI için geçerli)</div>
+        <textarea id="hudMemPrompt" class="hud-mem-textarea" placeholder="Örn: Bana her zaman kısa Türkçe cevap ver. Unity 6 (URP) kullan. Kod yazarken açıklamayı kısa tut...">${_escMem(promptVal)}</textarea>
+        <div class="hud-mem-actions">
+          <button type="button" class="hud-mem-link" onclick="closeHudMemoryMenu(); if(typeof openSistemModal==='function') openSistemModal('memory');">Uzun Süreli Bellek →</button>
+          <button type="button" class="hud-mem-save-btn" onclick="saveHudMemoryPrompt()">Kaydet</button>
+        </div>
+      `;
+    }
+    window.renderHudMemoryMenu = renderHudMemoryMenu;
+
+    async function saveHudMemoryPrompt() {
+      const ta = document.getElementById('hudMemPrompt');
+      const val = ta ? ta.value.trim() : '';
+      await saveSetting({ globalMemoryPrompt: val });
+      syncHudMemoryBtn();
+      if (typeof showToast === 'function') showToast('Kalıcı bellek promptu kaydedildi', 'ok');
+    }
+    window.saveHudMemoryPrompt = saveHudMemoryPrompt;
+
+    async function addHudMemoryItem() {
+      const k = (document.getElementById('hudMemQuickKey')?.value || '').trim();
+      const v = (document.getElementById('hudMemQuickVal')?.value || '').trim();
+      if (!k || !v) {
+        if (typeof showToast === 'function') showToast('Anahtar ve değer gir', 'warn');
+        return;
+      }
+      await fetch('/api/studio/memory/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k, value: v, category: 'preference' })
+      });
+      await loadHudMemoryItems();
+      renderHudMemoryMenu();
+      if (typeof showToast === 'function') showToast('Belleğe eklendi', 'ok');
+    }
+    window.addHudMemoryItem = addHudMemoryItem;
+
+    async function delHudMemoryItem(id, key) {
+      await fetch('/api/studio/memory/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, key })
+      });
+      await loadHudMemoryItems();
+      renderHudMemoryMenu();
+      syncHudAgentMemoryBtn();
+    }
+    window.delHudMemoryItem = delHudMemoryItem;
+
+    // --- Shared Agent Memory Popover (#hudAgentMemBtn / #hudAgentMemMenu) ---
+    let _editingAgentMemId = null;
+
+    async function syncHudAgentMemoryBtn() {
+      const btn = document.getElementById('hudAgentMemBtn');
+      const val = document.getElementById('hudAgentMemVal');
+      const on = studioSettings.autoAgentMemory !== false;
+      if (btn) {
+        btn.classList.toggle('on', on);
+        btn.classList.toggle('off', !on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      try {
+        const r = await fetch('/api/studio/memory?_=' + Date.now());
+        const d = await r.json();
+        _hudMemItems = (d && d.items) || [];
+      } catch {}
+      if (val) val.textContent = on ? `${_hudMemItems.length}` : 'KAPALI';
+    }
+    window.syncHudAgentMemoryBtn = syncHudAgentMemoryBtn;
+
+    async function onHudAgentMemoryClick(ev) {
+      if (ev) ev.stopPropagation();
+      const wrap = document.getElementById('hudAgentMemWrap');
+      if (!wrap) return;
+      const voiceWrap = document.getElementById('hudVoiceWrap');
+      if (voiceWrap) voiceWrap.classList.remove('open');
+      const memWrap = document.getElementById('hudMemWrap');
+      if (memWrap) memWrap.classList.remove('open');
+      const bWrap = document.getElementById('hudBoardsWrap');
+      if (bWrap) bWrap.classList.remove('open');
+      const willOpen = !wrap.classList.contains('open');
+      wrap.classList.toggle('open', willOpen);
+      if (willOpen) {
+        _editingAgentMemId = null;
+        await loadHudMemoryItems();
+        syncHudAgentMemoryBtn();
+        renderHudAgentMemoryMenu();
+      }
+    }
+    window.onHudAgentMemoryClick = onHudAgentMemoryClick;
+
+    function closeHudAgentMemoryMenu() {
+      const wrap = document.getElementById('hudAgentMemWrap');
+      if (wrap) wrap.classList.remove('open');
+    }
+    window.closeHudAgentMemoryMenu = closeHudAgentMemoryMenu;
+
+    async function toggleHudAutoAgentMemory(ev) {
+      if (ev) ev.stopPropagation();
+      const next = !(studioSettings.autoAgentMemory !== false);
+      await saveSetting({ autoAgentMemory: next });
+      await syncHudAgentMemoryBtn();
+      renderHudAgentMemoryMenu();
+      if (typeof showToast === 'function') {
+        showToast(next ? 'Ajan otomatik öğrenme açıldı' : 'Ajan otomatik öğrenme kapatıldı', 'ok');
+      }
+    }
+    window.toggleHudAutoAgentMemory = toggleHudAutoAgentMemory;
+
+    function editHudAgentMemItem(id) {
+      _editingAgentMemId = id;
+      renderHudAgentMemoryMenu();
+      const el = document.getElementById('hudAgEditVal_' + id);
+      if (el) setTimeout(() => el.focus(), 10);
+    }
+    window.editHudAgentMemItem = editHudAgentMemItem;
+
+    function cancelHudAgentMemEdit() {
+      _editingAgentMemId = null;
+      renderHudAgentMemoryMenu();
+    }
+    window.cancelHudAgentMemEdit = cancelHudAgentMemEdit;
+
+    async function saveHudAgentMemEdit(id, origCat) {
+      const k = (document.getElementById('hudAgEditKey_' + id)?.value || '').trim();
+      const v = (document.getElementById('hudAgEditVal_' + id)?.value || '').trim();
+      if (!k || !v) {
+        if (typeof showToast === 'function') showToast('Anahtar ve değer boş olamaz', 'warn');
+        return;
+      }
+      await fetch('/api/studio/memory/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k, value: v, category: origCat || 'fact' })
+      });
+      _editingAgentMemId = null;
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderHudAgentMemoryMenu();
+      if (typeof showToast === 'function') showToast('Ajan belleği güncellendi', 'ok');
+    }
+    window.saveHudAgentMemEdit = saveHudAgentMemEdit;
+
+    async function addHudAgentMemItem() {
+      const k = (document.getElementById('hudAgQuickKey')?.value || '').trim();
+      const v = (document.getElementById('hudAgQuickVal')?.value || '').trim();
+      if (!k || !v) {
+        if (typeof showToast === 'function') showToast('Anahtar ve değer gir', 'warn');
+        return;
+      }
+      await fetch('/api/studio/memory/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k, value: v, category: 'fact' })
+      });
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderHudAgentMemoryMenu();
+      if (typeof showToast === 'function') showToast('Ortak ajan belleğine eklendi', 'ok');
+    }
+    window.addHudAgentMemItem = addHudAgentMemItem;
+
+    async function delHudAgentMemItem(id, key) {
+      await fetch('/api/studio/memory/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, key })
+      });
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderHudAgentMemoryMenu();
+    }
+    window.delHudAgentMemItem = delHudAgentMemItem;
+
+    function renderHudAgentMemoryMenu() {
+      const menu = document.getElementById('hudAgentMemMenu');
+      if (!menu) return;
+      const autoOn = studioSettings.autoAgentMemory !== false;
+      const listHtml = _hudMemItems.length
+        ? _hudMemItems.map((it) => {
+            const src = it.source === 'auto' ? 'auto' : (it.source === 'ai' ? 'ai' : 'manual');
+            const srcLbl = src === 'auto' ? 'Oto' : (src === 'ai' ? 'AI' : 'Manuel');
+            if (_editingAgentMemId === it.id) {
+              return `<div class="hud-mem-item">
+                <div class="hud-mem-edit-box">
+                  <input id="hudAgEditKey_${_escMem(it.id)}" value="${_escMem(it.key)}" placeholder="Anahtar">
+                  <textarea id="hudAgEditVal_${_escMem(it.id)}" rows="2" placeholder="Değer">${_escMem(it.value)}</textarea>
+                  <div style="display:flex;gap:6px;justify-content:flex-end">
+                    <button type="button" class="hud-mem-item-edit" onclick="cancelHudAgentMemEdit()">Vazgeç</button>
+                    <button type="button" class="hud-mem-save-btn" onclick="saveHudAgentMemEdit('${_escMem(it.id)}','${_escMem(it.category || 'fact')}')">Kaydet</button>
+                  </div>
+                </div>
+              </div>`;
+            }
+            return `<div class="hud-mem-item">
+              <div style="min-width:0;flex:1">
+                <strong>${_escMem(it.key)}</strong><span class="hud-mem-src-badge ${src}">${srcLbl}</span>
+                <div style="opacity:.86;margin-top:2px;word-break:break-word">${_escMem(it.value)}</div>
+              </div>
+              <div class="hud-mem-item-btns">
+                <button type="button" class="hud-mem-item-edit" onclick="editHudAgentMemItem('${_escMem(it.id)}')">Düzenle</button>
+                <button type="button" class="hud-mem-item-del" title="Sil" onclick="delHudAgentMemItem('${_escMem(it.id)}','${_escMem(it.key)}')">×</button>
+              </div>
+            </div>`;
+          }).join('')
+        : '<div style="font-size:11px;color:#7C8594;padding:8px 2px">Henüz ortak ajan belleği yok. Ajanlar görev tamamladıkça otomatik öğrenir veya aşağıdan ekleyebilirsin.</div>';
+
+      menu.innerHTML = `
+        <div class="hud-mem-menu-hdr">
+          <span>BELLEK (${_hudMemItems.length})</span>
+          <button type="button" class="hud-mem-auto-pill ${autoOn ? 'on' : ''}" onclick="toggleHudAutoAgentMemory(event)">Oto Öğrenme: ${autoOn ? 'AÇIK' : 'KAPALI'}</button>
+        </div>
+        <div class="hud-mem-lbl">Ana AI ve tüm ajanlar bu belleği ortak kullanır</div>
+        <div class="hud-agent-mem-list">${listHtml}</div>
+        <div class="hud-mem-edit-box" style="margin-top:6px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
+          <div class="hud-mem-lbl" style="margin:0 0 4px">Yeni Bellek / Kalıcı Talimat Ekle</div>
+          <input id="hudAgQuickKey" type="text" placeholder="Başlık / Konu (örn: Oyun Motoru)" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('hudAgQuickVal')?.focus();}">
+          <textarea id="hudAgQuickVal" rows="2" placeholder="Hatırlanacak bilgi veya kural..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();addHudAgentMemItem();}"></textarea>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="hud-mem-save-btn" onclick="addHudAgentMemItem()">+ Belleğe Ekle</button>
+          </div>
+        </div>
+        <div class="hud-mem-actions">
+          <button type="button" class="hud-mem-link" onclick="closeHudAgentMemoryMenu(); if(typeof openSistemModal==='function') openSistemModal('memory');">Uzun Süreli Bellek Ekranı →</button>
+        </div>
+      `;
+    }
+    window.renderHudAgentMemoryMenu = renderHudAgentMemoryMenu;
 
     async function saveSetting(patch) {
       studioSettings = { ...studioSettings, ...patch };
@@ -6750,13 +7310,15 @@
       const rPctEl = document.getElementById('cp09RamPct');
       const rGbEl = document.getElementById('cp09RamGb');
       if (vPctEl) vPctEl.textContent = `${vramPct}%`;
-      if (vGbEl) vGbEl.textContent = `${hw?.vramUsedGb || 0} / ${hw?.vramTotalGb || 8} GB`;
+      if (vGbEl) vGbEl.textContent = hw?.vramTotalGb ? `${hw.vramUsedGb ?? 0} / ${hw.vramTotalGb} GB` : '— / — GB';
       if (rPctEl) rPctEl.textContent = `${ramPct}%`;
-      if (rGbEl) rGbEl.textContent = `${hw?.ramUsedGb || 0} / ${hw?.ramTotalGb || 16} GB`;
+      if (rGbEl) rGbEl.textContent = hw?.ramTotalGb ? `${hw.ramUsedGb ?? 0} / ${hw.ramTotalGb} GB` : '— / — GB';
+      const gn = document.getElementById('cp09GpuName');
       const gl = document.getElementById('cp09GpuLoad');
       const gt = document.getElementById('cp09GpuTemp');
-      if (gl) gl.textContent = `%${hw?.gpuLoad || 0}`;
-      if (gt) gt.textContent = `${hw?.gpuTemp || 0}°C`;
+      if (gn) gn.textContent = hw?.gpuName || 'Algılanmadı';
+      if (gl) gl.textContent = hw?.gpuLoad != null ? `%${hw.gpuLoad}` : '—';
+      if (gt) gt.textContent = hw?.gpuTemp != null ? `${hw.gpuTemp}°C` : '—';
 
       // Live System Telemetry Card (CPU / App Disk / Network)
       window._sysHist = window._sysHist || { cpu: [], down: [], up: [] };
@@ -6971,6 +7533,7 @@
           </div>
         </div>
         <div id="localAppsBulkMsg" style="font-size:11px;color:#2DD4A0;min-height:14px;margin-bottom:6px"></div>
+        ${localAppsCat === 'skill' ? `<div style="font-size:11.5px;color:#C4B5FD;background:rgba(139,92,246,0.10);border:1px solid rgba(167,139,250,0.25);border-radius:10px;padding:8px 12px;margin-bottom:10px;line-height:1.45">🧠 <b>Merkezi MetaNova Becerileri:</b> Buraya eklenen SKILL.md paketleri doğrudan MetaNova'ya bağlanır. MetaNova görev planlarken hangi ajanın hangi beceriyi kullanacağına otomatik karar verir.</div>` : ''}
 
         <!-- CONCEPT 01 Two-Column Service Toggle Cards -->
         <div class="lapp-grid">
@@ -7093,6 +7656,9 @@
           if (document.getElementById('settingsModelMenu')?.classList.contains('open')) renderModelMenu();
           if (!silent && isSettingsOpen() && activeSettingsCat === 'mesh') {
             renderSettings();
+          }
+          if (activeView === 'workspace' && typeof renderWorkspaceBlueprint === 'function') {
+            renderWorkspaceBlueprint();
           }
           const tst = d.tunnel?.status;
           const pst = d.p2p?.status;
@@ -7777,27 +8343,27 @@
       const integrationsRows = [
         row(t('set_refdir_lbl'), t('set_refdir_desc'), `
           <div style="display:flex;gap:6px">
-            <input id="refDirInp" class="mini-select" style="width:190px;padding:6px 10px" value="${esc(studioSettings.referencesDir || 'D:\\AI Referans')}">
+            <input id="refDirInp" class="mini-select" style="width:190px;padding:6px 10px" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.referencesDir || '')}">
             <button class="btn-ghost" onclick="saveSetting({referencesDir:document.getElementById('refDirInp').value})">${t('set_save')}</button>
           </div>`, 'integrations'),
         row(t('set_moddir_lbl'), t('set_moddir_desc'), `
           <div style="display:flex;gap:6px">
-            <input id="modDirInp" class="mini-select" style="width:190px;padding:6px 10px" value="${esc(studioSettings.modelsDir || 'D:\\AI Models')}">
+            <input id="modDirInp" class="mini-select" style="width:190px;padding:6px 10px" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.modelsDir || '')}">
             <button class="btn-ghost" onclick="saveSetting({modelsDir:document.getElementById('modDirInp').value})">${t('set_save')}</button>
-          </div>`, 'integrations'),
-        row(t('set_trello_api_lbl'), t('set_trello_api_desc'), `
-          <div style="display:flex;gap:6px">
-            <button class="btn-ghost" onclick="openTrelloModal()">Key / Token</button>
-            <button class="sync-btn" onclick="handleTrelloBtn()">↻ Sync</button>
           </div>`, 'integrations')
       ].filter(Boolean);
 
+      const trelloApiRow = row(t('set_trello_api_lbl'), t('set_trello_api_desc'), `
+          <div style="display:flex;gap:6px">
+            <button class="btn-ghost" onclick="openTrelloModal()">Key / Token</button>
+            <button class="sync-btn" onclick="handleTrelloBtn()">↻ Sync</button>
+          </div>`, 'api');
+
       const sections = [
         { id: 'general', title: t('set_sec_general'), badge: 'Galaxy', badgeCls: 'cyan', count: `${generalRows.length} ${t('set_cnt_settings')}`, body: generalRows.join('') },
-        { id: 'api', title: t('set_sec_api'), badge: connectedProviders > 0 ? `${connectedProviders} ${t('set_badge_connected')}` : t('set_badge_ready'), badgeCls: connectedProviders > 0 ? 'emerald' : 'indigo', count: t('set_cnt_providers'), special: true, body: (activeSettingsCat === 'api' && !q) ? `${settingsApiRoute !== 'list' ? `<div class="ga-acc-sub-hdr"><button class="btn-ghost" style="padding:4px 10px;font-size:11.5px" onclick="settingsApiRoute='list';renderSettings()">${t('set_back_list')}</button><span>${t('set_provider_hdr')}</span></div>` : ''}${renderApiSettingsPanel()}` : '' },
+        { id: 'api', title: t('set_sec_api'), badge: connectedProviders > 0 ? `${connectedProviders} ${t('set_badge_connected')}` : t('set_badge_ready'), badgeCls: connectedProviders > 0 ? 'emerald' : 'indigo', count: t('set_cnt_providers'), special: true, body: (activeSettingsCat === 'api' && !q) ? `${settingsApiRoute !== 'list' ? `<div class="ga-acc-sub-hdr"><button class="btn-ghost" style="padding:4px 10px;font-size:11.5px" onclick="settingsApiRoute='list';renderSettings()">${t('set_back_list')}</button><span>${t('set_provider_hdr')}</span></div>` : ''}${renderApiSettingsPanel()}${settingsApiRoute === 'list' ? `<div style="margin-top:12px;border-top:1px solid rgba(255,255,255,0.08);padding-top:10px">${trelloApiRow}</div>` : ''}` : '' },
         { id: 'models', title: t('set_sec_models'), badge: t('set_badge_auto'), badgeCls: 'violet', count: `${modelsRows.length} ${t('set_cnt_settings')}`, body: modelsRows.join('') },
         { id: 'localapps', title: t('set_sec_localapps'), badge: runningLocal > 0 ? `${runningLocal} ${t('set_badge_live')}` : t('set_badge_local'), badgeCls: runningLocal > 0 ? 'emerald' : 'indigo', count: t('set_cnt_services'), special: true, body: (activeSettingsCat === 'localapps' && !q) ? renderLocalAppsPanel() : '' },
-        { id: 'mesh', title: t('set_sec_mesh'), badge: t('set_badge_team'), badgeCls: 'cyan', count: 'P2P', special: true, body: (activeSettingsCat === 'mesh' && !q) ? renderPeerMeshPanel() : '' },
         { id: 'integrations', title: t('set_sec_integrations'), badge: t('set_badge_linked'), badgeCls: 'emerald', count: `${integrationsRows.length} ${t('set_cnt_settings')}`, body: integrationsRows.join('') },
         { id: 'agents', title: t('set_sec_agents'), badge: `${Number(studioSettings.maxConcurrentAgents) || 1} ${t('set_badge_conc')}`, badgeCls: 'violet', count: `${agentsRows.length} ${t('set_cnt_settings')}`, body: agentsRows.join('') }
       ];

@@ -35,8 +35,7 @@
         { id: 'cfg_api', label: 'API & Sağlayıcılar', icon: 'connectors' },
         { id: 'cfg_models', label: 'Modeller', icon: 'models' },
         { id: 'cfg_localapps', label: 'Ücretsiz Local Araçlar', icon: 'cli' },
-        { id: 'cfg_mesh', label: 'Takım & Ağ', icon: 'a2a' },
-        { id: 'cfg_integrations', label: 'Trello & Klasörler', icon: 'mcp' },
+        { id: 'cfg_integrations', label: 'Klasörler', icon: 'mcp' },
         { id: 'cfg_agents', label: 'Ajanlar', icon: 'perms' },
       ],
     },
@@ -53,7 +52,6 @@
       items: [
         { id: 'mcp', label: 'MCP Sunucuları', icon: 'mcp' },
         { id: 'cli', label: 'Yerel CLI', icon: 'cli' },
-        { id: 'connectors', label: 'Bağlayıcılar', icon: 'connectors' },
       ],
     },
     {
@@ -92,7 +90,7 @@
     audit: 'audit',
     health: 'health',
     browser: 'cfg_general',
-    connectors: 'connectors',
+    connectors: 'mcp',
   };
 
   let activeTab = 'models';
@@ -559,10 +557,10 @@
       } else if (tab === 'memory') {
         const [memRes, stRes] = await Promise.all([
           apiGet('/api/studio/memory'),
-          cache.settings ? Promise.resolve(cache.settings) : apiGet('/api/studio/settings').catch(() => ({})),
+          apiGet('/api/studio/settings').catch(() => ({})),
         ]);
         cache.memory = memRes;
-        if (!cache.settings && stRes) cache.settings = stRes;
+        cache.settings = (stRes && stRes.settings) ? stRes.settings : (stRes || {});
       } else if (tab === 'skills') {
         cache.skills = await apiGet('/api/studio/skills/proposed');
       } else if (tab === 'mcp') {
@@ -637,11 +635,11 @@
 
   const TAB_GUIDES = {
     cfg_general: 'Uygulamanın genel görünüm, tema, dil, efekt ve konuşma geçmişi ayarlarını buradan yönetebilirsin.',
-    cfg_api: 'Gemini, OpenAI, Anthropic, OpenRouter ve özel OpenAI-uyumlu sağlayıcı API anahtarlarını buradan ekleyip test edebilirsin.',
+    cfg_api: 'Gemini, OpenAI, Anthropic, OpenRouter, özel OpenAI-uyumlu sağlayıcılar ve Trello API anahtarlarını buradan ekleyip test edebilirsin.',
     cfg_models: 'Varsayılan sohbet/planlayıcı modelini, yerel model sunucusunu ve otomatik model seçimini buradan ayarlayabilirsin.',
     cfg_localapps: 'Bilgisayarındaki ücretsiz yerel araçları (Fooocus, Modly, Blender vb.) buradan kurabilir, başlatabilir ve durdurabilirsin.',
     cfg_mesh: 'Aynı ağdaki veya uzak bilgisayarlardaki MetaNova eşlerini (P2P / Takım & Ağ) buradan yönetebilirsin.',
-    cfg_integrations: 'Referans klasörü, üretilen modeller klasörü ve Trello API bağlantısını buradan ayarlayıp senkronize edebilirsin.',
+    cfg_integrations: 'Referans klasörü ve üretilen modeller klasörü yollarını buradan ayarlayabilirsin.',
     cfg_agents: 'Ajan çalışma limitleri, bekleme süresi, otonom mod ve inceleme döngüsü gibi tüm ajan ayarlarını buradan değiştirebilirsin.',
     queue: 'Bu bölümde ajanlara sıraya alınacak görevler ekleyebilir, mevcut işleri duraklatıp sürdürebilir veya iptal edebilir; uygulama kapandığında yarım kalan işleri "Kurtar" ile yeniden başlatabilirsin.',
     routines: 'Bu bölümde belirli aralıklarla (dakikalık, günlük veya cron) otomatik çalışacak arka plan görevleri tanımlayabilir, açıp kapatabilir, silebilir veya hemen tetikleyebilirsin.',
@@ -678,7 +676,7 @@
     cfg_models: 'Models',
     cfg_localapps: 'Free Local Tools',
     cfg_mesh: 'Team & Network',
-    cfg_integrations: 'Trello & Folders',
+    cfg_integrations: 'Folders',
     cfg_agents: 'Agents',
     routines: 'Routines',
     triggers: 'Triggers',
@@ -693,11 +691,11 @@
 
   const TAB_GUIDES_EN = {
     cfg_general: 'Manage general appearance, theme, language, effects, and conversation settings here.',
-    cfg_api: 'Add and test API keys for Gemini, OpenAI, Anthropic, OpenRouter, and custom OpenAI-compatible providers.',
+    cfg_api: 'Add and test API keys for Gemini, OpenAI, Anthropic, OpenRouter, custom OpenAI-compatible providers, and Trello.',
     cfg_models: 'Configure the default chat/planner model, fallback chain, and conversation memory window.',
     cfg_localapps: 'Install, start, and stop free local tools (Fooocus, Modly, Blender, etc.) on this machine.',
     cfg_mesh: 'Manage MetaNova peers on your LAN or remote machines (P2P / Team & Network).',
-    cfg_integrations: 'Configure your reference folder, generated models folder, and Trello API connection.',
+    cfg_integrations: 'Configure your reference folder and generated models folder paths.',
     cfg_agents: 'Adjust agent concurrency limits, wait intervals, autonomous mode, and voice settings.',
     routines: 'Define background tasks that run automatically on a schedule (minute, daily, or cron).',
     triggers: 'Create triggers linked to webhooks, file changes, or manual events to launch agent workflows.',
@@ -1098,14 +1096,30 @@
     }
 
     if (activeTab === 'memory') {
-      const list = (cache.memory && cache.memory.items) || [];
-      pane.appendChild(el('h2', 'sm-h1', 'Uzun Süreli Bellek'));
-      pane.appendChild(el('p', 'sm-sub', 'Tüm sohbetler, planlayıcı ve ajanlar tarafından doğrudan kullanılan kalıcı tercih, kural, stil ve bilgiler.'));
+      const allList = (cache.memory && cache.memory.items) || [];
+      const memFilterCat = cache._memFilterCat || 'all';
+      const memQuery = (cache._memQuery || '').trim().toLowerCase();
+      const memEditId = cache._memEditId || null;
+      const catLabels = { preference: 'Tercih', rule: 'Kural', style: 'Stil', goal: 'Hedef', fact: 'Bilgi' };
+      const srcLabels = { auto: 'Oto', ai: 'AI', manual: 'Manuel' };
+
+      const hdrRow = el('div', 'sm-sub-row');
+      const hdrLeft = el('div');
+      hdrLeft.append(
+        el('h2', 'sm-h1', 'Uzun Süreli Bellek'),
+        el('p', 'sm-sub', 'OpenBot tarzı kalıcı bellek: ana AI talimatı ayrı, ortak bellekler tüm ajanlar tarafından otomatik okunup öğrenilir.')
+      );
+      const countBadge = el('span', '', `${allList.length} / 60 kayıt`);
+      countBadge.style.cssText = 'font-size:11.5px;font-weight:600;color:#38BDF8;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.3);border-radius:999px;padding:4px 10px;white-space:nowrap;align-self:flex-start;';
+      hdrRow.append(hdrLeft, countBadge);
+      pane.appendChild(hdrRow);
+
+      // 1) Ana AI Kalıcı Prompt & Oto Öğrenme Kartı
       const autoRow = el('div', 'sm-row');
       const autoInfo = el('div');
       autoInfo.append(
         el('div', 'sm-row-val', 'Otomatik Bellek Öğrenme'),
-        el('div', 'sm-row-desc', 'Her sohbet sonrası kalıcı tercih, kural ve düzeltmeleri arka planda otomatik belleğe ekler.')
+        el('div', 'sm-row-desc', 'Sohbet ve tamamlanan ajan görevlerinden kalıcı tercih, kural ve teknik kararları arka planda otomatik kaydeder.')
       );
       const memSettings = cache.settings || {};
       const autoOn = memSettings.autoMemory !== false;
@@ -1113,40 +1127,142 @@
         memSettings.autoMemory = val;
         cache.settings = memSettings;
         await apiPost('/api/studio/settings', { autoMemory: val });
+        if (typeof window.syncHudMemoryBtn === 'function') window.syncHudMemoryBtn(val);
         statusMsg = val ? 'Otomatik bellek açıldı.' : 'Otomatik bellek kapatıldı.';
         updateFooter(statusMsg);
       });
       autoRow.append(autoInfo, autoTog);
       pane.appendChild(autoRow);
+
+      const gpForm = el('div', 'sm-form');
+      const gpHdr = el('div', '');
+      gpHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;';
+      gpHdr.append(
+        el('div', 'sm-row-val', 'Kalıcı Bellek Promptu (Sadece Ana AI)'),
+        el('span', '', 'Her ana AI mesajına eklenir')
+      );
+      gpHdr.lastChild.style.cssText = 'font-size:11px;color:#94A3B8;';
+      const gpArea = el('textarea', 'sm-input');
+      gpArea.rows = 4;
+      gpArea.style.cssText = 'width:100%;resize:vertical;min-height:88px;line-height:1.45;';
+      gpArea.placeholder = 'Kısa, genel kalıcı kurallar (sadece ana AI için geçerli)...';
+      gpArea.value = memSettings.globalMemoryPrompt || (memSettings.settings && memSettings.settings.globalMemoryPrompt) || (window.studioSettings && window.studioSettings.globalMemoryPrompt) || '';
+      const gpAct = el('div', '');
+      gpAct.style.cssText = 'display:flex;justify-content:flex-end;margin-top:8px;';
+      const gpSave = el('button', 'sm-btn prim', 'Promptu Kaydet');
+      gpSave.type = 'button';
+      gpSave.addEventListener('click', async () => {
+        const val = gpArea.value.trim();
+        memSettings.globalMemoryPrompt = val;
+        cache.settings = memSettings;
+        await apiPost('/api/studio/settings', { globalMemoryPrompt: val });
+        if (window.studioSettings) window.studioSettings.globalMemoryPrompt = val;
+        statusMsg = 'Kalıcı bellek promptu kaydedildi.';
+        updateFooter(statusMsg);
+      });
+      gpAct.appendChild(gpSave);
+      gpForm.append(gpHdr, gpArea, gpAct);
+      pane.appendChild(gpForm);
+
+      // 2) Yeni Kayıt Ekleme (Ortak Bellek)
       const f = el('div', 'sm-form');
       const r = el('div', 'sm-form-row');
-      const ky = el('input', 'sm-input'); ky.placeholder = 'Anahtar (ör. oyun_motoru)';
-      const vl = el('input', 'sm-input'); vl.placeholder = 'Değer (ör. Unity 6)';
+      const ky = el('input', 'sm-input'); ky.placeholder = 'Başlık / Anahtar';
+      const vl = el('input', 'sm-input'); vl.placeholder = 'Hatırlanacak bilgi veya kural...'; vl.style.flex = '2';
       const cat = el('select', 'sm-select');
-      [['preference', 'Tercih'], ['rule', 'Kural'], ['style', 'Stil'], ['goal', 'Hedef'], ['fact', 'Bilgi']].forEach(([v, l]) => { const o = el('option', '', l); o.value = v; cat.appendChild(o); });
-      const add = el('button', 'sm-btn prim', 'Kaydet'); add.type = 'button';
+      Object.entries(catLabels).forEach(([v, l]) => { const o = el('option', '', l); o.value = v; cat.appendChild(o); });
+      const add = el('button', 'sm-btn prim', 'Ekle'); add.type = 'button';
       add.addEventListener('click', async () => {
-        if (!ky.value.trim() || !vl.value.trim()) { statusMsg = 'Anahtar ve değer gir.'; renderPane(pane); return; }
+        if (!ky.value.trim() || !vl.value.trim()) { statusMsg = 'Anahtar ve değer gir.'; updateFooter(statusMsg); return; }
         const res = await apiPost('/api/studio/memory/save', { key: ky.value.trim(), value: vl.value.trim(), category: cat.value });
-        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Belleğe kaydedildi.';
-        await loadTabData('memory'); renderPane(pane); updateFooter('Bellek güncellendi');
+        statusMsg = res.ok === false ? (res.error || 'Kaydedilemedi.') : 'Belleğe eklendi.';
+        await loadTabData('memory'); renderPane(pane); updateFooter(statusMsg);
       });
       r.append(ky, vl, cat, add); f.appendChild(r); pane.appendChild(f);
-      if (!list.length) { pane.appendChild(el('div', 'sm-empty', 'Henüz bellek kaydı yok.')); return; }
-      list.slice(0, 40).forEach((item) => {
+
+      // 3) Arama & Kategori Filtre Çubuğu (OpenBot stili)
+      const filterBar = el('div', '');
+      filterBar.style.cssText = 'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 10px;';
+      const srch = el('input', 'sm-input');
+      srch.placeholder = 'Bellekte ara...';
+      srch.value = cache._memQuery || '';
+      srch.style.cssText = 'min-width:180px;flex:1;';
+      srch.addEventListener('input', () => { cache._memQuery = srch.value; renderPane(pane); const ni = pane.querySelector('input[placeholder="Bellekte ara..."]'); if (ni) { ni.focus(); ni.setSelectionRange(ni.value.length, ni.value.length); } });
+      const pills = el('div', '');
+      pills.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;';
+      [['all', 'Tümü'], ...Object.entries(catLabels)].forEach(([ck, cl]) => {
+        const b = el('button', 'sm-btn', cl);
+        b.type = 'button';
+        b.style.cssText = `padding:5px 10px;font-size:11.5px;border-radius:999px;${memFilterCat === ck ? 'background:rgba(56,189,248,0.2);border-color:rgba(56,189,248,0.55);color:#E0F2FE;' : ''}`;
+        b.addEventListener('click', () => { cache._memFilterCat = ck; renderPane(pane); });
+        pills.appendChild(b);
+      });
+      filterBar.append(srch, pills);
+      pane.appendChild(filterBar);
+
+      // 4) Filtrelenmiş Liste + Satır İçi Düzenle/Sil
+      const filtered = allList.filter((it) => {
+        if (memFilterCat !== 'all' && (it.category || 'preference') !== memFilterCat) return false;
+        if (memQuery) {
+          const hay = `${it.key || ''} ${it.value || it.content || ''} ${it.category || ''}`.toLowerCase();
+          if (!hay.includes(memQuery)) return false;
+        }
+        return true;
+      });
+      if (!filtered.length) {
+        pane.appendChild(el('div', 'sm-empty', allList.length ? 'Filtreye uyan kayıt yok.' : 'Henüz bellek kaydı yok.'));
+        return;
+      }
+      filtered.slice(0, 60).forEach((item) => {
         const row = el('div', 'sm-row simple');
-        const info = el('div');
-        const srcTag = item.source === 'auto' ? ' · Oto' : (item.source === 'ai' ? ' · AI' : '');
-        info.append(
-          el('div', 'sm-row-val', `${item.key || item.category || 'Bellek'} [${item.category || 'preference'}${srcTag}]`),
-          el('div', 'sm-row-desc', item.value || item.content || '-')
-        );
+        row.style.cssText = 'flex-direction:column;align-items:stretch;gap:8px;padding:12px 14px;border-radius:12px;';
+        if (memEditId && memEditId === (item.id || item.key)) {
+          const ek = el('input', 'sm-input'); ek.value = item.key || ''; ek.placeholder = 'Başlık / Anahtar';
+          const ev = el('textarea', 'sm-input'); ev.rows = 2; ev.value = item.value || item.content || ''; ev.style.width = '100%';
+          const ec = el('select', 'sm-select');
+          Object.entries(catLabels).forEach(([v, l]) => { const o = el('option', '', l); o.value = v; if ((item.category || 'preference') === v) o.selected = true; ec.appendChild(o); });
+          const actRow = el('div', ''); actRow.style.cssText = 'display:flex;justify-content:flex-end;gap:6px;';
+          const cancelB = el('button', 'sm-btn', 'İptal'); cancelB.type = 'button';
+          cancelB.addEventListener('click', () => { cache._memEditId = null; renderPane(pane); });
+          const saveB = el('button', 'sm-btn prim', 'Kaydet'); saveB.type = 'button';
+          saveB.addEventListener('click', async () => {
+            if (!ek.value.trim() || !ev.value.trim()) return;
+            await apiPost('/api/studio/memory/save', { key: ek.value.trim(), value: ev.value.trim(), category: ec.value });
+            cache._memEditId = null;
+            await loadTabData('memory'); renderPane(pane); updateFooter('Bellek güncellendi');
+          });
+          actRow.append(ec, cancelB, saveB);
+          row.append(ek, ev, actRow);
+          pane.appendChild(row);
+          return;
+        }
+        const top = el('div', '');
+        top.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;';
+        const titleWrap = el('div', '');
+        titleWrap.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;';
+        titleWrap.appendChild(el('div', 'sm-row-val', item.key || 'Bellek'));
+        const cBadge = el('span', '', catLabels[item.category || 'preference'] || item.category || 'Tercih');
+        cBadge.style.cssText = 'font-size:10.5px;padding:1px 7px;border-radius:999px;color:#CBD5E1;border:1px solid rgba(148,163,184,0.28);background:rgba(15,23,42,0.5);';
+        const sKey = item.source === 'auto' ? 'auto' : (item.source === 'ai' ? 'ai' : 'manual');
+        const sBadge = el('span', '', srcLabels[sKey]);
+        sBadge.style.cssText = `font-size:10.5px;padding:1px 7px;border-radius:999px;border:1px solid ${sKey === 'auto' ? 'rgba(56,189,248,0.4)' : (sKey === 'ai' ? 'rgba(52,211,153,0.4)' : 'rgba(148,163,184,0.25)')};color:${sKey === 'auto' ? '#38BDF8' : (sKey === 'ai' ? '#34D399' : '#94A3B8')};`;
+        titleWrap.append(cBadge, sBadge);
+        const btnWrap = el('div', '');
+        btnWrap.style.cssText = 'display:flex;gap:6px;flex-shrink:0;';
+        const editB = el('button', 'sm-btn', 'Düzenle'); editB.type = 'button';
+        editB.style.padding = '4px 10px';
+        editB.addEventListener('click', () => { cache._memEditId = item.id || item.key; renderPane(pane); });
         const del = el('button', 'sm-btn danger', 'Sil'); del.type = 'button';
+        del.style.padding = '4px 10px';
         del.addEventListener('click', async () => {
           await apiPost('/api/studio/memory/delete', { id: item.id, key: item.key });
           await loadTabData('memory'); renderPane(pane); updateFooter('Bellek silindi');
         });
-        row.append(info, del);
+        btnWrap.append(editB, del);
+        top.append(titleWrap, btnWrap);
+        const valEl = el('div', 'sm-row-desc', item.value || item.content || '-');
+        valEl.style.cssText = 'font-size:12.5px;color:#CBD5E1;line-height:1.45;white-space:pre-wrap;word-break:break-word;';
+        row.append(top, valEl);
         pane.appendChild(row);
       });
       return;

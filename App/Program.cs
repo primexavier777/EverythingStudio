@@ -70,10 +70,10 @@ class BorderlessForm : Form
                 var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
                 if (GetMonitorInfo(hMon, ref mi))
                 {
-                    mmi.ptMaxPosition.X = mi.rcWork.Left - mi.rcMonitor.Left;
-                    mmi.ptMaxPosition.Y = mi.rcWork.Top - mi.rcMonitor.Top;
-                    mmi.ptMaxSize.X = mi.rcWork.Right - mi.rcWork.Left;
-                    mmi.ptMaxSize.Y = mi.rcWork.Bottom - mi.rcWork.Top;
+                    mmi.ptMaxPosition.X = 0;
+                    mmi.ptMaxPosition.Y = 0;
+                    mmi.ptMaxSize.X = mi.rcMonitor.Right - mi.rcMonitor.Left;
+                    mmi.ptMaxSize.Y = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
                     mmi.ptMaxTrackSize.X = mmi.ptMaxSize.X;
                     mmi.ptMaxTrackSize.Y = mmi.ptMaxSize.Y;
                     Marshal.StructureToPtr(mmi, m.LParam, true);
@@ -268,6 +268,54 @@ static class Program
         ApplicationConfiguration.Initialize();
         RunStartupSplash();
 
+        var winStatePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "GameStudioPano", "window_state.txt");
+
+        void SaveWindowState(Form f)
+        {
+            try
+            {
+                if (f == null || f.IsDisposed || f.WindowState == FormWindowState.Minimized) return;
+                var scr = Screen.FromControl(f);
+                var b = f.WindowState == FormWindowState.Maximized ? f.RestoreBounds : f.Bounds;
+                if (b.Width < 200 || b.Height < 200) b = scr.WorkingArea;
+                Directory.CreateDirectory(Path.GetDirectoryName(winStatePath)!);
+                File.WriteAllText(winStatePath,
+                    $"{scr.DeviceName}|{b.X}|{b.Y}|{b.Width}|{b.Height}|{(f.WindowState == FormWindowState.Maximized ? 1 : 0)}");
+            }
+            catch { }
+        }
+
+        void RestoreWindowState(Form f)
+        {
+            try
+            {
+                if (!File.Exists(winStatePath)) return;
+                var parts = File.ReadAllText(winStatePath).Trim().Split('|');
+                if (parts.Length < 6) return;
+                var dev = parts[0];
+                int x = int.Parse(parts[1]), y = int.Parse(parts[2]), w = int.Parse(parts[3]), h = int.Parse(parts[4]);
+                bool isMax = parts[5] == "1";
+                var targetScr = Screen.AllScreens.FirstOrDefault(s => string.Equals(s.DeviceName, dev, StringComparison.OrdinalIgnoreCase))
+                    ?? Screen.AllScreens.FirstOrDefault(s => s.Bounds.Contains(x + Math.Max(1, w) / 2, y + Math.Max(1, h) / 2));
+                if (targetScr == null) return;
+                f.StartPosition = FormStartPosition.Manual;
+                if (isMax)
+                {
+                    f.Location = new Point(targetScr.Bounds.Left + 40, targetScr.Bounds.Top + 40);
+                    f.Size = new Size(Math.Min(1480, targetScr.WorkingArea.Width), Math.Min(900, targetScr.WorkingArea.Height));
+                    f.WindowState = FormWindowState.Maximized;
+                }
+                else
+                {
+                    f.Bounds = new Rectangle(x, y, Math.Max(640, w), Math.Max(480, h));
+                    f.WindowState = FormWindowState.Normal;
+                }
+            }
+            catch { }
+        }
+
         var form = new BorderlessForm
         {
             Text = "MetaNova",
@@ -278,6 +326,9 @@ static class Program
             StartPosition = FormStartPosition.CenterScreen,
             BackColor = Color.FromArgb(10, 8, 7)
         };
+        RestoreWindowState(form);
+        form.Move += (_, _) => { if (form.Visible) SaveWindowState(form); };
+        form.ResizeEnd += (_, _) => { if (form.Visible) SaveWindowState(form); };
 
         int dark = 1;
         DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
@@ -503,6 +554,7 @@ static class Program
                         : FormWindowState.Maximized;
                 else if (msg == "win:close")
                 {
+                    SaveWindowState(form);
                     form.Hide();
                     try { if (web.CoreWebView2 != null) web.CoreWebView2.MemoryUsageTargetLevel = Microsoft.Web.WebView2.Core.CoreWebView2MemoryUsageTargetLevel.Low; } catch { }
                 }
@@ -573,6 +625,7 @@ static class Program
 
         form.FormClosing += (_, e) =>
         {
+            SaveWindowState(form);
             if (!_allowExit && e.CloseReason == CloseReason.UserClosing)
             {
                 e.Cancel = true;

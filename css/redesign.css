@@ -1,0 +1,252 @@
+/* Scoped styles ONLY for the BELLEK (main AI prompt) and AJAN (shared memory) HUD popovers.
+   Zero global overrides — original MetaNova theme remains completely intact. */
+
+.hud-mem-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.hud-mem-btn {
+  background: rgba(15, 23, 42, 0.72);
+  color: inherit;
+  font-family: inherit;
+  height: 40px;
+  padding: 0 10px 0 8px;
+  gap: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  border-radius: 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.hud-mem-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.14);
+  color: #38BDF8;
+  border: 1px solid rgba(56, 189, 248, 0.32);
+}
+.hud-mem-btn.on {
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.14);
+}
+.hud-mem-btn.on .hud-mem-ico {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34D399;
+  border-color: rgba(52, 211, 153, 0.5);
+}
+.hud-mem-btn.on .hud-mem-val { color: #34D399; }
+.hud-mem-btn.off {
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: none;
+}
+.hud-mem-btn.off .hud-mem-ico {
+  background: rgba(100, 116, 139, 0.16);
+  color: #94A3B8;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+.hud-mem-btn.off .hud-mem-val { color: #94A3B8; }
+
+.hud-agent-mem-btn.on {
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.14);
+}
+.hud-agent-mem-btn.on .hud-agent-mem-ico {
+  background: rgba(56, 189, 248, 0.18);
+  color: #38BDF8;
+  border-color: rgba(56, 189, 248, 0.5);
+}
+.hud-agent-mem-btn.on .hud-mem-val { color: #38BDF8; }
+
+.hud-mem-wrap.open .hud-mem-btn {
+  border-color: rgba(52, 211, 153, 0.72);
+  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
+}
+.hud-mem-wrap.open .hud-agent-mem-btn {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+}
+
+.hud-mem-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  bottom: auto;
+  right: 0;
+  width: 356px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: #13161E;
+  backdrop-filter: none;
+  border: 1px solid #2E3442;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.86);
+  display: none;
+  flex-direction: column;
+  gap: 9px;
+  z-index: 65;
+}
+.hud-mem-menu.agent-wide {
+  width: 392px;
+  border-color: rgba(56, 189, 248, 0.30);
+}
+.hud-mem-wrap.open .hud-mem-menu { display: flex; }
+
+.hud-mem-menu-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid rgba(148, 163, 255, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+  color: #E2E8F0;
+  letter-spacing: 0.04em;
+}
+.hud-mem-auto-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.8);
+  color: #94A3B8;
+}
+.hud-mem-auto-pill.on {
+  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(16, 185, 129, 0.16);
+  color: #34D399;
+}
+.hud-mem-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #94A3B8;
+}
+.hud-mem-textarea {
+  width: 100%;
+  min-height: 92px;
+  max-height: 180px;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(148, 163, 255, 0.20);
+  color: #F1F5F9;
+  font-size: 12px;
+  line-height: 1.45;
+  font-family: inherit;
+  outline: none;
+  box-sizing: border-box;
+}
+.hud-mem-textarea:focus { border-color: rgba(52, 211, 153, 0.58); }
+.hud-mem-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hud-mem-save-btn {
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 0;
+  background: linear-gradient(135deg, #10B981, #0EA5E9);
+  color: #031018;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hud-mem-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #7DD3FC;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.hud-agent-mem-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hud-mem-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 255, 0.12);
+  font-size: 11px;
+  color: #CBD5E1;
+}
+.hud-mem-item strong { color: #F1F5F9; font-weight: 600; }
+.hud-mem-item-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.hud-mem-item-edit {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(148, 163, 255, 0.22);
+  border-radius: 5px;
+  color: #CBD5E1;
+  font-size: 10px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+.hud-mem-item-del {
+  background: none;
+  border: 0;
+  color: #94A3B8;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+.hud-mem-item-del:hover { color: #F87171; }
+.hud-mem-src-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.85);
+  color: #94A3B8;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+.hud-mem-src-badge.auto { color: #38BDF8; border-color: rgba(56, 189, 248, 0.35); }
+.hud-mem-src-badge.ai { color: #34D399; border-color: rgba(52, 211, 153, 0.35); }
+.hud-mem-edit-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+}
+.hud-mem-edit-box input,
+.hud-mem-edit-box textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(10, 14, 24, 0.95);
+  border: 1px solid rgba(148, 163, 255, 0.28);
+  border-radius: 6px;
+  color: #F1F5F9;
+  font-size: 11px;
+  padding: 5px 7px;
+  font-family: inherit;
+}

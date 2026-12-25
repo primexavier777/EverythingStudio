@@ -19,6 +19,7 @@ MANAGED_FILES = [
     "index.html",
     "manifest.json",
     "css/app.css",
+    "css/redesign.css",
     "js/app.js",
     "js/sistem_modal.js",
     "js/runtime.js",

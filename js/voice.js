@@ -8,17 +8,8 @@
     //  • "Düşünüyor..." takılma koruması: AbortController + tek tıkla iptal
     let voiceContinuousOn = localStorage.getItem('es_voice_on') === '1';
     let voiceTtsEnabled = localStorage.getItem('es_voice_tts') !== '0';
-    let voiceModeType = localStorage.getItem('es_voice_mode_type') || 'gemini-live'; // gemini-live | classic
+    let voiceModeType = localStorage.getItem('es_voice_mode_type') || 'classic'; // classic (Whisper + Edge/Piper) | gemini-live
     let voiceLiveName = (() => {
-      const saved = localStorage.getItem('es_voice_live_name') || '';
-      const valid = [
-        'Aoede', 'Kore', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus',
-        'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Autonoe', 'Callirrhoe',
-        'Despina', 'Enceladus', 'Erinome', 'Gacrux', 'Iapetus', 'Laomedeia', 'Pulcherrima',
-        'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
-        'Vindemiatrix', 'Zubenelgenubi'
-      ];
-      if (saved && valid.includes(saved)) return saved;
       localStorage.setItem('es_voice_live_name', 'Aoede');
       return 'Aoede';
     })();
@@ -154,18 +145,11 @@
     }
 
     function setVoiceLiveName(name) {
-      const allowed = [
-        'Aoede', 'Kore', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus',
-        'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Autonoe', 'Callirrhoe',
-        'Despina', 'Enceladus', 'Erinome', 'Gacrux', 'Iapetus', 'Laomedeia', 'Pulcherrima',
-        'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
-        'Vindemiatrix', 'Zubenelgenubi'
-      ];
-      if (!allowed.includes(name)) return;
-      voiceLiveName = name;
-      localStorage.setItem('es_voice_live_name', name);
+      if (name !== 'Aoede') return;
+      voiceLiveName = 'Aoede';
+      localStorage.setItem('es_voice_live_name', 'Aoede');
       syncHudVoiceUI();
-      showToast(`Canlı Ses Karakteri: ${name}`, 1800, 'info');
+      showToast(`Canlı Ses Karakteri: Aoede`, 1800, 'info');
     }
 
     function _voiceBase64ToBlob(b64, mime) {
@@ -505,7 +489,13 @@
           return;
         } catch (err) {
           _voiceUpdateUi(voiceContinuousOn ? 'listening' : 'idle');
-          showToast(`Gemini Live test hatası, Edge Neural deneniyor: ${err?.message || ''}`, 2600, 'warn');
+          const em = String(err?.message || '');
+          if (/api key|1008|401|403/i.test(em)) {
+            voiceModeType = 'classic';
+            localStorage.setItem('es_voice_mode_type', 'classic');
+            syncHudVoiceUI();
+          }
+          showToast('Klasik ses motoruna (Whisper + Edge Neural) geçildi', 2400, 'info');
         }
       }
       speakMetaNova(sample);
@@ -1226,7 +1216,13 @@
               } catch (liveErr) {
                 // Gemini Live başarısız olursa klasik Whisper + Edge TTS'e otomatik yedek
                 if (myGen !== _voiceSessionGen || !voiceContinuousOn) { _voiceTranscribing = false; sending = false; return; }
-                showToast(`Gemini Live yedek moda geçti: ${liveErr?.message || ''}`, 2600, 'warn');
+                const lem = String(liveErr?.message || '');
+                if (/api key|1008|401|403/i.test(lem)) {
+                  voiceModeType = 'classic';
+                  localStorage.setItem('es_voice_mode_type', 'classic');
+                  syncHudVoiceUI();
+                }
+                showToast('Klasik ses moduna (Whisper + Edge TTS) geçildi', 2400, 'info');
               }
             }
             _voiceUpdateUi('transcribing');
@@ -1648,40 +1644,7 @@
           <div class="hud-voice-row">
             <label>${en ? 'Live Voice Character' : 'Canlı Ses Karakteri'}</label>
             <select onchange="setVoiceLiveName(this.value)">
-              <optgroup label="${en ? 'Featured (Verified Gemini Live)' : 'Öne Çıkan (Doğrulanmış Gemini Live)'}">
-                <option value="Aoede" ${voiceLiveName==='Aoede'?'selected':''}>Aoede (Kadın · Sıcak & Doğal)</option>
-                <option value="Kore" ${voiceLiveName==='Kore'?'selected':''}>Kore (Kadın · Net & Enerjik)</option>
-                <option value="Leda" ${voiceLiveName==='Leda'?'selected':''}>Leda (Kadın · Yumuşak & Sakin)</option>
-                <option value="Zephyr" ${voiceLiveName==='Zephyr'?'selected':''}>Zephyr (Kadın · Parlak & Genç)</option>
-                <option value="Puck" ${voiceLiveName==='Puck'?'selected':''}>Puck (Erkek · Doğal & Canlı)</option>
-                <option value="Charon" ${voiceLiveName==='Charon'?'selected':''}>Charon (Erkek · Derin & Tok)</option>
-                <option value="Fenrir" ${voiceLiveName==='Fenrir'?'selected':''}>Fenrir (Erkek · Güçlü & Kararlı)</option>
-                <option value="Orus" ${voiceLiveName==='Orus'?'selected':''}>Orus (Erkek · Sakin & Güvenilir)</option>
-              </optgroup>
-              <optgroup label="${en ? 'More Gemini Live Voices' : 'Diğer Gemini Live Sesleri'}">
-                <option value="Achernar" ${voiceLiveName==='Achernar'?'selected':''}>Achernar (Yumuşak)</option>
-                <option value="Achird" ${voiceLiveName==='Achird'?'selected':''}>Achird (Samimi)</option>
-                <option value="Algenib" ${voiceLiveName==='Algenib'?'selected':''}>Algenib (Pürüzlü / Tok)</option>
-                <option value="Algieba" ${voiceLiveName==='Algieba'?'selected':''}>Algieba (Akıcı)</option>
-                <option value="Alnilam" ${voiceLiveName==='Alnilam'?'selected':''}>Alnilam (Kararlı)</option>
-                <option value="Autonoe" ${voiceLiveName==='Autonoe'?'selected':''}>Autonoe (Parlak)</option>
-                <option value="Callirrhoe" ${voiceLiveName==='Callirrhoe'?'selected':''}>Callirrhoe (Rahat)</option>
-                <option value="Despina" ${voiceLiveName==='Despina'?'selected':''}>Despina (Yumuşak)</option>
-                <option value="Enceladus" ${voiceLiveName==='Enceladus'?'selected':''}>Enceladus (Nefesli / Sıcak)</option>
-                <option value="Erinome" ${voiceLiveName==='Erinome'?'selected':''}>Erinome (Net)</option>
-                <option value="Gacrux" ${voiceLiveName==='Gacrux'?'selected':''}>Gacrux (Olgun)</option>
-                <option value="Iapetus" ${voiceLiveName==='Iapetus'?'selected':''}>Iapetus (Net)</option>
-                <option value="Laomedeia" ${voiceLiveName==='Laomedeia'?'selected':''}>Laomedeia (Canlı)</option>
-                <option value="Pulcherrima" ${voiceLiveName==='Pulcherrima'?'selected':''}>Pulcherrima (Doğrudan)</option>
-                <option value="Rasalgethi" ${voiceLiveName==='Rasalgethi'?'selected':''}>Rasalgethi (Bilgilendirici)</option>
-                <option value="Sadachbia" ${voiceLiveName==='Sadachbia'?'selected':''}>Sadachbia (Enerjik)</option>
-                <option value="Sadaltager" ${voiceLiveName==='Sadaltager'?'selected':''}>Sadaltager (Bilgili)</option>
-                <option value="Schedar" ${voiceLiveName==='Schedar'?'selected':''}>Schedar (Dengeli)</option>
-                <option value="Sulafat" ${voiceLiveName==='Sulafat'?'selected':''}>Sulafat (Sıcak)</option>
-                <option value="Umbriel" ${voiceLiveName==='Umbriel'?'selected':''}>Umbriel (Rahat)</option>
-                <option value="Vindemiatrix" ${voiceLiveName==='Vindemiatrix'?'selected':''}>Vindemiatrix (Nazik)</option>
-                <option value="Zubenelgenubi" ${voiceLiveName==='Zubenelgenubi'?'selected':''}>Zubenelgenubi (Gündelik)</option>
-              </optgroup>
+              <option value="Aoede" selected>Aoede (Kadın · Sıcak & Doğal)</option>
             </select>
           </div>` : `
           <div class="hud-voice-row">
@@ -1727,6 +1690,12 @@
 
     function toggleHudVoiceMenu(e) {
       if (e) e.stopPropagation();
+      const agentMemWrap = document.getElementById('hudAgentMemWrap');
+      if (agentMemWrap) agentMemWrap.classList.remove('open');
+      const memWrap = document.getElementById('hudMemWrap');
+      if (memWrap) memWrap.classList.remove('open');
+      const boardsWrap = document.getElementById('hudBoardsWrap');
+      if (boardsWrap) boardsWrap.classList.remove('open');
       const wrap = document.getElementById('hudVoiceWrap');
       if (!wrap) return;
       const willOpen = !wrap.classList.contains('open');

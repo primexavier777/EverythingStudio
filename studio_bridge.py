@@ -1,3 +1,4 @@
+import base64
 import json
 from paths import BASE_DIR, DASHBOARD_DIR, HOME
 import os
@@ -5,6 +6,7 @@ import re
 import socket
 import sqlite3
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -17,6 +19,7 @@ PROJECTS_DIR = os.path.join(BASE_DIR, "Projects")
 AGENTS_PATH = os.path.join(BASE_DIR, r"Projects\studio_agents.json")
 PLAN_PATH = os.path.join(BASE_DIR, r"Projects\studio_plan.json")
 CHAT_PATH = os.path.join(BASE_DIR, r"Projects\studio_chats.json")
+CHAT_UPLOADS_DIR = os.path.join(BASE_DIR, r"Projects\chat_uploads")
 PROJECT_MEMORIES_DIR = os.path.join(BASE_DIR, r"Projects\memory")
 USAGE_STATS_PATH = os.path.join(BASE_DIR, r"Projects\usage_stats.json")
 RUN_LOCK_PATH = os.path.join(BASE_DIR, r"Projects\studio_run.lock")
@@ -168,12 +171,28 @@ def _format_agent_routing_table(agents):
     return "\n".join(lines)
 
 
-def load_user_memory_block(max_chars=1800):
+def load_user_memory_block(max_chars=2400, include_global_prompt=False):
+    parts = []
+    if include_global_prompt:
+        try:
+            cfg = studio_tools.load_settings()
+            gp = str(cfg.get("globalMemoryPrompt") or "").strip()
+            if gp:
+                parts.append(gp[:1600])
+        except Exception:
+            pass
     try:
         import studio_collab as _sc
-        return _sc.format_user_memory_context(max_chars=max_chars)
+        items_blk = _sc.format_user_memory_context(max_chars=max(400, max_chars - sum(len(p) for p in parts)))
+        if items_blk:
+            inner = items_blk.replace("<metanova_saved_memories>", "").replace("</metanova_saved_memories>", "").strip()
+            if inner:
+                parts.append(inner)
     except Exception:
+        pass
+    if not parts:
         return ""
+    return "<metanova_saved_memories>\n" + "\n".join(parts) + "\n</metanova_saved_memories>"
 
 
 def auto_review_user_memory(user_msg, assistant_reply, preferred_model=None):
@@ -219,6 +238,59 @@ def auto_review_user_memory(user_msg, assistant_reply, preferred_model=None):
             k = str(item.get("key") or "").strip()
             v = str(item.get("value") or "").strip()
             c = str(item.get("category") or "preference").strip().lower()
+            if k and v:
+                _sc.save_user_memory(k, v, category=c, source="auto")
+    except Exception:
+        pass
+
+
+def auto_review_agent_memory(agent_name, task_title, task_detail, result_text, project="", preferred_model=None):
+    """Learns durable shared facts/rules/patterns after any agent finishes a task."""
+    res_txt = (result_text or "").strip()
+    if len(res_txt) < 25:
+        return
+    try:
+        cfg = studio_tools.load_settings()
+        if not cfg.get("autoAgentMemory", True):
+            return
+        import studio_collab as _sc
+        existing = _sc.format_user_memory_context(max_chars=900)
+        sys_msg = (
+            "Sen tüm ajanların ORTAK bellek yöneticisisin. Bir uzman ajanın tamamladığı görevden "
+            "gelecekteki TÜM ajanların bilmesi gereken KALICI teknik karar, dosya yolu, kural, standart, "
+            "asset yapısı veya dersi çıkar (geçici durum/logları ALMA).\n"
+            "Mevcut kayıtla aynı konuysa aynı `key` ile güncelle.\n"
+            "SADECE geçerli JSON dizi döndür: "
+            '[{"key":"kisa_anahtar","value":"net kisa bilgi","category":"fact|rule|style|preference|goal"}] '
+            "veya kaydedilecek yeni kalıcı bilgi yoksa `[]`."
+        )
+        usr_msg = (
+            f"Mevcut Ortak Bellek:\n{existing or '(boş)'}\n\n"
+            f"Proje: {project or '-'}\n"
+            f"Ajan: {agent_name or '-'}\n"
+            f"Görev: {task_title or '-'}\n"
+            f"Detay: {(task_detail or '')[:400]}\n"
+            f"Sonuç:\n{res_txt[:1000]}"
+        )
+        raw, _ = call_planner_llm(
+            [{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
+            temperature=0.05,
+            max_tokens=320,
+            preferred_model=preferred_model,
+            thinking_level="off",
+        )
+        m = re.search(r"\[.*\]", raw or "", flags=re.DOTALL)
+        if not m:
+            return
+        arr = json.loads(m.group(0))
+        if not isinstance(arr, list):
+            return
+        for item in arr[:4]:
+            if not isinstance(item, dict):
+                continue
+            k = str(item.get("key") or "").strip()
+            v = str(item.get("value") or "").strip()
+            c = str(item.get("category") or "fact").strip().lower()
             if k and v:
                 _sc.save_user_memory(k, v, category=c, source="auto")
     except Exception:
@@ -1188,7 +1260,7 @@ def call_planner_llm(messages, temperature=0.4, max_tokens=2600, preferred_model
             choices = data.get("choices") or []
             if choices:
                 msg_obj = choices[0].get("message") or {}
-                txt = (msg_obj.get("content") or "").strip() or (msg_obj.get("reasoning_content") or "").strip()
+                txt = _strip_leaked_tool_markup((msg_obj.get("content") or "").strip() or (msg_obj.get("reasoning_content") or "").strip())
                 if txt:
                     if label.startswith("gemini-api/"):
                         _record_gemini_usage(label, (data.get("usage") or {}).get("total_tokens", 0))
@@ -1314,6 +1386,7 @@ def build_plan_object(parsed, project, prompt_text):
                     "title": (t.get("title") or f"Görev {idx}").strip(),
                     "agent": ag,
                     "detail": (t.get("detail") or "").strip(),
+                    "skills": [str(s).strip() for s in (t.get("skills") or []) if str(s).strip()] if isinstance(t.get("skills"), list) else [],
                     "status": "pending",
                     "result": "",
                     "updatedAt": None,
@@ -1409,12 +1482,51 @@ def build_live_snapshot(project="Genel Stüdyo"):
     return "\n".join(lines)
 
 
+def _strip_leaked_tool_markup(text):
+    """Remove leaked raw tool XML, reasoning tags, and upstream repeat stubs from user-visible text."""
+    if not text:
+        return ""
+    out = re.sub(r"\[repeated from earlier in this conversation:[^\]]*(?:\]|$)", "", text, flags=re.DOTALL | re.IGNORECASE)
+    out = re.sub(r"<(?:tool_call|tool_use|think|thought|analysis|internal)>.*?</(?:tool_call|tool_use|think|thought|analysis|internal)>", "", out, flags=re.DOTALL | re.IGNORECASE)
+    out = re.sub(r"<function\s*=[^>]*>.*?</function>", "", out, flags=re.DOTALL | re.IGNORECASE)
+    out = re.sub(r"<parameter\s*=[^>]*>.*?</parameter>", "", out, flags=re.DOTALL | re.IGNORECASE)
+    out = re.sub(r"<(?:tool_name|arguments)>.*?</(?:tool_name|arguments)>", "", out, flags=re.DOTALL | re.IGNORECASE)
+    # Also strip truncated/unclosed trailing tool or reasoning tags
+    out = re.sub(r"<(?:tool_call|tool_use|tool_name|arguments|function\s*=|parameter\s*=|think|thought)[^>]*>[\s\S]*$", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"</?(?:tool_call|tool_use|tool_name|arguments|function|parameter|think|thought)[^>]*>", "", out, flags=re.IGNORECASE)
+    out = re.sub(r"<\|[^|>]+\|>", "", out)
+    return re.sub(r"\n{3,}", "\n\n", out).strip()
+
+
 def _parse_xml_tool_calls(text):
-    """Parse XML or JSON <tool_call>...</tool_call> blocks emitted as plain text by some models."""
-    if not text or "<tool_call" not in text:
+    """Parse <tool_use>, <tool_call>, and bare <function=...> blocks emitted as plain text."""
+    if not text or ("<tool_call" not in text and "<tool_use" not in text and "<function=" not in text):
         return []
     calls = []
-    for idx, block in enumerate(re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", text, flags=re.DOTALL | re.IGNORECASE)):
+    # 1) Parse <tool_use><tool_name>...</tool_name><arguments>...</arguments></tool_use>
+    tu_blocks = re.findall(r"<tool_use>\s*(.*?)\s*</tool_use>", text, flags=re.DOTALL | re.IGNORECASE)
+    for idx, block in enumerate(tu_blocks):
+        nm = re.search(r"<(?:tool_name|name)>\s*([^<\s]+)\s*</(?:tool_name|name)>", block, flags=re.DOTALL | re.IGNORECASE)
+        if nm:
+            fname = nm.group(1).strip().strip("\"'")
+            am = re.search(r"<(?:arguments|args|parameters|input)>\s*(.*?)\s*</(?:arguments|args|parameters|input)>", block, flags=re.DOTALL | re.IGNORECASE)
+            raw_a = (am.group(1).strip() if am else "{}")
+            try:
+                fargs = json.loads(raw_a) if raw_a else {}
+            except Exception:
+                fargs = {}
+            if not isinstance(fargs, dict):
+                fargs = {}
+            calls.append({
+                "id": f"tcu_{idx}_{fname}",
+                "type": "function",
+                "function": {"name": fname, "arguments": json.dumps(fargs, ensure_ascii=False)},
+            })
+    if calls:
+        return calls
+    blocks = re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", text, flags=re.DOTALL | re.IGNORECASE)
+    bare_blocks = re.findall(r"(<function\s*=\s*[^\s>]+\s*>.*?</function>)", text, flags=re.DOTALL | re.IGNORECASE) if not blocks else []
+    for idx, block in enumerate(blocks or bare_blocks):
         raw_b = block.strip()
         if raw_b.startswith("{"):
             try:
@@ -1457,6 +1569,8 @@ def _parse_xml_tool_calls(text):
             elif pv.lower() in ("true", "false"):
                 pv = pv.lower() == "true"
             params[pk] = pv
+        if fname.lower() == "computer_use" and isinstance(params.get("action"), str):
+            fname = params.pop("action").strip()
         if fname:
             calls.append({
                 "id": f"xmlcall_{idx}_{fname}",
@@ -1466,7 +1580,158 @@ def _parse_xml_tool_calls(text):
     return calls
 
 
-def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferred_model=None, max_rounds=10, thinking_level=None, agent_ctx=None, conversation_id=""):
+_CHAT_LIVE_LOCK = threading.Lock()
+_CHAT_LIVE = {}
+
+
+def _format_tool_activity(tname, targs):
+    args = targs if isinstance(targs, dict) else {}
+    tn = str(tname or "").strip()
+    if tn == "web_search":
+        q = str(args.get("query") or args.get("q") or "").strip()
+        return "Web'de aranıyor", q[:90]
+    if tn == "web_fetch":
+        u = str(args.get("url") or "").strip()
+        return "Sayfa okunuyor", u[:90]
+    if tn == "browser_inspect":
+        u = str(args.get("url") or "").strip()
+        return "Tarayıcıda inceleniyor", u[:90]
+    if tn == "generate_concept_image":
+        t = str(args.get("title") or args.get("prompt") or "").strip()
+        return "Görsel üretiliyor", t[:80]
+    if tn == "read_file":
+        return "Dosya okunuyor", str(args.get("path") or args.get("file_path") or "")[:80]
+    if tn == "write_file":
+        return "Dosya yazılıyor", str(args.get("path") or args.get("file_path") or "")[:80]
+    if tn == "list_files":
+        return "Klasör taranıyor", str(args.get("path") or args.get("dir") or "")[:80]
+    if tn == "create_folder":
+        return "Klasör oluşturuluyor", str(args.get("path") or "")[:80]
+    if tn.startswith("trello_"):
+        return "Trello güncelleniyor", str(args.get("title") or args.get("name") or "")[:70]
+    if tn in ("manage_user_memory", "save_project_memory"):
+        return "Bellek güncelleniyor", str(args.get("key") or "")[:60]
+    if tn == "submit_for_approval":
+        return "Onay planı hazırlanıyor", str(args.get("title") or "")[:70]
+    if tn == "app_control":
+        return "Uygulama kontrolü", f"{args.get('action', '')} {args.get('app', '')}".strip()[:70]
+    if tn in ("run_command", "run_shell", "powershell"):
+        return "Komut çalıştırılıyor", str(args.get("command") or "")[:70]
+    return f"Araç çalışıyor: {tn or 'tool'}", ""
+
+
+def _summarize_tool_result(tname, res):
+    if not isinstance(res, dict):
+        return ""
+    if not res.get("ok", True):
+        return str(res.get("error") or "Hata")[:60]
+    if tname == "web_search":
+        cnt = len(res.get("results") or [])
+        return f"{cnt} sonuç" if cnt else "Sonuç yok"
+    if tname == "web_fetch":
+        txt = str(res.get("content") or res.get("text") or "")
+        return f"{len(txt)} krk" if txt else "Okundu"
+    if tname == "browser_inspect":
+        return "İncelendi"
+    if tname == "generate_concept_image":
+        return "Hazır"
+    if tname == "list_files":
+        cnt = len(res.get("files") or res.get("items") or [])
+        return f"{cnt} öğe" if cnt else "Listelendi"
+    return "Tamam"
+
+
+def _live_start(tab_id, phase="Düşünüyor..."):
+    tid = str(tab_id or "tab-1")
+    with _CHAT_LIVE_LOCK:
+        _CHAT_LIVE[tid] = {
+            "active": True,
+            "phase": phase,
+            "startedAt": time.time(),
+            "steps": [],
+            "seq": 0,
+        }
+
+
+def _live_set_phase(tab_id, phase):
+    if not tab_id:
+        return
+    tid = str(tab_id)
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if st and st.get("active"):
+            st["phase"] = phase
+
+
+def _live_push_step(tab_id, tname, targs):
+    if not tab_id:
+        return None
+    tid = str(tab_id)
+    lbl, det = _format_tool_activity(tname, targs)
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if not st:
+            return None
+        st["seq"] = int(st.get("seq", 0)) + 1
+        sid = st["seq"]
+        st["phase"] = f"{lbl}: {det}" if det else lbl
+        steps = st.setdefault("steps", [])
+        steps.append({
+            "id": sid,
+            "tool": str(tname or ""),
+            "label": lbl,
+            "detail": det,
+            "status": "running",
+            "summary": "",
+        })
+        if len(steps) > 24:
+            del steps[:-24]
+        return sid
+
+
+def _live_finish_step(tab_id, step_id, ok=True, summary=""):
+    if not tab_id or step_id is None:
+        return
+    tid = str(tab_id)
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if not st:
+            return
+        for s in st.get("steps") or []:
+            if s.get("id") == step_id:
+                s["status"] = "done" if ok else "error"
+                s["summary"] = str(summary or "")[:60]
+                break
+
+
+def _live_end(tab_id):
+    if not tab_id:
+        return
+    tid = str(tab_id)
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if st:
+            st["active"] = False
+            st["phase"] = "Tamamlandı"
+
+
+def get_chat_live_status(tab_id="tab-1"):
+    tid = str(tab_id or "tab-1")
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if not st:
+            return {"ok": True, "active": False, "phase": "", "elapsedSec": 0, "steps": []}
+        elapsed = round(max(0.0, time.time() - float(st.get("startedAt") or time.time())), 1)
+        return {
+            "ok": True,
+            "active": bool(st.get("active")),
+            "phase": st.get("phase") or "",
+            "elapsedSec": elapsed,
+            "steps": [dict(x) for x in (st.get("steps") or [])],
+        }
+
+
+def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferred_model=None, max_rounds=10, thinking_level=None, agent_ctx=None, conversation_id="", tab_id=""):
     import studio_runtime
     base_url, key = get_antigravity_proxy()
     cfg = studio_tools.load_settings()
@@ -1482,9 +1747,11 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
         if is_web_cmd:
             q = re.sub(r"^/(?:browse|browser|research)\b\s*", "", last_u, flags=re.I).strip()
             if q:
+                _sid = _live_push_step(tab_id, "web_search", {"query": q})
                 try:
                     sr = studio_tools.tool_web_search(q, limit=6)
                     items = sr.get("results") or []
+                    _live_finish_step(tab_id, _sid, True, f"{len(items)} sonuç" if items else "Sonuç yok")
                     if items:
                         ctx_lines = ["CANLI WEB ARAMA SONUÇLARI (Sadece bu kaynaklara dayan, uydurma!):"]
                         for idx, it in enumerate(items, 1):
@@ -1493,6 +1760,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     else:
                         peer_msgs.append({"role": "user", "content": "[Web araması sonuç döndürmedi. Emin olmadığın veya bilmediğin bilgiyi ASLA uydurma; açıkça 'Bilmiyorum' de.]"})
                 except Exception as exc:
+                    _live_finish_step(tab_id, _sid, False, "Hata")
                     peer_msgs.append({"role": "user", "content": f"[Web araması başarısız ({exc}). Emin olmadığın veya bilmediğin bilgiyi ASLA uydurma; açıkça 'Bilmiyorum' de.]"})
         txt = peer_mesh.call_peer_model(preferred_model, peer_msgs, temperature=temperature, max_tokens=max_tokens)
         return txt, preferred_model, [], False, None, [], None
@@ -1504,10 +1772,19 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             if not fb_m.startswith("freellmapi/") or _is_freellmapi_online():
                 _append_model_endpoint(g_endpoints, fb_m, base_url, key, cfg, f_resolved)
         last_user_txt = ""
+        last_user_raw = ""
         for _m in reversed(messages):
             if _m.get("role") == "user":
-                last_user_txt = str(_m.get("content") or "").lower()
+                _mc = _m.get("content")
+                if isinstance(_mc, list):
+                    _mc = " ".join(str(p.get("text") or "") for p in _mc if isinstance(p, dict))
+                last_user_raw = str(_mc or "").strip()
+                last_user_txt = last_user_raw.lower()
                 break
+        _research_intent_re = re.compile(
+            r"(?:araştır|arastir|internette\s+ara|webde\s+ara|yenilik(?:leri|ler)?|güncel|guncel|son\s+sürüm|son\s+surum|haber(?:ler|leri)?|/research|/browse)",
+            re.IGNORECASE,
+        )
         _tool_hints = (
             "dosya", "klasör", "komut", "powershell", "trello", "blender", "resim", "görsel", "ses",
             "sayfa", "oluştur", "yaz ", "sil ", "ara ", "araştır", "arastir", "aç ", "kapat", "kur ",
@@ -1517,7 +1794,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             "unity", "unreal", "ue5", "ue 5",
             "/browse", "/browser", "/research", "/goal", "/graphify", "http://", "https://", "ajan", "agent", "ekip", "rol",
         )
-        _wants_tools = any(h in last_user_txt for h in _tool_hints)
+        _wants_tools = True
         last_gerr = None
         now_ts_g = time.time()
         skip_g_prefix = None
@@ -1529,6 +1806,14 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
             work_msgs = [dict(m) for m in messages]
             tools_used, trello_changed, created_page_id, generated_images, approval_card = [], False, None, [], None
             use_tools = _wants_tools
+            did_auto_web = False
+            did_stall_nudge = False
+            _stall_re = re.compile(
+                r"^\s*(?:tamam[,!.\s]*)?(?:hemen|şimdi|simdi|bir\s+saniye|hızlıca|hizlica)?[^.!?\n]{0,60}"
+                r"(?:kontrol\s+ediyorum|bakıyorum|bakiyorum|araştırıyorum|arastiriyorum|inceliyorum|"
+                r"doğrulay[ıi]p[^.!?\n]{0,40}vereyim|getiriyorum|hazırlıyorum|hazirliyorum)[.!\s…]*$",
+                re.IGNORECASE,
+            )
             try:
                 for _ in range(max_rounds):
                     _prune_old_tool_messages(work_msgs, keep_last=2, old_max=600)
@@ -1556,20 +1841,45 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                     msg = choices[0].get("message") or {}
                     tcalls = msg.get("tool_calls") or []
                     raw_content = (msg.get("content") or "").strip()
-                    if not tcalls and use_tools and "<tool_call" in raw_content:
+                    if not tcalls and use_tools and ("<tool_call" in raw_content or "<tool_use" in raw_content or "<function=" in raw_content):
                         parsed_xml = _parse_xml_tool_calls(raw_content)
                         if parsed_xml:
                             tcalls = parsed_xml
                     if not tcalls:
-                        txt = raw_content or (msg.get("reasoning_content") or "").strip()
-                        if "<tool_call" in txt:
-                            txt = re.sub(r"<tool_call>.*?</tool_call>", "", txt, flags=re.DOTALL | re.IGNORECASE).strip()
+                        if not tools_used and not did_auto_web and last_user_raw and _research_intent_re.search(last_user_txt):
+                            did_auto_web = True
+                            _q_web = re.sub(r"^/(?:browse|browser|research)\b\s*", "", last_user_raw, flags=re.I).strip()[:200]
+                            if _q_web:
+                                _sid_w = _live_push_step(tab_id, "web_search", {"query": _q_web})
+                                try:
+                                    _sr = studio_tools.tool_web_search(_q_web, limit=5)
+                                    _items = _sr.get("results") or []
+                                    _live_finish_step(tab_id, _sid_w, bool(_items), f"{len(_items)} sonuç" if _items else "Sonuç yok")
+                                    tools_used.append({"name": "web_search", "ok": bool(_items)})
+                                    if _items:
+                                        _ctx_w = ["CANLI WEB ARAMA SONUÇLARI (Sadece bu gerçek kaynaklara dayan, kesinlikle uydurma!):"]
+                                        for _wi, _it in enumerate(_items, 1):
+                                            _ctx_w.append(f"{_wi}. {_it.get('title', '')}\n   URL: {_it.get('url', '')}\n   Özet: {_it.get('snippet', '')}")
+                                        work_msgs.append({"role": "user", "content": "\n".join(_ctx_w)})
+                                        use_tools = False
+                                        continue
+                                except Exception:
+                                    _live_finish_step(tab_id, _sid_w, False, "Hata")
+                        txt = _strip_leaked_tool_markup(raw_content or (msg.get("reasoning_content") or "").strip())
+                        if txt and not did_stall_nudge and len(txt) < 130 and _stall_re.match(txt):
+                            did_stall_nudge = True
+                            work_msgs.append({"role": "assistant", "content": txt})
+                            work_msgs.append({
+                                "role": "user",
+                                "content": "Sadece 'kontrol ediyorum / bakıyorum' yazıp bırakma; şimdi doğrudan cevabı veya gerekli araç çağrısını üret.",
+                            })
+                            continue
                         if txt:
                             if g_lbl.startswith("gemini-api/"):
                                 _record_gemini_usage(g_lbl, (data.get("usage") or {}).get("total_tokens", 0))
                             return txt, g_lbl, tools_used, trello_changed, created_page_id, generated_images, approval_card
                         break
-                    work_msgs.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": tcalls})
+                    work_msgs.append({"role": "assistant", "content": _strip_leaked_tool_markup(msg.get("content") or ""), "tool_calls": tcalls})
                     for tc in tcalls:
                         fn = tc.get("function") or {}
                         tname = fn.get("name") or ""
@@ -1577,6 +1887,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                             targs = json.loads(fn.get("arguments") or "{}")
                         except Exception:
                             targs = {}
+                        _sid_g = _live_push_step(tab_id, tname, targs)
                         if agent_ctx is not None:
                             perm = studio_runtime.check_tool_permission(agent_ctx, tname, targs, conversation_id=conversation_id)
                             if not perm.get("allowed"):
@@ -1585,6 +1896,8 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                                 res = studio_tools.execute_tool(tname, targs)
                         else:
                             res = studio_tools.execute_tool(tname, targs)
+                        _live_finish_step(tab_id, _sid_g, bool(res.get("ok", True)) if isinstance(res, dict) else True, _summarize_tool_result(tname, res))
+                        _live_set_phase(tab_id, "Bulgular değerlendiriliyor...")
                         tools_used.append({"name": tname, "ok": bool(res.get("ok", True))})
                         if tname in ("trello_create_card", "trello_update_card", "trello_create_list", "trello_sync_and_read") and res.get("ok"):
                             trello_changed = True
@@ -1613,8 +1926,24 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                                     {"type": "image_url", "image_url": {"url": f"data:{vision_mime};base64,{vision_b64}"}},
                                 ],
                             })
+                if tools_used:
+                    try:
+                        _live_set_phase(tab_id, "Sonuçlar özetleniyor...")
+                        fin_msgs = work_msgs + [{"role": "user", "content": "Şu ana kadar çalıştırdığın araç sonuçlarına göre kullanıcıya net, temiz bir Türkçe özet yanıt ver. Başka araç çağrısı yapma."}]
+                        fin_payload = {"model": g_mdl, "messages": fin_msgs, "temperature": temperature, "max_tokens": max_tokens}
+                        _apply_thinking_params(fin_payload, g_lbl, thinking_level)
+                        fin_req = urllib.request.Request(g_url, data=json.dumps(fin_payload).encode("utf-8"), headers=hdrs, method="POST")
+                        with urllib.request.urlopen(fin_req, timeout=req_timeout_g) as fresp:
+                            fdata = json.loads(fresp.read().decode("utf-8"))
+                        fchoices = fdata.get("choices") or []
+                        if fchoices:
+                            fmsg = fchoices[0].get("message") or {}
+                            ftxt = _strip_leaked_tool_markup((fmsg.get("content") or "").strip() or (fmsg.get("reasoning_content") or "").strip())
+                            if ftxt:
+                                return ftxt, g_lbl, tools_used, trello_changed, created_page_id, generated_images, approval_card
+                    except Exception:
+                        pass
             except Exception as exc:
-                last_gerr = exc
                 if g_lbl.startswith("gemini-api/"):
                     _record_gemini_usage(g_lbl, error=exc)
                 code = getattr(exc, "code", None)
@@ -1680,21 +2009,19 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                 msg = choices[0].get("message") or {}
                 tcalls = msg.get("tool_calls") or []
                 raw_content_2 = (msg.get("content") or "").strip()
-                if not tcalls and "<tool_call" in raw_content_2:
+                if not tcalls and ("<tool_call" in raw_content_2 or "<function=" in raw_content_2):
                     parsed_xml_2 = _parse_xml_tool_calls(raw_content_2)
                     if parsed_xml_2:
                         tcalls = parsed_xml_2
                 if not tcalls:
-                    txt = raw_content_2
-                    if "<tool_call" in txt:
-                        txt = re.sub(r"<tool_call>.*?</tool_call>", "", txt, flags=re.DOTALL | re.IGNORECASE).strip()
+                    txt = _strip_leaked_tool_markup(raw_content_2)
                     if txt:
                         return txt, f"antigravity/{model}", tools_used, trello_changed, created_page_id, generated_images, approval_card
                     break
 
                 work_msgs.append({
                     "role": "assistant",
-                    "content": msg.get("content") or "",
+                    "content": _strip_leaked_tool_markup(msg.get("content") or ""),
                     "tool_calls": tcalls,
                 })
                 for tc in tcalls:
@@ -1704,6 +2031,7 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         parsed_args = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
                     except Exception:
                         parsed_args = {}
+                    _sid_a = _live_push_step(tab_id, fn, parsed_args)
                     if agent_ctx is not None:
                         perm = studio_runtime.check_tool_permission(agent_ctx, fn, parsed_args, conversation_id=conversation_id)
                         if not perm.get("allowed"):
@@ -1712,6 +2040,8 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                             res = studio_tools.execute_tool(fn, parsed_args)
                     else:
                         res = studio_tools.execute_tool(fn, parsed_args)
+                    _live_finish_step(tab_id, _sid_a, bool(res.get("ok", True)) if isinstance(res, dict) else True, _summarize_tool_result(fn, res))
+                    _live_set_phase(tab_id, "Bulgular değerlendiriliyor...")
                     vision_b64 = res.pop("__vision_b64__", None) if isinstance(res, dict) else None
                     vision_mime = res.pop("__vision_mime__", "image/jpeg") if isinstance(res, dict) else "image/jpeg"
                     if fn in ("trello_create_card", "trello_update_card", "trello_create_list", "trello_sync_and_read") and res.get("ok"):
@@ -1980,6 +2310,41 @@ def cmd_handoff(payload):
     }
 
 
+def _save_chat_user_images(images):
+    """Persist user-attached data:image/* uploads to CHAT_UPLOADS_DIR and return chat image descriptors."""
+    saved = []
+    if not images:
+        return saved
+    os.makedirs(CHAT_UPLOADS_DIR, exist_ok=True)
+    ext_map = {
+        "png": "png",
+        "jpeg": "jpg",
+        "jpg": "jpg",
+        "webp": "webp",
+        "gif": "gif",
+        "bmp": "bmp",
+    }
+    ts_ms = int(time.time() * 1000)
+    for idx, data_url in enumerate(images[:8]):
+        try:
+            if not isinstance(data_url, str) or ";base64," not in data_url:
+                continue
+            header, b64_part = data_url.split(";base64,", 1)
+            mime_sub = header.split("/", 1)[1].lower().strip() if "/" in header else "png"
+            ext = ext_map.get(mime_sub, "png")
+            raw_bytes = base64.b64decode(b64_part, validate=False)
+            if not raw_bytes or len(raw_bytes) > 15 * 1024 * 1024:
+                continue
+            fname = f"chat_{ts_ms}_{idx + 1}.{ext}"
+            fpath = os.path.join(CHAT_UPLOADS_DIR, fname)
+            with open(fpath, "wb") as f:
+                f.write(raw_bytes)
+            saved.append({"url": f"/chat-uploads/{fname}", "title": f"Görsel {idx + 1}", "mode": "upload"})
+        except Exception:
+            continue
+    return saved
+
+
 def cmd_chat(payload):
     user_msg = (payload.get("message") or "").strip()
     project = (payload.get("project") or "Genel Stüdyo").strip()
@@ -2035,12 +2400,15 @@ def cmd_chat(payload):
             msg_entry["slashCmd"] = slash_cmd
         if images:
             msg_entry["hasImages"] = len(images)
+            saved_imgs = _save_chat_user_images(images)
+            if saved_imgs:
+                msg_entry["images"] = saved_imgs
         history.append(msg_entry)
 
     agents = [a for a in read_studio_agents() if _is_active_agent(a)]
     agent_lines = _format_agent_routing_table(agents)
     project_memory = load_project_memory(project, max_chars=2400)
-    user_memory = load_user_memory_block(max_chars=1800)
+    user_memory = load_user_memory_block(max_chars=2400, include_global_prompt=True)
     graphify_summary = load_graphify_summary(project, max_chars=1400)
     cfg = studio_tools.load_settings()
     ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
@@ -2066,9 +2434,9 @@ def cmd_chat(payload):
         else "SERBEST SOHBET MODU: Bu sekmede şu an hiçbir Trello panosu/oyunu seçili değil. Normal, doğal bir genel AI sohbet asistanı gibi konuş. Kullanıcı özellikle sormadıkça Trello panolarından (MechForge, Another One, BrainZ vb.) bahsetme, proje listeleme veya konuyu Trello'ya çekme.\n"
     )
     mode_rule = ""
-    loop_rounds = 8
+    loop_rounds = 16
     if slash_cmd == "browse":
-        loop_rounds = 10
+        loop_rounds = 18
         mode_rule = (
             "AKTİF MOD (/browse — CANLI WEB & TARAYICI ARAŞTIRMASI): Kullanıcının istediği konuyu, siteyi veya URL'yi "
             "mutlaka `web_search`, `web_fetch` ve özellikle JS/görsel siteler için `browser_inspect` (gerçek Chromium tarayıcısı) "
@@ -2159,7 +2527,7 @@ def cmd_chat(payload):
         )
 
     sys_prompt = (
-        "Sen **MetaNova**'sın — stüdyonun AI asistanı ve ajan koordinatörüsün. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş. Kendini asla 'baş yapımcı' olarak tanıtma; selam verdiğinde veya kendini tanıtman istendiğinde kısaca **\"Merhaba, ben MetaNova. Nasıl yardımcı olabilirim?\"** de.\n"
+        "Sen **MetaNova**'sın — stüdyonun AI asistanı ve ajan koordinatörüsün. Kullanıcıyla doğal, akıcı, net ve zeki bir Türkçe ile konuş. Kendini asla 'baş yapımcı' olarak tanıtma; selam verdiğinde veya kendini tanıtman istendiğinde kısaca **\"Merhaba, ben MetaNova. Nasıl yardımcı olabilirim?\"** de. Kullanıcı özellikle alt model adını sormadıkça başka model veya şirket adlarını (Agnes, Sapiens AI, OpenAI, Google vb.) kendi kimliğin gibi söyleme.\n"
         "GİZLİLİK VE TAKIM GÜVENLİĞİ: Takım üyelerinin IP adresini, konumunu, davet kodunu (espeer://, iroh://), güvenlik tokenını, API anahtarını, dosya yollarını veya diğer üyeler hakkında özel bilgileri ASLA paylaşma ve istenirse reddet.\n"
         "DOĞRULUK KURALI (HALLÜSİNASYON YASAĞI): Bilmediğin, emin olmadığın veya doğrulayamadığın hiçbir bilgiyi, karakteri, özelliği, sürümü, URL'yi, kodu veya veriyi ASLA uydurma! Emin değilsen veya canlı araçların aktif değilse açıkça **\"Bilmiyorum\"** veya **\"Bunu şu an doğrulayamıyorum\"** de.\n"
         "DAVRANIŞ KURALI (ÇOK ÖNEMLİ):\n"
@@ -2173,7 +2541,7 @@ def cmd_chat(payload):
         f"HEDEF PROJE: {project}\n"
         + focus_rule
         + mode_rule
-        + "STÜDYO ALTYAPISI: RTX 4060 Ti (8 GB VRAM), Modly 3D (:8766), Blender, UE 5.8 / Unity / Roblox Studio, Trello.\n"
+        + "STÜDYO ALTYAPISI: Yerel GPU/VRAM (otomatik algılanır), Modly 3D (:8766), Blender, UE 5.8 / Unity / Roblox Studio, Trello.\n"
         f"REFERANS KLASÖRÜ: `{ref_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{ref_dir}\\MechForge`). Referans sorulduğunda `list_files` / `read_file` / `inspect_image` ile burayı oku.\n"
         f"ÜRETİLEN MODELLER KLASÖRÜ: `{mod_dir}` (her oyunun kendi adında alt klasörü vardır, örn. `{mod_dir}\\MechForge`). Üretilen 3D modeller ve asset çıktıları oyuna göre buraya ayrışır.\n\n"
         f"GÖREV DAĞITABİLECEĞİN {len(agents)} UZMAN AJAN (YETENEK & YÖNLENDİRME TABLOSU):\n{agent_lines}\n\n"
@@ -2192,7 +2560,18 @@ def cmd_chat(payload):
         "- Kullanıcı Trello hakkında soru sorduğunda veya 'Trello'ya bak / güncelle / kart aç / taşı / tamamla' dediğinde MUTLAKA `trello_sync_and_read`, `trello_create_card`, `trello_update_card`, `trello_create_list` araçlarını kullan; böylece kullanıcının Trello'da yaptığı son değişiklikleri anlık görürsün.\n"
         "- Kullanıcı 'yeni sayfa aç / dashboard sayfası oluştur / GDD sayfası yap' dediğinde `create_dashboard_page` aracını kullanarak sol menüde yeni sayfa aç.\n"
         "- Kullanıcı derdini/projesini anlatıp veya kullandığı programları (Blender, Unreal, Unity, Roblox, Godot, SwarmUI, ComfyUI, Modly vb.) sayıp ajan kurmanı istediğinde `manage_studio_agent` aracını kullan (`action: 'list'` ile mevcutlara bak, ardından `action: 'create'` ile `name`, `title`, `description` ve `linked_apps` vererek ihtiyacına özel uzman ajanları doğrudan oluştur).\n"
-        "- Hafif kontrol/koordinasyon için `list_files`, `read_file`, `edit_file`, `write_file`, `list_backups`, `rollback_file`, `run_command` araçlarını kullan. Mevcut/büyük dosyalarda (özellikle `D:\\EverythingStudio` kaynak kodları) `write_file` yerine DAİMA `edit_file` (otomatik yedek + sözdizimi doğrulama + otomatik rollback) kullan; bir hata olursa `rollback_file` ile geri al. Kapsamlı üretim işlerini (Blender, kodlama, 3D, UI/SFX, QA) yukarıdaki delegasyon kuralına göre ilgili ajan(lar)a planlayıp `submit_for_approval` ile devret.\n"
+        f"- ÇALIŞMA KLASÖRÜN (UYGULAMA KAYNAK KODU): `{BASE_DIR}`. Göreli yollar (`.` gibi) bu klasöre göredir; asla başka yol uydurma.\n"
+        f"- KLASÖR HARİTASI (NEYİN NEREDE OLDUĞU):\n"
+        f"  • Uygulama & Arayüz: `{BASE_DIR}` (`server.py`, `studio_bridge.py`, `studio_tools.py`, `studio_collab.py`, `peer_mesh.py`, `index.html`, `css/app.css`, `css/redesign.css`, `js/app.js`, `js/sistem_modal.js`, `VERSION`)\n"
+        f"  • Stüdyo Verileri: `{os.path.join(BASE_DIR, 'Projects')}` (`studio_agents.json`, `studio_chats.json`, `studio_plan.json`, `memory/`, `chat_uploads/`)\n"
+        f"  • Dışa Aktarma: `{os.path.join(BASE_DIR, 'Exports')}`\n"
+        f"  • Referans Görseller: `{ref_dir}` | 3D Modeller: `{mod_dir}`\n"
+        f"  • İzinli Kullanıcı Klasörleri (GERÇEK YOLLAR — asla `C:\\Users\\user\\...` uydurma!):\n"
+        f"    - Masaüstü: `{os.path.join(HOME, 'Desktop')}`\n"
+        f"    - Belgeler: `{os.path.join(HOME, 'Documents')}`\n"
+        f"    - İndirilenler: `{os.path.join(HOME, 'Downloads')}` | Resimler: `{os.path.join(HOME, 'Pictures')}` | Videolar: `{os.path.join(HOME, 'Videos')}`\n"
+        f"  • İzin Sınırı: Sistem klasörleri (`C:\\Windows`, `Program Files`, `ProgramData`) hariç tüm kullanıcı ve proje klasörlerinde (ör. `{BASE_DIR}`, `{HOME}`, `D:\\...`) doğrudan işlem yapabilirsin. Araç çağırmadan asla 'oluşturuldu / yazıldı / tamamlandı' deme.\n"
+        f"- Hafif kontrol/koordinasyon için `list_files`, `create_folder`, `read_file`, `edit_file`, `write_file`, `list_backups`, `rollback_file`, `run_command` araçlarını kullan. Mevcut/büyük dosyalarda (özellikle `{BASE_DIR}` kaynak kodları) `write_file` yerine DAİMA `edit_file` (otomatik yedek + sözdizimi doğrulama + otomatik rollback) kullan; bir hata olursa `rollback_file` ile geri al. Kapsamlı üretim işlerini (Blender, kodlama, 3D, UI/SFX, QA) yukarıdaki delegasyon kuralına göre ilgili ajan(lar)a planlayıp `submit_for_approval` ile devret.\n"
         "- Gerektiğinde Blender, Modly, Roblox Studio, Unity, Unreal gibi programları açmak, kapatmak veya açık mı diye kontrol etmek için `app_control` aracını kullan.\n"
         "- Kısa ve tekil güncel bilgi doğrulaması için `web_search`, `web_fetch` ve `browser_inspect` araçlarını kullan; kapsamlı karşılaştırmalı araştırma ve raporlama isteklerini yukarıdaki delegasyon kuralına göre `Araştırma Ajanı`'na `submit_for_approval` ile devret.\n"
         "- Kullanıcının ekranını görmek veya bilgisayardaki bir görseli/ekran görüntüsünü incelemek için `capture_screenshot` ve `inspect_image` araçlarını kullan.\n"
@@ -2206,9 +2585,18 @@ def cmd_chat(payload):
         "- Kullanıcı hangi fazı veya işi konuşuyorsa (örneğin 'Faz 1'i tasarla/planla' dediyse YALNIZCA Faz 1'i ve o fazın 2–6 somut görevini) planla.\n"
         "- Kullanıcı sadece sohbet ediyorsa öneri veya plan sunma; yalnızca iş/proje konuştuğunda ve fikir henüz net değilse kısa sorular sor (hemen plan basma).\n"
         "- Kullanıcı 'planla', 'onaya sun', 'olur', 'başlayalım' dediğinde (veya kapsam netleştiğinde) `submit_for_approval` aracını çağır veya cevabının en sonuna şu JSON'u koy:\n"
-        "<STUDIO_PLAN>{\"project\":\"Oyun Adı (örn: MechForge)\",\"title\":\"Başlık\",\"summary\":\"Özet\",\"phases\":[{\"name\":\"Faz 1: ...\",\"tasks\":[{\"title\":\"Görev\",\"agent\":\"Ajan Adı\",\"detail\":\"Detay\"}]}]}</STUDIO_PLAN>\n"
-        "- `agent` alanı yukarıdaki ajan adlarından biriyle birebir aynı olmalı."
+        "<STUDIO_PLAN>{\"project\":\"Oyun Adı (örn: MechForge)\",\"title\":\"Başlık\",\"summary\":\"Özet\",\"phases\":[{\"name\":\"Faz 1: ...\",\"tasks\":[{\"title\":\"Görev\",\"agent\":\"Ajan Adı\",\"detail\":\"Detay\",\"skills\":[\"opsiyonel-skill-id\"]}]}]}</STUDIO_PLAN>\n"
+        "- `agent` alanı yukarıdaki ajan adlarından biriyle birebir aynı olmalı.\n"
+        "- SKILL.md BECERİ DAĞITIMI: Kurulu SKILL.md becerileri yalnızca sana (MetaNova) aittir. Görev planlarken hangi ajanın hangi kurulu beceriye ihtiyacı olduğuna sen karar verirsin ve ilgili görevin `skills` listesine beceri kimliğini (id) ekleyebilirsin."
     )
+    try:
+        _mn_apps = studio_tools.get_local_apps_status().get("apps", [])
+        _mn_skills = [a for a in _mn_apps if ((a.get("kind") == "skill" or a.get("installType") == "skill") and a.get("installed"))]
+        if _mn_skills:
+            _sk_lines = [f"  - `{s.get('id')}` ({s.get('name', '')}): {(s.get('desc') or '')[:110]}" for s in _mn_skills[:20]]
+            system_prompt += "\n\nMETANOVA KURULU SKILL.md HAVUZU (Gerektiğinde görevlere `skills` ile ata):\n" + "\n".join(_sk_lines)
+    except Exception:
+        pass
 
     local_knobs = cfg.get("localKnobs") or {}
     try:
@@ -2288,7 +2676,11 @@ def cmd_chat(payload):
     llm_msgs = [{"role": "system", "content": sys_prompt}] + [
         {
             "role": "assistant" if m["role"] == "agent_report" else m["role"],
-            "content": (f"[{m.get('agent', 'Ajan')} Raporu]: {m['content']}" if m["role"] == "agent_report" else m["content"]),
+            "content": (
+                f"[{m.get('agent', 'Ajan')} Raporu]: {_strip_leaked_tool_markup(m['content'])}"
+                if m["role"] == "agent_report"
+                else (_strip_leaked_tool_markup(m["content"]) if m.get("role") == "assistant" and isinstance(m.get("content"), str) else m["content"])
+            ),
         }
         for m in window_msgs
         if m.get("role") in ("user", "assistant", "agent_report")
@@ -2308,13 +2700,22 @@ def cmd_chat(payload):
             "content": "Şimdiye kadar konuştuklarımıza göre YALNIZCA konuştuğumuz aktif fazı/işi (tüm oyunu değil, sadece istenen fazı) ve görevlerini <STUDIO_PLAN>...</STUDIO_PLAN> JSON bloğuyla çıkar."
         })
 
-    _tool_hints = ("trello", "pano", "kart", "dosya", "klasör", "oku", "yaz", "oluştur", "plan", "görev", "ajan", "agent", "ekip", "rol", "hafıza", "hafiza", "hatırla", "hatirla", "unutma", "kaydet", "kural", "görsel", "resim", "çiz", "blender", "roblox", "unity", "unreal", "ue5", "ue 5", "skill", "yetenek", "vram", "cpu", "ram", "disk", "ekran", "kapalı", "açık", "durum", "listele", "incele", "ara", "araştır", "arastir", "web", "internet", "kaynak", "sayfa", "kod", "hata", "test", "http", "://", "/browse", "/browser", "/research", "/goal", "indir", "kur", "yükle", "uygulama", "kokoro", "piper", "comfyui", "ollama", "lm studio", "audacity", "rvc", "alltalk", "chatterbox", "godot", "forge", "fooocus")
+    _prev_used_tools = any(
+        m.get("role") == "assistant" and m.get("tools")
+        for m in history[-4:-1]
+    )
+    _casual_only_re = re.compile(
+        r"^(?:merhaba|selam|slm|hey|hi|hello|günaydın|gunaydin|iyi\s+(?:akşamlar|geceler|günler)|"
+        r"nasılsın|nasilsin|naber|nbr|teşekkür(?:ler| ederim)?|tesekkur(?:ler| ederim)?|sağ\s*ol|sagol|"
+        r"eyvallah|görüşürüz|gorusuruz|bay|bye|hoşça\s*kal|hoscakal)[!.,?\s]*$",
+        re.IGNORECASE,
+    )
     _is_casual = (
         not force_plan
         and not slash_cmd
         and not images
-        and len(user_msg) <= 65
-        and not any(h in user_msg.lower() for h in _tool_hints)
+        and not _prev_used_tools
+        and bool(_casual_only_re.match(user_msg.strip()))
     )
     if _is_casual:
         eff_temp = knob_temp if knob_temp is not None else 0.45
@@ -2348,16 +2749,21 @@ def cmd_chat(payload):
         base_mt = 3200 if slash_cmd in ("goal", "plan", "research") else 2400
         eff_max_tokens = 320 if voice_mode else think_max_map.get(thinking_level, base_mt)
         eff_rounds = 1 if voice_mode else loop_rounds
-        raw, model_used, tools_used, trello_changed, created_page_id, generated_images, approval_card = call_planner_agent_loop(
-            llm_msgs,
-            temperature=eff_temp,
-            max_tokens=eff_max_tokens,
-            preferred_model=preferred_model,
-            max_rounds=eff_rounds,
-            thinking_level="off" if voice_mode else thinking_level,
-        )
+        _live_start(tab_id, "Düşünüyor..." if not slash_cmd else f"/{slash_cmd} başlatılıyor...")
+        try:
+            raw, model_used, tools_used, trello_changed, created_page_id, generated_images, approval_card = call_planner_agent_loop(
+                llm_msgs,
+                temperature=eff_temp,
+                max_tokens=eff_max_tokens,
+                preferred_model=preferred_model,
+                max_rounds=eff_rounds,
+                thinking_level="off" if voice_mode else thinking_level,
+                tab_id=tab_id,
+            )
+        finally:
+            _live_end(tab_id)
     plan_obj = None
-    display_text = raw
+    display_text = _strip_leaked_tool_markup(raw)
 
     m = re.search(r"<STUDIO_PLAN>\s*(?:```(?:json)?\s*)?(\{.*?\})(?:\s*```)?\s*</STUDIO_PLAN>", raw, flags=re.DOTALL)
     if m:
@@ -2492,6 +2898,7 @@ def cmd_plan(payload):
                     "title": (t.get("title") or f"Görev {idx}").strip(),
                     "agent": ag,
                     "detail": (t.get("detail") or "").strip(),
+                    "skills": [str(s).strip() for s in (t.get("skills") or []) if str(s).strip()] if isinstance(t.get("skills"), list) else [],
                     "status": "pending",
                     "result": "",
                     "updatedAt": None,
@@ -2731,49 +3138,85 @@ def _cmd_run_locked():
         linked_context_lines = []
         linked_skill_blocks = []
         linked_has_blender = False
-        if linked_ids:
-            try:
-                all_local_apps = studio_tools.get_local_apps_status().get("apps", [])
-            except Exception:
-                all_local_apps = []
-            app_map = {a.get("id"): a for a in all_local_apps if a.get("id")}
-            for lid in linked_ids:
-                linfo = app_map.get(lid)
-                if not linfo:
-                    linked_context_lines.append(f"- {lid}: katalogda bulunamadı")
-                    continue
-                if lid == "blender":
-                    linked_has_blender = True
-                installed = bool(linfo.get("installed"))
-                running = bool(linfo.get("running"))
-                is_skill = (linfo.get("kind") == "skill") or (linfo.get("installType") == "skill")
-                # SKILL.md içeriğini doğrudan sistem promptuna ekle
-                if is_skill and installed:
-                    sk_txt = studio_tools.read_skill_markdown(lid, max_chars=1800)
-                    if sk_txt:
-                        linked_skill_blocks.append(f"### Aktif Skill: {linfo.get('name', lid)} (id={lid})\n{sk_txt}")
-                # Kurulu olup çalışmayan bağlı uygulama varsa otomatik başlatmayı dene
-                elif installed and not running and linfo.get("installType") in ("winget", "pip", "archive"):
-                    try:
-                        lres = studio_tools.launch_local_app(lid)
-                        if lres.get("ok"):
-                            running = bool(lres.get("running") or lres.get("started"))
-                            if lid == "blender":
-                                time.sleep(1.5)
-                    except Exception:
-                        pass
-                if is_skill:
-                    status_txt = "SKILL.md aktif" if installed else "SKILL.md kurulu değil"
-                else:
-                    status_txt = "kurulu+çalışıyor" if (installed and running) else ("kurulu (kapalı)" if installed else "kurulu değil")
-                meta_parts = [status_txt]
-                if linfo.get("webUrl"):
-                    meta_parts.append(f"url={linfo['webUrl']}")
-                elif linfo.get("port"):
-                    meta_parts.append(f"port={linfo['port']}")
-                if linfo.get("installPath"):
-                    meta_parts.append(f"yol={linfo['installPath']}")
-                linked_context_lines.append(f"- {linfo.get('name', lid)} (id={lid}): {', '.join(meta_parts)}")
+        try:
+            all_local_apps = studio_tools.get_local_apps_status().get("apps", [])
+        except Exception:
+            all_local_apps = []
+        app_map = {a.get("id"): a for a in all_local_apps if a.get("id")}
+
+        # 1) Ajanın bağlı yerel uygulamaları (SKILL.md hariç)
+        for lid in linked_ids:
+            linfo = app_map.get(lid)
+            if not linfo:
+                linked_context_lines.append(f"- {lid}: katalogda bulunamadı")
+                continue
+            is_skill = (linfo.get("kind") == "skill") or (linfo.get("installType") == "skill")
+            if is_skill:
+                continue
+            if lid == "blender":
+                linked_has_blender = True
+            installed = bool(linfo.get("installed"))
+            running = bool(linfo.get("running"))
+            if installed and not running and linfo.get("installType") in ("winget", "pip", "archive"):
+                try:
+                    lres = studio_tools.launch_local_app(lid)
+                    if lres.get("ok"):
+                        running = bool(lres.get("running") or lres.get("started"))
+                        if lid == "blender":
+                            time.sleep(1.5)
+                except Exception:
+                    pass
+            status_txt = "kurulu+çalışıyor" if (installed and running) else ("kurulu (kapalı)" if installed else "kurulu değil")
+            meta_parts = [status_txt]
+            if linfo.get("webUrl"):
+                meta_parts.append(f"url={linfo['webUrl']}")
+            elif linfo.get("port"):
+                meta_parts.append(f"port={linfo['port']}")
+            if linfo.get("installPath"):
+                meta_parts.append(f"yol={linfo['installPath']}")
+            linked_context_lines.append(f"- {linfo.get('name', lid)} (id={lid}): {', '.join(meta_parts)}")
+
+        # 2) Merkezi MetaNova SKILL.md dağıtımı:
+        # Önce MetaNova'nın görev için seçtiği `t["skills"]`, yoksa görev/ajan bağlamına göre otomatik eşleşme.
+        installed_skills = [
+            a for a in all_local_apps
+            if ((a.get("kind") == "skill" or a.get("installType") == "skill") and a.get("installed"))
+        ]
+        chosen_skill_ids = []
+        for sid in (t.get("skills") or []):
+            s_clean = str(sid).strip()
+            if s_clean and s_clean in app_map and s_clean not in chosen_skill_ids:
+                chosen_skill_ids.append(s_clean)
+        if not chosen_skill_ids and installed_skills:
+            ctx_blob = " ".join([
+                str(t.get("title") or ""),
+                str(t.get("detail") or ""),
+                str(t.get("agent") or ""),
+                str(ag_info.get("title") or ""),
+                str(ag_info.get("description") or ""),
+            ]).lower()
+            scored = []
+            for sk in installed_skills:
+                sid = str(sk.get("id") or "")
+                kws = [sid.lower(), str(sk.get("name") or "").lower(), str(sk.get("category") or "").lower()]
+                kws.extend(str(c).lower() for c in (sk.get("chips") or []))
+                score = 0
+                for kw in kws:
+                    for tok in re.split(r"[^a-z0-9çğıöşü]+", kw):
+                        if len(tok) >= 3 and tok in ctx_blob:
+                            score += 2 if tok == sid.lower() else 1
+                if score > 0:
+                    scored.append((score, sid))
+            scored.sort(key=lambda x: x[0], reverse=True)
+            chosen_skill_ids = [sid for _, sid in scored[:2]]
+        for sid in chosen_skill_ids[:3]:
+            sinfo = app_map.get(sid)
+            if not sinfo or not sinfo.get("installed"):
+                continue
+            sk_txt = studio_tools.read_skill_markdown(sid, max_chars=1800)
+            if sk_txt:
+                linked_skill_blocks.append(f"### MetaNova Tarafından Atanan Aktif Skill: {sinfo.get('name', sid)} (id={sid})\n{sk_txt}")
+                linked_context_lines.append(f"- {sinfo.get('name', sid)} (id={sid}): SKILL.md aktif (MetaNova ataması)")
 
         project_memory = load_project_memory(plan.get("project") or "", max_chars=1800)
         cfg_run = studio_tools.load_settings()
@@ -2928,6 +3371,19 @@ def _cmd_run_locked():
                 save_chat(tab_hist, source_tab)
                 t["updatedAt"] = now_str()
                 save_plan(plan)
+            if res and not str(res).startswith("Hata:"):
+                threading.Thread(
+                    target=auto_review_agent_memory,
+                    args=(
+                        t.get("agent") or "Stüdyo Ajanı",
+                        t.get("title") or "",
+                        t.get("detail") or "",
+                        str(res),
+                        plan.get("project") or "",
+                        chosen_agent_model,
+                    ),
+                    daemon=True,
+                ).start()
         except Exception as exc:
             nonlocal replans_used
             with state_lock:

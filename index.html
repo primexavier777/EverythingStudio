@@ -6,13 +6,18 @@
   <title>MetaNova</title>
   <link rel="icon" type="image/png" href="/extreme_logo.png?v=7" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="stylesheet" href="/css/app.css?v=80">
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css?v=101">
+  <link rel="stylesheet" href="/css/redesign.css?v=91">
   <script type="module" src="/js/vendor/model-viewer.min.js?v=1"></script>
 </head>
 <body>
   <div class="img-lightbox" id="imgLightbox" onclick="closeLightbox()">
-    <img id="imgLightboxSrc" alt="Önizleme">
-    <div id="imgLightboxCap" style="color:#F5F2ED;font-size:13px;font-weight:600"></div>
+    <button type="button" class="img-lightbox-close" onclick="event.stopPropagation();closeLightbox()" aria-label="Kapat">×</button>
+    <img id="imgLightboxSrc" alt="Önizleme" onclick="event.stopPropagation()">
+    <div id="imgLightboxCap" class="img-lightbox-cap"></div>
   </div>
   <div class="drag-edge"></div>
   <div class="glow glow-1"></div>
@@ -25,7 +30,7 @@
         <span class="side-brand">
           <img src="/extreme_logo.png?v=7" alt="MetaNova" style="width:24px;height:24px;object-fit:contain;flex-shrink:0">
           <span style="font-size:11.5px;font-weight:800;letter-spacing:.7px;color:#F5F2ED;white-space:nowrap">METANOVA</span>
-          <span class="app-ver-badge" id="sideVerBadge" style="font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.32);font-family:ui-monospace,Consolas,monospace;line-height:1.3">v1.0.29</span>
+          <span class="app-ver-badge" id="sideVerBadge" style="font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.32);font-family:ui-monospace,Consolas,monospace;line-height:1.3">v1.0.34</span>
         </span>
         <b id="sideToggleIcon">«</b>
       </button>
@@ -82,7 +87,7 @@
       <header class="topbar" id="appTopbar" ondblclick="onTopbarDblClick(event)">
         <div class="topbar-left">
           <h1 id="topbarTitle" style="font-size:13px;font-weight:800;letter-spacing:.6px;white-space:nowrap">METANOVA <span style="color:var(--cyan)">//</span> GÖREV MERKEZİ</h1>
-          <span class="app-ver-badge" id="appVerBadge" style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.34);font-family:ui-monospace,Consolas,monospace;line-height:1.25;white-space:nowrap">v1.0.29</span>
+          <span class="app-ver-badge" id="appVerBadge" style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.34);font-family:ui-monospace,Consolas,monospace;line-height:1.25;white-space:nowrap">v1.0.34</span>
           <span id="topbarSub" style="display:none !important"></span>
         </div>
         <div class="topbar-right">
@@ -108,21 +113,7 @@
         <canvas id="voiceAuraCanvas" aria-hidden="true"></canvas>
 
         <!-- Left Floating Vertical Dock (Moved persistent outside #chatView) -->
-
-        <!-- Right Floating Collapsible Drawer (Trello Boards, bottom-right) -->
-        <aside class="hud-right-drawer" id="hudRightDrawer" aria-label="Panolar">
-          <div class="hud-drawer-sec" id="hudSecBoards">
-            <button type="button" class="hud-drawer-sec-hdr" onclick="toggleHudSection('hudSecBoards')">
-              <span>Panolar</span>
-              <span id="hudBoardsCount">0</span>
-            </button>
-            <div class="hud-drawer-sec-body" id="hudBoardsList"></div>
-          </div>
-          <button type="button" class="hud-drawer-toggle" id="hudDrawerToggleBtn" onclick="toggleHudDrawer()">
-            <span>PANOLAR (<span id="hudBoardsCountLbl">0</span>)</span>
-            <span class="hud-drawer-chev" aria-hidden="true">⌃</span>
-          </button>
-        </aside>
+        <!-- Trello Boards moved into top bar next to BELLEK -->
 
         <div class="chat-stage">
           <div id="voiceCaptionBox" class="voice-caption-box" aria-live="polite" onclick="if(isVoiceSpeaking){stopMetaNovaSpeech();}">
@@ -216,13 +207,13 @@
           <div class="hud-dock-sep"></div>
           <span id="compactBadge" style="display:none;font-size:10.5px;color:#FBBF24;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.22);padding:2px 8px;border-radius:999px;white-space:nowrap"></span>
           <button class="btn-ghost" id="btnCompactChat" onclick="compactChat()" title="Eski mesajları silmeden hafızada özetle">Compact</button>
-          <button class="btn-ghost" id="btnHandoffChat" onclick="handoffChat()" title="Mevcut sohbeti ve sesli notları özetleyip yeni sohbete geç (önceki sohbet silinir)">Durum</button>
+          <button class="btn-ghost" id="btnHandoffChat" onclick="handoffChat()" title="Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye geç (önceki sohbet silinir)">Sekme</button>
           <button class="btn-ghost" onclick="clearChat()">Temizle</button>
           <div class="hud-dock-sep"></div>
           <div class="hud-think-dial" id="hudThinkDial" onclick="cycleThinkingDial()" onwheel="wheelThinkingDial(event)" onmousedown="startThinkingDialDrag(event)" title="Düşünce Modu (tıkla, sürükle veya tekerlek çevir)">
             <div class="hud-think-knob-wrap" id="hudThinkKnobWrap"></div>
             <div class="hud-think-info">
-              <span class="hud-think-lbl">DÜŞÜNCE</span>
+              <span class="hud-think-lbl">Düşünce</span>
               <span class="hud-think-val" id="hudThinkVal">ORTA</span>
             </div>
           </div>
@@ -230,11 +221,35 @@
             <div class="hud-think-dial hud-voice-dial" id="hudVoiceBtn" onclick="onHudVoiceDialClick(event)" onwheel="wheelVoiceVolume(event)" onmousedown="startVoiceVolumeDrag(event)" title="Ses Düzeyi (sürükle / tekerlek: 0–100%, tıkla: ses ayarları)">
               <div class="hud-think-knob-wrap" id="hudVoiceKnobWrap"></div>
               <div class="hud-think-info">
-                <span class="hud-think-lbl hud-voice-lbl">SES</span>
+                <span class="hud-think-lbl hud-voice-lbl">Ses</span>
                 <span class="hud-think-val hud-voice-val" id="hudVoiceVal">%90</span>
               </div>
             </div>
             <div class="hud-voice-menu" id="hudVoiceMenu" onclick="event.stopPropagation()"></div>
+          </div>
+          <div class="hud-mem-wrap" id="hudAgentMemWrap">
+            <button type="button" class="hud-think-dial hud-mem-btn hud-agent-mem-btn on" id="hudAgentMemBtn" onclick="onHudAgentMemoryClick(event)" title="Ajan & Bellek (Kalıcı Prompt, Oto Öğrenme & Ortak Ajan Belleği)">
+              <div class="hud-think-info">
+                <span class="hud-think-lbl">Bellek</span>
+                <span class="hud-think-val hud-mem-val" id="hudAgentMemVal" style="display:none">0</span>
+              </div>
+            </button>
+            <div class="hud-mem-menu agent-wide" id="hudAgentMemMenu" onclick="event.stopPropagation()"></div>
+          </div>
+          <div class="hud-mem-wrap hud-boards-wrap" id="hudBoardsWrap">
+            <button type="button" class="hud-think-dial hud-boards-btn" id="hudDrawerToggleBtn" onclick="toggleHudDrawer(event)" title="Trello Panoları">
+              <div class="hud-think-info">
+                <span class="hud-think-lbl">Panolar</span>
+                <span id="hudBoardsCountLbl" style="display:none">0</span>
+              </div>
+            </button>
+            <div class="hud-mem-menu hud-boards-menu" id="hudBoardsMenu" onclick="event.stopPropagation()">
+              <div class="hud-mem-menu-hdr">
+                <span>Trello Panoları</span>
+                <span id="hudBoardsCount" style="font-family:Consolas,monospace;color:#F97316">0</span>
+              </div>
+              <div class="hud-drawer-sec-body" id="hudBoardsList"></div>
+            </div>
           </div>
           <button id="chatFreellmQuota" onclick="fetchUsageData(true)" title="FreeLLMAPI Aylık Toplam Kullanım (Yenilemek için tıkla)" style="display:none;align-items:center;gap:6px;cursor:pointer;white-space:nowrap"></button>
         </div>
@@ -266,7 +281,7 @@
               <div class="cp09-gauge-center">
                 <span class="cp09-gauge-lbl">GPU / VRAM</span>
                 <span class="cp09-gauge-val" id="cp09VramPct" style="color:#7DD3FC">0%</span>
-                <span class="cp09-gauge-sub" id="cp09VramGb">0 / 8 GB</span>
+                <span class="cp09-gauge-sub" id="cp09VramGb">— / — GB</span>
               </div>
             </div>
             <div class="cp09-gauge-box">
@@ -284,15 +299,15 @@
               <div class="cp09-gauge-center">
                 <span class="cp09-gauge-lbl">SYSTEM RAM</span>
                 <span class="cp09-gauge-val" id="cp09RamPct" style="color:#C4B5FD">0%</span>
-                <span class="cp09-gauge-sub" id="cp09RamGb">0 / 16 GB</span>
+                <span class="cp09-gauge-sub" id="cp09RamGb">— / — GB</span>
               </div>
             </div>
           </div>
           <div class="cp09-specs">
-            <div class="cp09-spec-row"><span>GPU Model</span><b>RTX 4060 Ti</b></div>
-            <div class="cp09-spec-row"><span>GPU Load</span><b id="cp09GpuLoad">%0</b></div>
-            <div class="cp09-spec-row"><span>VRAM Temp</span><b id="cp09GpuTemp">0°C</b></div>
-            <div class="cp09-spec-row"><span>Aktif Ajan</span><b id="cp09ActiveAg">0 / 8</b></div>
+            <div class="cp09-spec-row"><span>GPU Model</span><b id="cp09GpuName">Algılanıyor...</b></div>
+            <div class="cp09-spec-row"><span>GPU Load</span><b id="cp09GpuLoad">—</b></div>
+            <div class="cp09-spec-row"><span>GPU Temp</span><b id="cp09GpuTemp">—</b></div>
+            <div class="cp09-spec-row"><span>Aktif Ajan</span><b id="cp09ActiveAg">0 / 0</b></div>
           </div>
         </div>
 
@@ -300,7 +315,7 @@
         <div class="cp09-card cp09-sys-card">
           <div class="cp09-card-hdr">
             <span class="cp09-title">Sistem Kaynakları <span style="color:#7DD3FC;font-weight:700;text-transform:lowercase;letter-spacing:0">• canlı</span></span>
-            <span class="cp09-badge" id="cp09SysDiskBadge">D: Diski</span>
+            <span class="cp09-badge" id="cp09SysDiskBadge">Disk</span>
           </div>
           <div class="cp09-sys-grid" id="cp09SysGrid">
             <div class="cp09-sys-tile">
@@ -394,14 +409,14 @@
         </div>
         <div class="kpi-tile">
           <span class="kpi-lbl">RAM Kullanımı</span>
-          <span class="kpi-val" id="kpiRam" style="color:var(--violet)">0 / 16 GB</span>
+          <span class="kpi-val" id="kpiRam" style="color:var(--violet)">— / — GB</span>
           <span class="kpi-sub" id="kpiRamSub">%0 Kullanılıyor</span>
           <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiRamBar" style="width:0%;background:linear-gradient(90deg,var(--violet),var(--cyan))"></div></div>
         </div>
         <div class="kpi-tile">
           <span class="kpi-lbl">Stüdyo Donanım</span>
-          <span class="kpi-val">RTX 4060 Ti</span>
-          <span class="kpi-sub" id="kpiVramSub">8 GB VRAM • Canlı Telemetri</span>
+          <span class="kpi-val" id="kpiGpuName">Algılanıyor...</span>
+          <span class="kpi-sub" id="kpiVramSub">Canlı Telemetri</span>
           <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiVramBar" style="width:0%;background:linear-gradient(90deg,var(--cyan),var(--amber))"></div></div>
         </div>
       </section>
@@ -450,7 +465,7 @@
       <button type="button" class="hud-rail-btn ring-amber active" data-view="chat" onclick="switchView('chat')" data-tip="MetaNova" aria-label="MetaNova"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2" fill="currentColor" stroke="none"/></svg></button>
       <button type="button" class="hud-rail-btn ring-violet" data-view="overview" onclick="toggleHudPanel('overview')" data-tip="Görev Merkezi" aria-label="Görev Merkezi"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
       <button type="button" class="hud-rail-btn ring-emerald" data-view="vault" onclick="toggleHudPanel('vault')" data-tip="Üretim Kasası" aria-label="Üretim Kasası"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3.2 19.6 7.6 19.6 16.4 12 20.8 4.4 16.4 4.4 7.6 12 3.2"/></svg></button>
-      <button type="button" class="hud-rail-btn ring-sky" data-view="workspace" onclick="toggleHudPanel('workspace')" data-tip="Workspace CAD" aria-label="Workspace CAD"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg></button>
+      <button type="button" class="hud-rail-btn ring-sky" data-view="workspace" onclick="toggleHudPanel('workspace')" data-tip="Stüdyo Sunucusu" aria-label="Stüdyo Sunucusu"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4.5m0 0-5.2 4.1M12 12l5.2 4.1"/></svg></button>
       <div class="hud-rail-sep"></div>
       <button type="button" class="hud-rail-btn" onclick="openSettingsModal()" data-tip="Ayarlar" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </aside>
@@ -504,10 +519,10 @@
       <div class="m3d-foot">Sol tık sürükle: Döndür · Scroll: Yakınlaştır · Sağ tık sürükle: Kaydır · ESC: Kapat</div>
     </div>
   </div>
-  <script src="/js/app.js?v=80"></script>
-  <script src="/js/voice.js?v=80"></script>
+  <script src="/js/app.js?v=103"></script>
+  <script src="/js/voice.js?v=83"></script>
   <script src="/js/runtime.js?v=80"></script>
   <script src="/js/openbot_ext.js?v=80"></script>
-  <script src="/js/sistem_modal.js?v=81"></script>
+  <script src="/js/sistem_modal.js?v=88"></script>
 </body>
 </html>

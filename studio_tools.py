@@ -88,6 +88,9 @@ ALLOWED_ROOTS = (
     r"D:\AI Models",
     os.path.join(HOME, r"Documents"),
     os.path.join(HOME, r"Desktop"),
+    os.path.join(HOME, r"Downloads"),
+    os.path.join(HOME, r"Pictures"),
+    os.path.join(HOME, r"Videos"),
     os.path.join(HOME, r".gemini"),
 )
 SCREENSHOTS_DIR = os.path.join(PROJECTS_DIR, "screenshots")
@@ -290,26 +293,53 @@ def tool_delete_dashboard_page(page_id):
     return {"ok": True, "deleted": len(pages) != len(new_pages), "pages": new_pages}
 
 
+_BLOCKED_SYSTEM_PREFIXES = (
+    r"c:\windows",
+    r"c:\program files",
+    r"c:\program files (x86)",
+    r"c:\programdata",
+    r"c:\recovery",
+    r"c:\system volume information",
+    r"c:\$recycle.bin",
+    r"d:\$recycle.bin",
+    r"d:\system volume information",
+)
+
+
 def _check_path(path):
-    ap = os.path.abspath(path)
-    ap_low = ap.lower()
-    cfg = load_settings()
-    ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"
-    mod_dir = cfg.get("modelsDir") or r"D:\AI Models"
-    roots = list(ALLOWED_ROOTS) + [ref_dir, mod_dir]
-    allowed = False
-    for r in roots:
-        if not r:
-            continue
-        r_low = os.path.abspath(r).lower()
-        try:
-            if os.path.commonpath([ap_low, r_low]) == r_low:
-                allowed = True
+    raw_p = str(path or "").strip() or BASE_DIR
+    raw_norm = raw_p.replace("/", os.sep)
+    low_norm = raw_norm.lower()
+    _aliases = {
+        "desktop": os.path.join(HOME, "Desktop"),
+        "masaüstü": os.path.join(HOME, "Desktop"),
+        "masaustu": os.path.join(HOME, "Desktop"),
+        "documents": os.path.join(HOME, "Documents"),
+        "belgeler": os.path.join(HOME, "Documents"),
+        "downloads": os.path.join(HOME, "Downloads"),
+        "indirilenler": os.path.join(HOME, "Downloads"),
+        "pictures": os.path.join(HOME, "Pictures"),
+        "resimler": os.path.join(HOME, "Pictures"),
+        "videos": os.path.join(HOME, "Videos"),
+        "videolar": os.path.join(HOME, "Videos"),
+    }
+    if low_norm.startswith("~"):
+        raw_p = os.path.expanduser(raw_norm)
+    elif low_norm in _aliases:
+        raw_p = _aliases[low_norm]
+    else:
+        for _k, _v in _aliases.items():
+            if low_norm.startswith(_k + os.sep):
+                raw_p = os.path.join(_v, raw_norm[len(_k) + 1:])
                 break
+    ap = os.path.abspath(raw_p if os.path.isabs(raw_p) else os.path.join(BASE_DIR, raw_p))
+    ap_low = ap.lower()
+    for blk in _BLOCKED_SYSTEM_PREFIXES:
+        try:
+            if os.path.commonpath([ap_low, blk]) == blk:
+                raise RuntimeError(f"Güvenlik sınırı: sistem dizininde işlem yapılamaz ({ap}).")
         except ValueError:
             continue
-    if not allowed:
-        raise RuntimeError(f"Güvenlik sınırı: sadece izinli stüdyo klasörleri altında işlem yapılabilir ({ap}).")
     return ap
 
 
@@ -400,6 +430,13 @@ def _verify_file_syntax(ap):
         except Exception as e:
             return False, f"JSON hatası: {e}"
     return True, "Doğrulama gerekmiyor"
+
+
+def tool_create_folder(path):
+    ap = _check_path(path)
+    existed = os.path.isdir(ap)
+    os.makedirs(ap, exist_ok=True)
+    return {"ok": True, "path": ap, "created": not existed, "alreadyExisted": existed}
 
 
 def tool_write_file(path, content, append=False):
@@ -543,7 +580,7 @@ def tool_run_command(command):
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=20,
+        timeout=45,
     )
     return {
         "ok": res.returncode == 0,
@@ -1208,6 +1245,18 @@ STUDIO_TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
+            "name": "create_folder",
+            "description": "İzinli çalışma klasörleri altında yeni klasör (ve gerekirse üst klasörlerini) oluşturur. Göreli yollar MetaNova ana klasörüne (BASE_DIR) göre çözülür.",
+            "parameters": {
+                "type": "object",
+                "properties": {"path": {"type": "string", "description": "Oluşturulacak klasör yolu"}},
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "read_file",
             "description": "Belirtilen dosyanın satırlarını okur.",
             "parameters": {
@@ -1644,7 +1693,7 @@ LOCAL_APP_CATALOG = [
         "categoryLabel": "Görsel Üretim",
         "icon": "🐝",
         "badge": "Önerilen 4/4",
-        "desc": "Arkada ComfyUI gücü, önde sade arayüz. FLUX, Qwen-Image ve 4'lü grid üretimi için RTX 4060 Ti (8 GB) dostu.",
+        "desc": "Arkada ComfyUI gücü, önde sade arayüz. FLUX, Qwen-Image ve 4'lü grid üretimi için yerel GPU dostu.",
         "requirements": "6 GB+ NVIDIA VRAM · .NET 8 · Git",
         "chips": ["FLUX", "Qwen-Image", "Port :7801"],
         "port": 7801,
@@ -2909,7 +2958,53 @@ def tool_git_worktree(action="list", name="", repo_path=""):
 
 
 def execute_tool(name, args):
-    args = args or {}
+    args = dict(args) if isinstance(args, dict) else {}
+    raw_name = str(name or "").strip()
+    low_name = raw_name.lower()
+    if low_name == "computer_use" and isinstance(args.get("action"), str):
+        raw_name = args.pop("action").strip()
+        low_name = raw_name.lower()
+    _TOOL_ALIASES = {
+        "search": "web_search",
+        "search_web": "web_search",
+        "google_search": "web_search",
+        "internet_search": "web_search",
+        "duckduckgo_search": "web_search",
+        "fetch_url": "web_fetch",
+        "open_url": "web_fetch",
+        "read_url": "web_fetch",
+        "browser": "browser_inspect",
+        "open_browser": "browser_inspect",
+        "bash": "run_command",
+        "bash_tool": "run_command",
+        "shell": "run_command",
+        "powershell": "run_command",
+        "cmd": "run_command",
+        "exec": "run_command",
+        "mkdir": "create_folder",
+        "make_dir": "create_folder",
+        "create_dir": "create_folder",
+        "create_directory": "create_folder",
+        "ls": "list_files",
+        "list_dir": "list_files",
+        "read": "read_file",
+        "write": "write_file",
+    }
+    if low_name in _TOOL_ALIASES:
+        name = _TOOL_ALIASES[low_name]
+    elif low_name.endswith("__bash") or low_name.endswith("__shell"):
+        name = "run_command"
+    else:
+        name = raw_name
+    if name == "web_search" and "query" not in args and "q" in args:
+        args["query"] = args["q"]
+    if name == "run_command" and "command" not in args and "cmd" in args:
+        args["command"] = args["cmd"]
+    if name in ("read_file", "write_file", "edit_file", "list_files", "create_folder") and "path" not in args:
+        for alt_k in ("file_path", "filepath", "dir", "directory", "folder", "target_path"):
+            if alt_k in args:
+                args["path"] = args[alt_k]
+                break
     try:
         if name == "trello_sync_and_read":
             return tool_trello_sync_and_read(args.get("board"), args.get("query"))
@@ -2989,6 +3084,8 @@ def execute_tool(name, args):
             return tool_delete_dashboard_page(args["page_id"])
         if name == "list_files":
             return tool_list_files(args.get("path", BASE_DIR))
+        if name == "create_folder":
+            return tool_create_folder(args["path"])
         if name == "read_file":
             return tool_read_file(args["path"], args.get("start_line", 1), args.get("end_line", 160))
         if name == "write_file":

@@ -291,56 +291,63 @@ def _read_cpu_times():
     )
 
 
+_APP_NET_STATS = {"rx": 0, "tx": 0}
+_APP_NET_LOCK = threading.Lock()
+
+
+def _record_app_net(rx_bytes=0, tx_bytes=0):
+    with _APP_NET_LOCK:
+        if rx_bytes > 0:
+            _APP_NET_STATS["rx"] += int(rx_bytes)
+        if tx_bytes > 0:
+            _APP_NET_STATS["tx"] += int(tx_bytes)
+
+
 def _read_net_bytes():
-    import ctypes
-    from ctypes import wintypes
+    """Return ONLY MetaNova application network bytes (rx, tx), never system-wide PC traffic."""
+    with _APP_NET_LOCK:
+        return _APP_NET_STATS["rx"], _APP_NET_STATS["tx"]
 
-    class MIB_IFROW(ctypes.Structure):
-        _fields_ = [
-            ("wszName", wintypes.WCHAR * 256),
-            ("dwIndex", wintypes.DWORD),
-            ("dwType", wintypes.DWORD),
-            ("dwMtu", wintypes.DWORD),
-            ("dwSpeed", wintypes.DWORD),
-            ("dwPhysAddrLen", wintypes.DWORD),
-            ("bPhysAddr", ctypes.c_ubyte * 8),
-            ("dwAdminStatus", wintypes.DWORD),
-            ("dwOperStatus", wintypes.DWORD),
-            ("dwLastChange", wintypes.DWORD),
-            ("dwInOctets", wintypes.DWORD),
-            ("dwInUcastPkts", wintypes.DWORD),
-            ("dwInNUcastPkts", wintypes.DWORD),
-            ("dwInDiscards", wintypes.DWORD),
-            ("dwInErrors", wintypes.DWORD),
-            ("dwInUnknownProtos", wintypes.DWORD),
-            ("dwOutOctets", wintypes.DWORD),
-            ("dwOutUcastPkts", wintypes.DWORD),
-            ("dwOutNUcastPkts", wintypes.DWORD),
-            ("dwOutDiscards", wintypes.DWORD),
-            ("dwOutErrors", wintypes.DWORD),
-            ("dwOutQLen", wintypes.DWORD),
-            ("dwDescrLen", wintypes.DWORD),
-            ("bDescr", ctypes.c_ubyte * 256),
-        ]
 
-    size = wintypes.DWORD(0)
-    ctypes.windll.iphlpapi.GetIfTable(None, ctypes.byref(size), False)
-    if size.value <= 0:
-        return None
-    buf = ctypes.create_string_buffer(size.value)
-    if ctypes.windll.iphlpapi.GetIfTable(buf, ctypes.byref(size), False) != 0:
-        return None
-    num = wintypes.DWORD.from_buffer(buf, 0).value
-    row_size = ctypes.sizeof(MIB_IFROW)
-    rx = 0
-    tx = 0
-    for i in range(num):
-        row = MIB_IFROW.from_buffer(buf, 4 + i * row_size)
-        if row.dwType == 24:  # loopback
-            continue
-        rx += int(row.dwInOctets)
-        tx += int(row.dwOutOctets)
-    return rx, tx
+_GPU_CACHE = {"ts": 0.0, "name": "", "vram_total_gb": 0.0}
+
+
+def _clean_gpu_name(raw):
+    s = " ".join(str(raw or "").split())
+    for pfx in ("NVIDIA GeForce ", "AMD Radeon(TM) ", "AMD Radeon "):
+        if s.startswith(pfx) and len(s) > len(pfx) + 2:
+            return s[len(pfx):]
+    return s
+
+
+def _detect_fallback_gpu():
+    now = time.monotonic()
+    if _GPU_CACHE["ts"] > 0 and (now - _GPU_CACHE["ts"]) < 60.0:
+        return _GPU_CACHE["name"], _GPU_CACHE["vram_total_gb"]
+    name = ""
+    vram_gb = 0.0
+    try:
+        ps = "Get-CimInstance Win32_VideoController | Sort-Object AdapterRAM -Descending | Select-Object -First 1 Name,AdapterRAM | ConvertTo-Json -Compress"
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps],
+            creationflags=0x08000000,
+            timeout=3.0,
+            text=True,
+        ).strip()
+        if out:
+            obj = json.loads(out)
+            if isinstance(obj, list):
+                obj = obj[0] if obj else {}
+            name = _clean_gpu_name(obj.get("Name") or "")
+            raw_ram = float(obj.get("AdapterRAM") or 0)
+            if raw_ram > 0:
+                vram_gb = round(raw_ram / (1024 ** 3), 1)
+    except Exception:
+        pass
+    _GPU_CACHE["ts"] = now
+    _GPU_CACHE["name"] = name
+    _GPU_CACHE["vram_total_gb"] = vram_gb
+    return name, vram_gb
 
 
 def get_hardware_telemetry():
@@ -350,9 +357,10 @@ def get_hardware_telemetry():
     hw = {
         "cpuPct": round(_HW_PREV["cpu_pct"], 1),
         "cpuCores": os.cpu_count() or 0,
-        "ramUsedGb": 0.0, "ramTotalGb": 16.0, "ramPct": 0,
-        "vramUsedGb": 0.0, "vramTotalGb": 8.0, "vramPct": 0,
-        "gpuLoad": 0, "gpuTemp": 0,
+        "ramUsedGb": 0.0, "ramTotalGb": 0.0, "ramPct": 0,
+        "gpuName": "",
+        "vramUsedGb": 0.0, "vramTotalGb": 0.0, "vramPct": 0,
+        "gpuLoad": None, "gpuTemp": None,
         "diskDrive": app_drive,
         "diskUsedGb": 0.0, "diskFreeGb": 0.0, "diskTotalGb": 0.0, "diskPct": 0,
         "netDownKbps": round(_HW_PREV["net_down_kbps"], 1),
@@ -433,22 +441,33 @@ def get_hardware_telemetry():
         hw["diskPct"] = int(round((du.used / du.total) * 100)) if du.total else 0
     except Exception:
         pass
+    gpu_ok = False
     try:
         out = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"],
+            ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu", "--format=csv,noheader,nounits"],
             creationflags=0x08000000,
-            timeout=1.2,
+            timeout=1.5,
             text=True,
         ).strip().splitlines()[0]
-        parts = [float(x.strip()) for x in out.split(",")]
-        if len(parts) >= 4:
-            hw["gpuLoad"] = int(parts[0])
-            hw["vramUsedGb"] = round(parts[1] / 1024.0, 1)
-            hw["vramTotalGb"] = round(parts[2] / 1024.0, 1)
-            hw["vramPct"] = int(round((parts[1] / parts[2]) * 100)) if parts[2] else 0
-            hw["gpuTemp"] = int(parts[3])
+        parts = [x.strip() for x in out.split(",")]
+        if len(parts) >= 5:
+            hw["gpuName"] = _clean_gpu_name(parts[0])
+            hw["gpuLoad"] = int(float(parts[1])) if parts[1] not in ("", "N/A", "[N/A]") else None
+            used_mb = float(parts[2]) if parts[2] not in ("", "N/A", "[N/A]") else 0.0
+            tot_mb = float(parts[3]) if parts[3] not in ("", "N/A", "[N/A]") else 0.0
+            hw["vramUsedGb"] = round(used_mb / 1024.0, 1)
+            hw["vramTotalGb"] = round(tot_mb / 1024.0, 1)
+            hw["vramPct"] = int(round((used_mb / tot_mb) * 100)) if tot_mb else 0
+            hw["gpuTemp"] = int(float(parts[4])) if parts[4] not in ("", "N/A", "[N/A]") else None
+            gpu_ok = True
     except Exception:
         pass
+    if not gpu_ok:
+        gname, gvram = _detect_fallback_gpu()
+        if gname:
+            hw["gpuName"] = gname
+        if gvram > 0:
+            hw["vramTotalGb"] = gvram
     return hw
 
 
@@ -798,6 +817,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self.send_header(k, v)
             self.end_headers()
             view = memoryview(data)
+            _record_app_net(tx_bytes=len(view))
             for off in range(0, len(view), 65536):
                 self.wfile.write(view[off:off + 65536])
             self.wfile.flush()
@@ -815,7 +835,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return ""
         if length > 25 * 1024 * 1024:
             raise ValueError("İstek gövdesi 25 MB sınırını aşıyor.")
-        return self.rfile.read(length).decode("utf-8")
+        raw = self.rfile.read(length)
+        _record_app_net(rx_bytes=len(raw))
+        return raw.decode("utf-8")
 
     def do_GET(self):
         path = urlparse(self.path).path
@@ -837,6 +859,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     with open(fpath, "rb") as f:
                         data = f.read()
                     ctype = mimetypes.guess_type(fpath)[0] or "image/jpeg"
+                    self.send_bytes(data, ctype, extra_headers={"Cache-Control": "public, max-age=86400"})
+                else:
+                    self.send_bytes(b"Not found", "text/plain", status=404)
+            elif path.startswith("/chat-uploads/"):
+                fname = os.path.basename(path)
+                fpath = os.path.join(studio_bridge.CHAT_UPLOADS_DIR, fname)
+                if os.path.isfile(fpath):
+                    with open(fpath, "rb") as f:
+                        data = f.read()
+                    ctype = mimetypes.guess_type(fpath)[0] or "image/png"
                     self.send_bytes(data, ctype, extra_headers={"Cache-Control": "public, max-age=86400"})
                 else:
                     self.send_bytes(b"Not found", "text/plain", status=404)
@@ -921,6 +953,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/studio/chat":
                 store = studio_bridge.load_chats()
                 self.send_json({"ok": True, "tabs": store["tabs"], "models": studio_bridge.list_planner_models()})
+            elif path == "/api/studio/chat/live":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                tab_id = (qs.get("tabId") or ["tab-1"])[0]
+                self.send_json(studio_bridge.get_chat_live_status(tab_id))
             elif path == "/api/studio/usage":
                 self.send_json(studio_bridge.get_antigravity_usage())
             elif path == "/api/studio/pages":
@@ -1090,8 +1126,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self.send_bytes(b"Not found", "text/plain; charset=utf-8", status=404)
             else:
                 idx_path = os.path.join(ROOT, "index.html")
-                with open(idx_path, "rb") as f:
-                    self.send_bytes(f.read(), "text/html; charset=utf-8", extra_headers={"Cache-Control": "no-cache"})
+                with open(idx_path, "r", encoding="utf-8") as f:
+                    html = f.read()
+                try:
+                    ver_path = os.path.join(ROOT, "VERSION")
+                    if os.path.exists(ver_path):
+                        cur_ver = open(ver_path, "r", encoding="utf-8").read().strip()
+                        if cur_ver:
+                            html = re.sub(r'(class="app-ver-badge"[^>]*>)v?[0-9]+\.[0-9]+\.[0-9]+(</span>)', rf'\g<1>v{cur_ver}\g<2>', html)
+                except Exception:
+                    pass
+                self.send_bytes(html.encode("utf-8"), "text/html; charset=utf-8", extra_headers={"Cache-Control": "no-store"})
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as exc:
@@ -2245,13 +2290,37 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     if pcm16:
                         setup_msg["setup"]["realtimeInputConfig"] = {"automaticActivityDetection": {"disabled": True}}
                     async with aiohttp.ClientSession() as session:
-                        async with session.ws_connect(ws_url, timeout=15) as ws:
-                            await ws.send_json(setup_msg)
-                            first = await asyncio.wait_for(ws.receive(), timeout=12)
-                            first_data = json.loads(first.data.decode() if isinstance(first.data, bytes) else first.data)
-                            if "setupComplete" not in first_data:
-                                raise RuntimeError(f"Gemini Live setup başarısız: {str(first_data)[:180]}")
-
+                        candidate_models = [live_model]
+                        for fb_lm in ("models/gemini-2.5-flash-native-audio-latest", "models/gemini-2.0-flash-live-001"):
+                            if fb_lm not in candidate_models:
+                                candidate_models.append(fb_lm)
+                        last_setup_err = None
+                        ws = None
+                        used_live_model = live_model
+                        for cand_m in candidate_models:
+                            setup_msg["setup"]["model"] = cand_m
+                            try:
+                                ws_try = await session.ws_connect(ws_url, timeout=15)
+                                await ws_try.send_json(setup_msg)
+                                first = await asyncio.wait_for(ws_try.receive(), timeout=12)
+                                if first.type not in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
+                                    close_reason = f"WS kapandı (type={first.type.name}, code={first.data}, extra={first.extra})"
+                                    await ws_try.close()
+                                    last_setup_err = close_reason
+                                    continue
+                                first_data = json.loads(first.data.decode("utf-8", "replace") if isinstance(first.data, bytes) else str(first.data))
+                                if "setupComplete" not in first_data:
+                                    await ws_try.close()
+                                    last_setup_err = f"Gemini Live setup başarısız ({cand_m}): {str(first_data)[:180]}"
+                                    continue
+                                ws = ws_try
+                                used_live_model = cand_m
+                                break
+                            except Exception as se:
+                                last_setup_err = str(se)
+                        if ws is None:
+                            raise RuntimeError(last_setup_err or "Gemini Live bağlantısı kurulamadı")
+                        try:
                             if pcm16:
                                 await ws.send_json({"realtimeInput": {"activityStart": {}}})
                                 chunk_sz = 6400
@@ -2278,7 +2347,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                             while True:
                                 msg = await asyncio.wait_for(ws.receive(), timeout=18)
                                 if msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY):
-                                    d = json.loads(msg.data.decode() if isinstance(msg.data, bytes) else msg.data)
+                                    d = json.loads(msg.data.decode("utf-8", "replace") if isinstance(msg.data, bytes) else str(msg.data))
                                     sc = d.get("serverContent") or {}
                                     it = (sc.get("inputTranscription") or {}).get("text")
                                     ot = (sc.get("outputTranscription") or {}).get("text")
@@ -2301,7 +2370,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                             if not got_audio:
                                 _emit({"type": "error", "error": "Gemini Live boş ses döndürdü."})
                             else:
-                                _emit({"type": "done", "first_ms": first_ms or total_ms, "total_ms": total_ms, "voice": voice, "model": live_model})
+                                _emit({"type": "done", "first_ms": first_ms or total_ms, "total_ms": total_ms, "voice": voice, "model": used_live_model})
+                        finally:
+                            await ws.close()
 
                 try:
                     asyncio.run(_run_live_stream())

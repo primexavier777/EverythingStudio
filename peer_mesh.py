@@ -1201,7 +1201,8 @@ def handle_incoming_peer_chat(body):
         prov, raw_model = "ollama", model_id
 
     full_id = f"{prov}/{raw_model}"
-    if not cfg.get("peerShareCustom") or full_id not in set(cfg.get("peerSharedModels") or []):
+    shared_ids = {m.get("id") for m in get_shared_local_models(cfg) if m.get("id")}
+    if full_id not in shared_ids:
         return {"ok": False, "error": "Bu model şu anda paylaşıma kapalı."}
 
     if prov == "ollama":
