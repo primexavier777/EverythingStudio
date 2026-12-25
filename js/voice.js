@@ -1596,7 +1596,7 @@
       const effectivePct = voiceTtsEnabled ? voiceVolume : 0;
       const pctInt = Math.round(effectivePct * 100);
       const rot = -135 + effectivePct * 270;
-      if (lblEl) lblEl.textContent = en ? 'VOLUME' : 'SES';
+      if (lblEl) lblEl.textContent = en ? 'Voice' : 'Ses';
       if (valEl) {
         valEl.textContent = (!voiceTtsEnabled || pctInt === 0) ? (en ? 'OFF' : 'KAPALI') : `%${pctInt}`;
       }
@@ -1612,76 +1612,22 @@
       const en = (typeof getStudioLang === 'function' && getStudioLang() === 'en');
       const pctInt = Math.round(voiceVolume * 100);
       if (menu) {
-        const badgeTxt = voiceModeType === 'gemini-live' ? `LIVE · ${voiceLiveName.toUpperCase()}` : voiceSttModel.toUpperCase();
         menu.innerHTML = `
           <div class="hud-voice-menu-hdr">
-            <span>${en ? 'Voice Settings' : 'Ses Ayarları'}</span>
-            <span style="font-size:10px;color:#7DD3FC;font-family:ui-monospace,Consolas,monospace">${badgeTxt}</span>
+            <span>${en ? 'Voice' : 'Ses'}</span>
+            <span id="hudVoiceVolNum" class="hud-voice-vol-num">${pctInt}%</span>
           </div>
           <div class="hud-voice-row">
-            <label>${en ? 'Output Volume' : 'Ses Düzeyi'}</label>
             <div class="hud-voice-slider-wrap">
               <input id="hudVoiceVolSlider" class="hud-voice-slider" type="range" min="0" max="100" step="1" value="${pctInt}" oninput="setVoiceVolume(this.value / 100)">
-              <span id="hudVoiceVolNum" class="hud-voice-vol-num">${pctInt}%</span>
             </div>
-          </div>
-          <div class="hud-voice-row">
-            <label>${en ? 'Voice Mode' : 'Konuşma Modu'}</label>
-            <select onchange="setVoiceModeType(this.value)">
-              <option value="gemini-live" ${voiceModeType==='gemini-live'?'selected':''}>Gemini 3.8 Live (${en?'Native Audio':'Gerçek Ses'})</option>
-              <option value="classic" ${voiceModeType==='classic'?'selected':''}>${en?'Classic (Whisper + Edge TTS)':'Klasik (Whisper + Edge TTS)'}</option>
-            </select>
-          </div>
-          ${voiceModeType === 'gemini-live' ? `
-          <div class="hud-voice-row">
-            <label>${en ? 'Live Model' : 'Canlı Model'}</label>
-            <select onchange="setVoiceLiveModel(this.value)">
-              <option value="models/gemini-3.8-live" ${voiceLiveModel==='models/gemini-3.8-live'?'selected':''}>Gemini 3.8 Live (En Hızlı)</option>
-              <option value="models/gemini-3.1-flash-live-preview" ${voiceLiveModel==='models/gemini-3.1-flash-live-preview'?'selected':''}>Gemini 3.1 Flash Live</option>
-              <option value="models/gemini-2.5-flash-native-audio-latest" ${voiceLiveModel==='models/gemini-2.5-flash-native-audio-latest'?'selected':''}>Gemini 2.5 Native Audio</option>
-            </select>
-          </div>
-          <div class="hud-voice-row">
-            <label>${en ? 'Live Voice Character' : 'Canlı Ses Karakteri'}</label>
-            <select onchange="setVoiceLiveName(this.value)">
-              <option value="Aoede" selected>Aoede (Kadın · Sıcak & Doğal)</option>
-            </select>
-          </div>` : `
-          <div class="hud-voice-row">
-            <label>${en ? 'Voice Persona (TTS)' : 'Konuşan Kişi / Ses (TTS)'}</label>
-            <select onchange="setVoiceEngine(this.value)">
-              <option value="auto" ${voiceTtsEngine==='auto'?'selected':''}>${en?'Auto (Emel Neural · Natural)':'Otomatik (Emel · Doğal TR)'}</option>
-              <option value="edge-emel" ${voiceTtsEngine==='edge-emel'?'selected':''}>Emel (Kadın · Doğal TR)</option>
-              <option value="edge-ahmet" ${voiceTtsEngine==='edge-ahmet'?'selected':''}>Ahmet (Erkek · Doğal TR)</option>
-              <option value="edge-ava" ${voiceTtsEngine==='edge-ava'?'selected':''}>Ava (Kadın · Çok Dilli Yumuşak)</option>
-              <option value="edge-andrew" ${voiceTtsEngine==='edge-andrew'?'selected':''}>Andrew (Erkek · Çok Dilli Sakin)</option>
-              <option value="edge-emma" ${voiceTtsEngine==='edge-emma'?'selected':''}>Emma (Kadın · Çok Dilli Enerjik)</option>
-              <option value="edge-brian" ${voiceTtsEngine==='edge-brian'?'selected':''}>Brian (Erkek · Çok Dilli Derin)</option>
-              <option value="piper" ${voiceTtsEngine==='piper'?'selected':''}>Piper Yerel (Offline Yedek)</option>
-              <option value="browser" ${voiceTtsEngine==='browser'?'selected':''}>${en?'Browser':'Tarayıcı'}</option>
-            </select>
-          </div>
-          <div class="hud-voice-row">
-            <label>${en ? 'Speech Recognition (STT)' : 'Konuşma Tanıma (STT)'}</label>
-            <select onchange="setVoiceSttModel(this.value)">
-              <option value="small" ${voiceSttModel==='small'?'selected':''}>Whisper Small (${en?'Accurate TR':'Doğru TR'})</option>
-              <option value="base" ${voiceSttModel==='base'?'selected':''}>Whisper Base (${en?'Fast':'Hızlı'})</option>
-            </select>
-          </div>`}
-          <div class="hud-voice-row">
-            <label>${en ? 'Listening Pace (VAD)' : 'Dinleme Hızı (VAD)'}</label>
-            <select onchange="setVoiceVadMode(this.value)">
-              <option value="fast" ${voiceVadMode==='fast'?'selected':''}>${en?'Fast':'Hızlı'} (650ms)</option>
-              <option value="balanced" ${voiceVadMode==='balanced'?'selected':''}>${en?'Balanced':'Dengeli'} (850ms)</option>
-              <option value="relaxed" ${voiceVadMode==='relaxed'?'selected':''}>${en?'Relaxed':'Rahat'} (1250ms)</option>
-            </select>
           </div>
           <div class="hud-voice-actions">
             <button type="button" class="hud-voice-act-btn ${voiceTtsEnabled?'active':''}" onclick="toggleVoiceTts()">
-              ${voiceTtsEnabled ? (en ? '🔊 Reply ON' : '🔊 Yanıt Açık') : (en ? '🔇 Reply OFF' : '🔇 Yanıt Kapalı')}
+              ${voiceTtsEnabled ? (en ? 'Reply ON' : 'Yanıt Açık') : (en ? 'Reply OFF' : 'Yanıt Kapalı')}
             </button>
             <button type="button" class="hud-voice-act-btn" onclick="testVoicePlayback()">
-              ${en ? 'Test' : 'Sesi Test Et'}
+              ${en ? 'Test' : 'Test Et'}
             </button>
           </div>
         `;

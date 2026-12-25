@@ -1,31 +1,30 @@
     :root {
-      --bg: #0B0A09;
-      --bg: #0A0807;
-      --sidebar-bg: #0E0B09;
-      --topbar-bg: #0B0A09;
-      --panel-bg: #15120F;
-      --composer-bg: #12100E;
-      --card: linear-gradient(180deg, rgba(27, 23, 20, 0.92) 0%, rgba(18, 15, 13, 0.94) 100%);
-      --card-solid: #161311;
-      --recessed: #080706;
-      --border: rgba(255, 244, 229, 0.08);
-      --accent-soft: rgba(245, 158, 11, 0.12);
-      --text: #F5F2ED;
-      --muted: #A89F95;
-      --cyan: #F59E0B;
-      --violet: #D97757;
+      --bg: #0B0E14;
+      --sidebar-bg: #0F131B;
+      --topbar-bg: #0B0E14;
+      --panel-bg: #141923;
+      --composer-bg: #EEF2F7;
+      --card: linear-gradient(180deg, rgba(22, 28, 39, 0.92) 0%, rgba(15, 19, 27, 0.94) 100%);
+      --card-solid: #141923;
+      --recessed: #090C11;
+      --border: rgba(148, 163, 184, 0.14);
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --cyan: #38BDF8;
+      --violet: #60A5FA;
       --emerald: #34D399;
-      --amber: #FBBF24;
+      --amber: #7DD3FC;
       --rose: #EF4444;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: rgba(255, 244, 229, 0.16); border-radius: 999px; }
-    ::-webkit-scrollbar-thumb:hover { background: rgba(245, 158, 11, 0.5); }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.22); border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(56, 189, 248, 0.45); }
     ::-webkit-scrollbar-corner { background: transparent; }
     body {
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, sans-serif;
       background-color: var(--bg);
       background-image:
         radial-gradient(ellipse 75% 45% at 50% -8%, rgba(245, 158, 11, 0.10), transparent 65%),
@@ -37,6 +36,9 @@
     }
     input, textarea, [contenteditable="true"], pre, code, .chat-msg, .am-pv-prompt, .selectable-text {
       -webkit-user-select: text; user-select: text;
+    }
+    button, input, textarea, select {
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, -apple-system, sans-serif;
     }
     button, [role="button"], a, img, svg {
       -webkit-user-select: none; user-select: none; -webkit-user-drag: none;
@@ -3041,12 +3043,11 @@
       width: 100% !important; max-width: none !important; margin: 0 !important;
       padding: 10px 12px 11px 14px !important;
       border-radius: 20px 20px 0 0 !important;
+      background: rgba(226, 238, 252, 0.16) !important;
+      border: 1px solid rgba(226, 238, 252, 0.32) !important;
       border-bottom: 0 !important;
-      background: #13161E !important;
-      border: 1px solid #2E3442 !important;
-      border-bottom: 0 !important;
-      backdrop-filter: blur(18px);
-      box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.52) !important;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 -10px 36px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
       display: flex !important; flex-direction: column !important; gap: 6px !important;
       transition: border-radius 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
@@ -3058,17 +3059,16 @@
     }
     #chatView .chat-composer.has-attach #chatAttachPreview {
       padding: 4px 4px 8px !important;
-      border-bottom: 1px solid rgba(148, 163, 255, 0.14);
+      border-bottom: 1px solid rgba(100, 116, 139, 0.22);
       margin-bottom: 2px;
     }
     #chatView .chat-composer:focus-within {
-      border-color: rgba(56, 189, 248, 0.72) !important;
+      border-color: rgba(56, 189, 248, 0.85) !important;
       box-shadow:
-        0 20px 56px rgba(0, 0, 0, 0.70),
-        0 0 0 3px rgba(56, 189, 248, 0.14),
-        0 0 42px rgba(56, 189, 248, 0.22),
-        0 0 70px rgba(139, 92, 246, 0.18),
-        inset 0 1px 0 rgba(224, 242, 254, 0.22) !important;
+        0 -10px 38px rgba(2, 6, 23, 0.48),
+        0 0 0 3px rgba(56, 189, 248, 0.22),
+        0 0 28px rgba(56, 189, 248, 0.20),
+        inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
     }
     #chatView .chat-row {
       display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0;
@@ -3079,30 +3079,35 @@
     #chatView .chat-capsule-tools {
       display: flex; align-items: center; gap: 2px; flex-shrink: 0;
       padding-right: 6px;
-      border-right: 1px solid rgba(148, 163, 255, 0.16);
+      border-right: 1px solid rgba(226, 238, 252, 0.24);
     }
     #chatView #chatInput {
       flex: 1; min-width: 0; width: auto;
       height: 24px; min-height: 24px; max-height: 160px;
       padding: 1px 6px !important; margin: 0 !important;
       font-size: 13.5px !important; line-height: 22px;
-      color: #F1F5F9 !important; background: transparent; border: 0; resize: none;
+      color: #FFFFFF !important; caret-color: #7DD3FC; background: transparent; border: 0; resize: none;
       overflow-y: auto;
     }
-    #chatView #chatInput::placeholder { color: #7C8BB0 !important; }
-    #chatView .chat-ico-btn {
+    #chatView #chatInput::placeholder { color: rgba(226, 238, 252, 0.78) !important; opacity: 1 !important; }
+    #chatView .chat-ico-btn,
+    #chatView .btn-ghost.chat-ico-btn,
+    #chatView #btnSlashMenu {
       width: 30px; height: 30px; padding: 0 !important;
       border-radius: 50% !important;
       border: 0 !important;
       background: transparent !important;
-      color: #94A3B8 !important;
+      color: #FFFFFF !important;
+      font-weight: 700 !important;
       display: inline-flex; align-items: center; justify-content: center;
       flex-shrink: 0; font-size: 16px !important; line-height: 1 !important;
       transition: all 0.15s ease;
     }
-    #chatView .chat-ico-btn:hover {
-      background: rgba(56, 189, 248, 0.14) !important;
-      color: #E0F2FE !important;
+    #chatView .chat-ico-btn:hover,
+    #chatView .btn-ghost.chat-ico-btn:hover,
+    #chatView #btnSlashMenu:hover {
+      background: rgba(56, 189, 248, 0.22) !important;
+      color: #BAE6FD !important;
     }
     /* Continuous Voice Mode */
     @keyframes voicePulse {
@@ -3111,48 +3116,48 @@
       100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
     }
     @keyframes voiceSpeakPulse {
-      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
-      70% { box-shadow: 0 0 0 9px rgba(245, 158, 11, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+      0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55); }
+      70% { box-shadow: 0 0 0 9px rgba(14, 165, 233, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0); }
     }
     #chatView .voice-ctrl-btn {
       width: 30px; height: 30px; padding: 0 !important;
       border-radius: 50% !important;
-      border: 1px solid rgba(148, 163, 255, 0.16) !important;
-      background: rgba(15, 23, 42, 0.55) !important;
-      color: #94A3B8 !important;
+      border: 1px solid rgba(226, 238, 252, 0.28) !important;
+      background: rgba(226, 238, 252, 0.12) !important;
+      color: #FFFFFF !important;
       display: inline-flex; align-items: center; justify-content: center;
       flex-shrink: 0; cursor: pointer; transition: all 0.18s ease;
     }
     #chatView .voice-ctrl-btn:hover {
-      color: #E0F2FE !important;
-      border-color: rgba(56, 189, 248, 0.42) !important;
-      background: rgba(56, 189, 248, 0.12) !important;
+      color: #BAE6FD !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
+      background: rgba(56, 189, 248, 0.22) !important;
     }
     #chatView .voice-ctrl-btn.mic-on {
-      color: #38BDF8 !important;
-      border-color: rgba(56, 189, 248, 0.65) !important;
-      background: rgba(14, 165, 233, 0.18) !important;
+      color: #0284C7 !important;
+      border-color: rgba(14, 165, 233, 0.65) !important;
+      background: rgba(186, 230, 253, 0.65) !important;
       animation: voicePulse 1.6s infinite;
     }
     #chatView .voice-ctrl-btn.mic-speaking {
-      color: #FBBF24 !important;
-      border-color: rgba(245, 158, 11, 0.65) !important;
-      background: rgba(245, 158, 11, 0.18) !important;
+      color: #0369A1 !important;
+      border-color: rgba(14, 165, 233, 0.75) !important;
+      background: rgba(186, 230, 253, 0.80) !important;
       animation: voiceSpeakPulse 1.3s infinite;
     }
     #chatView .voice-ctrl-btn.tts-on {
-      color: #34D399 !important;
-      border-color: rgba(52, 211, 153, 0.45) !important;
-      background: rgba(16, 185, 129, 0.14) !important;
+      color: #0284C7 !important;
+      border-color: rgba(14, 165, 233, 0.55) !important;
+      background: rgba(224, 242, 254, 0.85) !important;
     }
     #chatView.voice-listening .chat-composer {
-      border-color: rgba(56, 189, 248, calc(0.42 + var(--voice-level, 0) * 0.52)) !important;
-      box-shadow: 0 0 calc(20px + var(--voice-level, 0) * 34px) rgba(56, 189, 248, calc(0.16 + var(--voice-level, 0) * 0.36)), inset 0 1px 0 rgba(224, 242, 254, 0.18) !important;
+      border-color: rgba(56, 189, 248, calc(0.45 + var(--voice-level, 0) * 0.50)) !important;
+      box-shadow: 0 0 calc(20px + var(--voice-level, 0) * 34px) rgba(56, 189, 248, calc(0.18 + var(--voice-level, 0) * 0.34)), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
     }
     #chatView.voice-speaking .chat-composer {
-      border-color: rgba(245, 158, 11, calc(0.42 + var(--voice-level, 0) * 0.52)) !important;
-      box-shadow: 0 0 calc(20px + var(--voice-level, 0) * 38px) rgba(245, 158, 11, calc(0.16 + var(--voice-level, 0) * 0.42)), inset 0 1px 0 rgba(254, 243, 199, 0.16) !important;
+      border-color: rgba(14, 165, 233, calc(0.45 + var(--voice-level, 0) * 0.50)) !important;
+      box-shadow: 0 0 calc(20px + var(--voice-level, 0) * 38px) rgba(14, 165, 233, calc(0.18 + var(--voice-level, 0) * 0.38)), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
     }
     /* Tam ekran ses-reaktif Canvas2D aura (arka planda, tıklamaları engellemez) */
     #voiceAuraCanvas {
@@ -3450,16 +3455,18 @@
     #chatView .model-picker { min-width: 0; max-width: 280px; position: relative; }
     #chatView .model-pill {
       max-width: 100%; overflow: hidden;
-      background: rgba(10, 16, 36, 0.72) !important;
-      border: 1px solid rgba(148, 163, 255, 0.18) !important;
-      backdrop-filter: blur(12px);
-      padding: 4px 10px !important; font-size: 11px !important; color: #CBD5E1 !important;
+      background: rgba(226, 238, 252, 0.16) !important;
+      border: 1px solid rgba(226, 238, 252, 0.32) !important;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      padding: 4px 11px !important; font-size: 11px !important; color: #FFFFFF !important;
       border-radius: 999px !important;
+      box-shadow: 0 6px 20px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.24);
     }
     #chatView .model-pill:hover {
-      background: rgba(56, 189, 248, 0.14) !important;
-      border-color: rgba(56, 189, 248, 0.42) !important;
-      color: #F8FAFC !important;
+      background: rgba(56, 189, 248, 0.24) !important;
+      border-color: rgba(125, 211, 252, 0.68) !important;
+      color: #FFFFFF !important;
     }
     #chatView .model-pill #activeModelLabel {
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -3492,42 +3499,51 @@
       display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere;
     }
 
-    /* Left Edge-Docked Vertical Tube (inner edge flush, outer corners rounded) */
+    /* Left Edge-Docked Vertical Tube (T6 — Frosted Ice Glass) */
     .hud-left-rail {
       position: absolute; left: 0; top: 50%; transform: translateY(-50%); z-index: 5;
       display: flex; flex-direction: column; align-items: center; gap: 10px;
       padding: 12px 9px 12px 7px; border-radius: 0 22px 22px 0;
-      background: rgba(10, 14, 28, 0.94);
-      border: 1px solid rgba(148, 163, 255, 0.18);
+      background: rgba(226, 238, 252, 0.14);
+      border: 1px solid rgba(226, 238, 252, 0.30);
       border-left: 0;
-      backdrop-filter: blur(14px);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
+      backdrop-filter: blur(20px);
+      box-shadow: 10px 0 32px rgba(2, 6, 23, 0.44), inset -1px 0 0 rgba(255, 255, 255, 0.24);
     }
     .hud-rail-btn {
       position: relative; width: 38px; height: 38px; border-radius: 50%; padding: 0;
       display: inline-flex; align-items: center; justify-content: center;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1.5px solid rgba(148, 163, 255, 0.22);
-      color: #E2E8F0; line-height: 1;
-      cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+      background: rgba(226, 238, 252, 0.12);
+      border: 1.5px solid rgba(226, 238, 252, 0.28);
+      color: #FFFFFF; line-height: 1;
+      cursor: pointer; transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
     .hud-rail-btn svg { width: 17px; height: 17px; display: block; flex-shrink: 0; }
-    .hud-rail-btn:hover { transform: scale(1.08); background: rgba(148, 163, 255, 0.10); }
+    .hud-rail-btn:hover {
+      transform: scale(1.06);
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(125, 211, 252, 0.68);
+      color: #FFFFFF;
+    }
     .hud-rail-btn::after {
       content: attr(data-tip);
       position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%) translateX(-4px);
-      background: #0F172A; border: 1px solid rgba(148, 163, 255, 0.22); color: #F1F5F9;
+      background: #0F172A; border: 1px solid rgba(148, 163, 184, 0.35); color: #F8FAFC;
       font-size: 11px; font-weight: 600; white-space: nowrap;
-      padding: 4px 9px; border-radius: 8px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+      padding: 4px 9px; border-radius: 8px; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
       opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.14s ease, transform 0.14s ease; z-index: 20;
     }
     .hud-rail-btn:hover::after { opacity: 1; visibility: visible; transform: translateY(-50%) translateX(0); }
     .hud-rail-btn.active:not(:hover)::after { opacity: 0; visibility: hidden; }
-    .hud-rail-btn.ring-violet { border-color: rgba(167, 139, 250, 0.7); color: #C4B5FD; box-shadow: 0 0 12px rgba(167, 139, 250, 0.22); }
-    .hud-rail-btn.ring-emerald { border-color: rgba(52, 211, 153, 0.7); color: #6EE7B7; box-shadow: 0 0 12px rgba(52, 211, 153, 0.22); }
-    .hud-rail-btn.ring-sky { border-color: rgba(56, 189, 248, 0.8); color: #7DD3FC; box-shadow: 0 0 14px rgba(56, 189, 248, 0.28); }
-    .hud-rail-btn.ring-amber { border-color: rgba(129, 140, 248, 0.85); color: #A5B4FC; box-shadow: 0 0 14px rgba(99, 102, 241, 0.30); }
-    .hud-rail-sep { width: 18px; height: 1px; background: rgba(148, 163, 255, 0.14); margin: 1px 0; }
+    .hud-rail-btn.ring-violet,
+    .hud-rail-btn.ring-emerald,
+    .hud-rail-btn.ring-sky,
+    .hud-rail-btn.ring-amber {
+      border-color: rgba(226, 238, 252, 0.30);
+      color: #FFFFFF;
+      box-shadow: none;
+    }
+    .hud-rail-sep { width: 18px; height: 1px; background: rgba(226, 238, 252, 0.24); margin: 1px 0; }
 
     .plan-clear-btn {
       display: inline-flex; align-items: center; gap: 6px;
@@ -4085,28 +4101,28 @@
       50% { border-color: color-mix(in srgb, var(--ag-col, #38BDF8) 92%, #FFFFFF); }
     }
     .hud-drawer-item {
-      --ag-col: #FBBF24;
-      --ag-acc: #F59E0B;
+      --ag-col: #7DD3FC;
+      --ag-acc: #38BDF8;
       position: relative;
       width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 7px;
       padding: 6px 8px 6px 9px; border-radius: 10px;
-      background: linear-gradient(90deg, rgba(251, 191, 36, 0.08) 0%, rgba(10, 15, 32, 0.84) 100%);
-      border: 1px solid rgba(251, 191, 36, 0.42);
-      box-shadow: inset 3px 0 0 #FBBF24;
-      color: #E6ECF8; font-size: 11.5px; font-weight: 600;
+      background: rgba(226, 238, 252, 0.12);
+      border: 1px solid rgba(226, 238, 252, 0.26);
+      box-shadow: inset 3px 0 0 #7DD3FC;
+      color: #FFFFFF; font-size: 11.5px; font-weight: 600;
       cursor: pointer; text-align: left; font-family: inherit;
       transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
     }
     .hud-drawer-item:hover {
-      background: linear-gradient(90deg, rgba(251, 191, 36, 0.16) 0%, rgba(14, 21, 44, 0.90) 100%);
-      border-color: rgba(251, 191, 36, 0.78);
-      box-shadow: inset 3px 0 0 #FBBF24, 0 4px 14px rgba(251, 191, 36, 0.20);
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(125, 211, 252, 0.68);
+      box-shadow: inset 3px 0 0 #7DD3FC, 0 4px 14px rgba(56, 189, 248, 0.20);
       transform: translateX(-1px);
     }
     .hud-drawer-item.active {
-      background: linear-gradient(90deg, color-mix(in srgb, var(--ag-col) 22%, rgba(15, 23, 48, 0.95)) 0%, rgba(12, 18, 40, 0.92) 100%);
-      border-color: var(--ag-col);
-      box-shadow: inset 3px 0 0 var(--ag-col), 0 0 16px color-mix(in srgb, var(--ag-col) 28%, transparent);
+      background: rgba(56, 189, 248, 0.30);
+      border-color: #7DD3FC;
+      box-shadow: inset 3px 0 0 #7DD3FC, 0 0 14px rgba(56, 189, 248, 0.24);
       color: #FFFFFF;
     }
     .hud-drawer-item.is-running {
@@ -4183,10 +4199,10 @@
       transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
     }
     .hud-drawer-toggle:hover {
-      color: #FFFFFF;
-      background: #EA580C;
-      border-color: #FB923C;
-      box-shadow: 0 2px 10px rgba(234, 88, 12, 0.35);
+      color: #F8FAFC;
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.58);
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.16);
     }
     .hud-drawer-toggle:active { transform: translateY(1px); }
     .hud-drawer-chev {
@@ -4266,134 +4282,139 @@
     }
     .hud-active-agent-badge.show { display: inline-flex; }
 
-    /* Top Edge-Docked Control Tube (flush top edge, outer bottom corners rounded, above .topbar drag layer) */
+    /* Top Edge-Docked Control Tube (T6 — Frosted Ice Glass) */
     .hud-bottom-dock {
       position: absolute; top: 0; bottom: auto; left: 50%; transform: translateX(-50%); z-index: 60;
-      max-width: calc(100% - 300px); display: flex; align-items: center; gap: 4px;
-      padding: 5px 10px 6px; border-radius: 0 0 20px 20px;
-      background: #111318;
-      border: 1px solid #2A2F3A;
+      max-width: calc(100% - 280px); display: flex; align-items: center; gap: 5px;
+      padding: 6px 12px 7px; border-radius: 0 0 18px 18px;
+      background: rgba(226, 238, 252, 0.14);
+      border: 1px solid rgba(226, 238, 252, 0.30);
       border-top: 0;
-      backdrop-filter: blur(14px);
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+      backdrop-filter: blur(20px);
+      box-shadow: 0 10px 32px rgba(2, 6, 23, 0.44), inset 0 -1px 0 rgba(255, 255, 255, 0.22);
       overflow: visible;
       -webkit-app-region: no-drag;
     }
     .hud-bottom-dock *, .hud-right-drawer * { -webkit-app-region: no-drag; }
-    .hud-dock-sep { width: 1px; height: 18px; background: rgba(148, 163, 255, 0.16); flex-shrink: 0; }
+    .hud-dock-sep { width: 1px; height: 18px; background: rgba(226, 238, 252, 0.26); flex-shrink: 0; }
     .hud-bottom-dock .chat-tabs {
-      display: inline-flex; align-items: center; gap: 3px;
+      display: inline-flex; align-items: center; gap: 4px;
       flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
-      max-width: 340px; padding: 3px;
-      background: rgba(2, 6, 23, 0.52);
-      border: 1px solid rgba(148, 163, 255, 0.14);
-      border-radius: 999px;
+      max-width: 340px; padding: 0;
+      background: transparent;
+      border: 0;
+      border-radius: 7px;
       scrollbar-width: none;
     }
     .hud-bottom-dock .chat-tabs::-webkit-scrollbar { display: none; }
     .hud-bottom-dock .chat-tab {
-      position: relative; display: inline-flex; align-items: center; gap: 6px;
-      background: transparent !important;
-      border: 1px solid transparent !important;
-      color: #94A3B8 !important;
-      padding: 4px 11px !important;
-      border-radius: 999px !important;
-      font-size: 11px !important; font-weight: 600;
-      white-space: nowrap; flex-shrink: 0;
-      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 30px !important;
+      background: rgba(226, 238, 252, 0.12) !important;
+      border: 1px solid rgba(226, 238, 252, 0.26) !important;
+      color: #F8FAFC !important;
+      padding: 0 11px !important;
+      border-radius: 7px !important;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif !important;
+      font-size: 12px !important; font-weight: 600 !important;
+      white-space: nowrap; flex-shrink: 0; box-sizing: border-box;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .hud-bottom-dock .chat-tab:hover {
-      background: rgba(30, 41, 59, 0.72) !important;
-      color: #E2E8F0 !important;
+      background: rgba(56, 189, 248, 0.22) !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
+      color: #FFFFFF !important;
     }
     .hud-bottom-dock .chat-tab.active {
-      background: rgba(56, 189, 248, 0.16) !important;
-      border-color: rgba(56, 189, 248, 0.52) !important;
-      color: #F8FAFC !important;
-      box-shadow: 0 0 10px rgba(56, 189, 248, 0.16);
+      background: rgba(226, 238, 252, 0.20) !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
+      color: #FFFFFF !important;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.20);
     }
     .hud-bottom-dock .chat-tab-dot {
       width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
-      background: #475569; transition: background 0.15s ease, box-shadow 0.15s ease;
+      background: rgba(226, 238, 252, 0.45); transition: background 0.15s ease, box-shadow 0.15s ease;
     }
     .hud-bottom-dock .chat-tab.active .chat-tab-dot {
-      background: #38BDF8; box-shadow: 0 0 6px rgba(56, 189, 248, 0.85);
+      background: #7DD3FC; box-shadow: 0 0 8px rgba(125, 211, 252, 0.85);
     }
     .hud-bottom-dock .chat-tab-x {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 15px; height: 15px; border-radius: 999px;
-      font-size: 10px; line-height: 1; opacity: 0.55; margin-left: 1px;
+      width: 15px; height: 15px; border-radius: 5px;
+      font-size: 10px; line-height: 1; opacity: 0.7; margin-left: 1px; color: #E2E8F0;
       transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
     }
     .hud-bottom-dock .chat-tab-x:hover {
-      opacity: 1; background: rgba(244, 63, 94, 0.22); color: #FDA4AF;
+      opacity: 1; background: rgba(244, 63, 94, 0.26); color: #FDA4AF;
     }
     .hud-bottom-dock .chat-tab-add {
       display: inline-flex; align-items: center; justify-content: center;
-      width: 22px; height: 22px; padding: 0 !important;
-      margin: 0; border-radius: 999px !important;
-      background: rgba(148, 163, 255, 0.08) !important;
-      border: 1px solid rgba(148, 163, 255, 0.18) !important;
-      color: #CBD5E1 !important; font-size: 13px !important; font-weight: 500; line-height: 1;
-      flex-shrink: 0; cursor: pointer;
+      width: 30px; height: 30px; padding: 0 !important;
+      margin: 0; border-radius: 7px !important;
+      background: rgba(226, 238, 252, 0.12) !important;
+      border: 1px solid rgba(226, 238, 252, 0.26) !important;
+      color: #FFFFFF !important; font-size: 14px !important; font-weight: 700; line-height: 1;
+      flex-shrink: 0; cursor: pointer; box-sizing: border-box;
       transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
     .hud-bottom-dock .chat-tab-add:hover {
-      background: rgba(56, 189, 248, 0.20) !important;
-      border-color: rgba(125, 211, 252, 0.50) !important;
-      color: #F8FAFC !important;
+      background: rgba(56, 189, 248, 0.22) !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
+      color: #FFFFFF !important;
     }
     .hud-bottom-dock .btn-ghost {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-      width: 84px; height: 30px; padding: 0 8px !important;
+      width: 78px; height: 30px !important; padding: 0 8px !important;
       border-radius: 7px !important;
       clip-path: none !important;
-      background: rgba(255, 255, 255, 0.06) !important;
-      border: 1px solid rgba(255, 255, 255, 0.12) !important;
-      color: #F1F5F9 !important;
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif !important;
-      font-size: 11.5px !important; font-weight: 600 !important;
+      background: rgba(226, 238, 252, 0.12) !important;
+      border: 1px solid rgba(226, 238, 252, 0.26) !important;
+      color: #FFFFFF !important;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif !important;
+      font-size: 12px !important; font-weight: 600 !important;
       letter-spacing: 0.01em; text-transform: none;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       cursor: pointer; flex-shrink: 0; box-sizing: border-box;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
     .hud-bottom-dock .btn-ghost:hover {
       color: #FFFFFF !important;
-      background: #EA580C !important;
-      border-color: transparent !important;
-      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.42);
+      background: rgba(56, 189, 248, 0.22) !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.22);
     }
     .hud-bottom-dock .btn-ghost:active {
-      transform: translateY(1px);
+      transform: none;
     }
     .hud-think-dial {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      height: 30px; padding: 0 10px; border-radius: 7px;
-      clip-path: none;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #F1F5F9;
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+      height: 30px !important; padding: 0 10px !important; border-radius: 7px !important;
+      clip-path: none !important;
+      background: rgba(226, 238, 252, 0.12) !important;
+      border: 1px solid rgba(226, 238, 252, 0.26) !important;
+      color: #FFFFFF !important;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif !important;
       cursor: pointer; user-select: none; flex-shrink: 0; box-sizing: border-box;
-      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
-    #hudThinkDial { width: 136px; }
-    #hudThinkVal { display: inline-block; width: 54px; text-align: center; }
-    #hudVoiceBtn { width: 104px; }
-    #hudVoiceVal { display: inline-block; width: 48px; text-align: center; }
-    #hudAgentMemBtn { width: 84px; }
-    #hudDrawerToggleBtn { width: 88px; }
+    #hudThinkDial { width: 150px; }
+    #hudThinkVal { display: inline-block; width: 68px; text-align: center; }
+    #hudVoiceBtn { width: 96px; }
+    #hudVoiceVal { display: inline-block; width: 42px; text-align: center; }
+    #hudAgentMemBtn { width: 78px; }
+    #hudDrawerToggleBtn { width: 82px; }
     #hudAgentMemVal { display: none !important; }
     .hud-think-dial:hover {
-      background: #EA580C;
-      border-color: transparent;
-      color: #FFFFFF;
-      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.42);
-    }
-    .hud-think-dial:hover .hud-think-lbl,
-    .hud-think-dial:hover .hud-think-val {
+      background: rgba(56, 189, 248, 0.22) !important;
+      border-color: rgba(125, 211, 252, 0.65) !important;
       color: #FFFFFF !important;
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.22) !important;
+    }
+    .hud-think-dial:hover .hud-think-lbl {
+      color: #FFFFFF !important;
+    }
+    .hud-think-dial:hover .hud-think-val {
+      color: #BAE6FD !important;
     }
     .hud-think-dial:active,
     body.hud-think-dragging .hud-think-dial { cursor: pointer !important; }
@@ -4405,12 +4426,12 @@
       display: inline-flex; flex-direction: row; align-items: center; gap: 6px; line-height: 1;
     }
     .hud-think-lbl {
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-      font-size: 11.5px; font-weight: 600; letter-spacing: 0.01em; color: #F1F5F9; text-transform: none;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+      font-size: 12px; font-weight: 600; letter-spacing: 0.01em; color: #FFFFFF; text-transform: none;
     }
     .hud-think-val {
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-      font-size: 11.5px; font-weight: 700; color: #FB923C; white-space: nowrap;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+      font-size: 11.5px; font-weight: 700; color: #7DD3FC; white-space: nowrap;
     }
     .hud-voice-wrap {
       position: relative;
@@ -4460,10 +4481,11 @@
       width: 356px; max-width: calc(100vw - 24px);
       padding: 12px 13px;
       border-radius: 14px;
-      background: #13161E !important;
-      backdrop-filter: none;
-      border: 1px solid #2E3442 !important;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.86) !important;
+      background: rgba(214, 232, 252, 0.18) !important;
+      backdrop-filter: blur(26px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(26px) saturate(140%) !important;
+      border: 1px solid rgba(226, 238, 252, 0.34) !important;
+      box-shadow: 0 22px 54px rgba(2, 6, 23, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
       display: none; flex-direction: column; gap: 9px;
       z-index: 65;
     }
@@ -4472,8 +4494,8 @@
     .hud-mem-wrap.open .hud-mem-menu { display: flex; }
     .hud-mem-menu-hdr {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding-bottom: 7px; border-bottom: 1px solid rgba(148, 163, 255, 0.14);
-      font-size: 11.5px; font-weight: 700; color: #E2E8F0; letter-spacing: 0.03em;
+      padding-bottom: 7px; border-bottom: 1px solid rgba(226, 238, 252, 0.22);
+      font-size: 11.5px; font-weight: 700; color: #FFFFFF; letter-spacing: 0.03em;
     }
     .hud-mem-auto-pill {
       display: inline-flex; align-items: center; gap: 5px;
@@ -4545,19 +4567,20 @@
       font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0;
     }
     .hud-mem-btn {
-      background: rgba(255, 255, 255, 0.06);
-      color: #F1F5F9;
-      font-family: 'Plus Jakarta Sans', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-      padding: 0 11px;
-      gap: 7px;
+      background: rgba(226, 238, 252, 0.12);
+      color: #FFFFFF;
+      font-family: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
+      height: 30px !important;
+      padding: 0 9px;
+      gap: 6px;
       cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+      transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
     }
     .hud-mem-btn:hover {
-      background: #EA580C;
-      border-color: transparent;
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(125, 211, 252, 0.65);
       color: #FFFFFF;
-      box-shadow: 0 2px 8px rgba(234, 88, 12, 0.42);
+      box-shadow: 0 2px 10px rgba(56, 189, 248, 0.22);
     }
     .hud-mem-ico {
       display: inline-flex; align-items: center; justify-content: center;
@@ -4591,48 +4614,47 @@
       position: absolute; top: calc(100% + 10px); bottom: auto; right: 0;
       width: 268px; padding: 10px 12px;
       border-radius: 14px;
-      background: #13161E !important;
-      border: 1px solid #2E3442 !important;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.86) !important;
-      backdrop-filter: blur(18px);
-      border: 1px solid rgba(56, 189, 248, 0.30);
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
+      background: rgba(214, 232, 252, 0.18) !important;
+      backdrop-filter: blur(26px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(26px) saturate(140%) !important;
+      border: 1px solid rgba(226, 238, 252, 0.34) !important;
+      box-shadow: 0 22px 54px rgba(2, 6, 23, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
       display: none; flex-direction: column; gap: 7px;
       z-index: 60;
     }
     .hud-voice-wrap.open .hud-voice-menu { display: flex; }
     .hud-voice-menu-hdr {
       display: flex; align-items: center; justify-content: space-between;
-      padding-bottom: 6px; border-bottom: 1px solid rgba(148, 163, 255, 0.14);
-      font-size: 11px; font-weight: 700; color: #E2E8F0; letter-spacing: 0.04em;
+      padding-bottom: 6px; border-bottom: 1px solid rgba(226, 238, 252, 0.22);
+      font-size: 11px; font-weight: 700; color: #FFFFFF; letter-spacing: 0.04em;
     }
     .hud-voice-row {
       display: flex; flex-direction: column; gap: 4px;
     }
     .hud-voice-row label {
-      font-size: 10px; color: #94A3B8; font-weight: 600; letter-spacing: 0.03em;
+      font-size: 10px; color: #E0F2FE; font-weight: 600; letter-spacing: 0.03em;
     }
     .hud-voice-row select {
       width: 100%; height: 30px; padding: 0 8px;
       border-radius: 8px;
-      background: rgba(15, 23, 42, 0.92);
-      border: 1px solid rgba(148, 163, 255, 0.22);
-      color: #F1F5F9; font-size: 11.5px; outline: none;
+      background: rgba(226, 238, 252, 0.12);
+      border: 1px solid rgba(226, 238, 252, 0.28);
+      color: #FFFFFF; font-size: 11.5px; outline: none;
     }
-    .hud-voice-row select:focus { border-color: rgba(56, 189, 248, 0.55); }
+    .hud-voice-row select:focus { border-color: rgba(125, 211, 252, 0.68); }
     .hud-voice-actions {
       display: flex; align-items: center; gap: 6px; padding-top: 2px;
     }
     .hud-voice-act-btn {
       flex: 1; height: 29px; padding: 0 10px;
       border-radius: 8px; font-size: 11px; font-weight: 600; cursor: pointer;
-      border: 1px solid rgba(148, 163, 255, 0.22);
-      background: rgba(30, 41, 59, 0.72); color: #E2E8F0;
+      border: 1px solid rgba(226, 238, 252, 0.28);
+      background: rgba(226, 238, 252, 0.12); color: #FFFFFF;
       transition: background 0.14s ease, border-color 0.14s ease;
     }
-    .hud-voice-act-btn:hover { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.45); }
+    .hud-voice-act-btn:hover { background: rgba(56, 189, 248, 0.24); border-color: rgba(125, 211, 252, 0.68); }
     .hud-voice-act-btn.active {
-      background: rgba(56, 189, 248, 0.18); border-color: rgba(56, 189, 248, 0.55); color: #7DD3FC;
+      background: rgba(56, 189, 248, 0.28); border-color: rgba(125, 211, 252, 0.72); color: #FFFFFF;
     }
     .hud-bottom-dock #chatFreellmQuota,
     #chatFreellmQuota {
@@ -5876,8 +5898,10 @@
       z-index: 120 !important;
     }
     .hud-rail-btn.active {
-      background: rgba(99, 102, 241, 0.24) !important;
-      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 0 18px rgba(56, 189, 248, 0.42) !important;
+      background: rgba(56, 189, 248, 0.24) !important;
+      border-color: rgba(125, 211, 252, 0.78) !important;
+      color: #FFFFFF !important;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.24), 0 0 14px rgba(56, 189, 248, 0.34) !important;
       transform: scale(1.06);
     }
 
@@ -6537,56 +6561,59 @@
       color: #BAE6FD !important;
     }
 
-    /* Galaxy Deep Space Popovers: Slash Menu & Model Menu */
+    /* T6 Frosted Ice Glass Popovers: Slash Menu & Model Menu */
     .slash-menu, .edge-slash-menu {
-      background: rgba(10, 15, 32, 0.96) !important;
-      border: 1px solid rgba(148, 163, 255, 0.24) !important;
-      backdrop-filter: blur(20px) !important;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72), 0 0 28px rgba(79, 70, 229, 0.14) !important;
+      background: rgba(214, 232, 252, 0.18) !important;
+      border: 1px solid rgba(226, 238, 252, 0.34) !important;
+      backdrop-filter: blur(26px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(26px) saturate(140%) !important;
+      box-shadow: 0 22px 54px rgba(2, 6, 23, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
       border-radius: 16px !important;
     }
     .slash-item { border-radius: 10px !important; }
     .slash-item:hover, .slash-item.active {
-      background: rgba(99, 102, 241, 0.20) !important;
-      box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.26);
+      background: rgba(56, 189, 248, 0.24) !important;
+      box-shadow: inset 0 0 0 1px rgba(125, 211, 252, 0.55);
     }
-    .slash-item-cmd { color: #7DD3FC !important; }
-    .slash-item-desc { color: #94A3B8 !important; }
+    .slash-item-cmd { color: #FFFFFF !important; }
+    .slash-item-desc { color: #E0F2FE !important; }
     .slash-cmd-pill {
-      background: rgba(56, 189, 248, 0.14) !important;
-      border-color: rgba(125, 211, 252, 0.34) !important;
-      color: #BAE6FD !important;
+      background: rgba(226, 238, 252, 0.16) !important;
+      border-color: rgba(226, 238, 252, 0.34) !important;
+      color: #FFFFFF !important;
     }
 
     .model-menu, .model-submenu {
-      background: rgba(10, 15, 32, 0.96) !important;
-      border: 1px solid rgba(148, 163, 255, 0.24) !important;
-      backdrop-filter: blur(20px) !important;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75), 0 0 32px rgba(56, 189, 248, 0.10) !important;
+      background: rgba(214, 232, 252, 0.18) !important;
+      border: 1px solid rgba(226, 238, 252, 0.34) !important;
+      backdrop-filter: blur(26px) saturate(140%) !important;
+      -webkit-backdrop-filter: blur(26px) saturate(140%) !important;
+      box-shadow: 0 24px 60px rgba(2, 6, 23, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
       border-radius: 16px !important;
     }
-    .model-menu-hdr, .model-sub-hdr { color: #94A3B8 !important; }
-    .model-div { background: rgba(148, 163, 255, 0.12) !important; }
+    .model-menu-hdr, .model-sub-hdr { color: #BAE6FD !important; }
+    .model-div { background: rgba(226, 238, 252, 0.22) !important; }
     .model-row:hover, .model-row.hovered, .model-sub-opt:hover {
-      background: rgba(99, 102, 241, 0.18) !important;
+      background: rgba(56, 189, 248, 0.24) !important;
     }
     .model-row.active, .model-sub-opt.active {
-      background: rgba(56, 189, 248, 0.14) !important;
+      background: rgba(56, 189, 248, 0.30) !important;
     }
-    .model-row-name, .model-foot-title { color: #F1F5F9 !important; }
-    .model-row-eff, .model-foot-sub { color: #94A3B8 !important; }
+    .model-row-name, .model-foot-title { color: #FFFFFF !important; }
+    .model-row-eff, .model-foot-sub { color: #E0F2FE !important; }
     .model-foot-btn {
-      background: rgba(99, 102, 241, 0.20) !important;
-      border: 1px solid rgba(125, 211, 252, 0.34) !important;
-      color: #E0F2FE !important;
+      background: rgba(226, 238, 252, 0.16) !important;
+      border: 1px solid rgba(226, 238, 252, 0.34) !important;
+      color: #FFFFFF !important;
     }
     .model-foot-btn:hover {
       background: rgba(56, 189, 248, 0.28) !important;
+      border-color: rgba(125, 211, 252, 0.68) !important;
     }
     .model-i-tip {
-      background: rgba(10, 15, 32, 0.98) !important;
-      border-color: rgba(148, 163, 255, 0.26) !important;
-      color: #CBD5E1 !important;
+      background: rgba(15, 23, 42, 0.92) !important;
+      border-color: rgba(226, 238, 252, 0.34) !important;
+      color: #F8FAFC !important;
     }
 
     /* ============================================================

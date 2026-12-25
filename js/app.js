@@ -17,7 +17,10 @@
         if (agWrap) agWrap.classList.remove('open');
         const memWrap = document.getElementById('hudMemWrap');
         if (memWrap) memWrap.classList.remove('open');
-        wrap.classList.toggle('open');
+        const willOpen = !wrap.classList.contains('open');
+        if (willOpen && typeof renderHudDrawer === 'function') renderHudDrawer();
+        wrap.classList.toggle('open', willOpen);
+        if (willOpen && typeof loadTrello === 'function') loadTrello();
       } else {
         const dr = document.getElementById('hudRightDrawer');
         if (dr) dr.classList.toggle('collapsed');
@@ -56,8 +59,8 @@
           const isRunning = vst === 'running';
           const isDisabled = vst === 'disabled' || a.enabled === false;
           const isError = vst === 'error';
-          const stCol = isRunning ? '#22C55E' : (isError ? '#F43F5E' : (isDisabled ? '#64748B' : '#FBBF24'));
-          const stAcc = isRunning ? '#34D399' : (isError ? '#FB7185' : (isDisabled ? '#475569' : '#F59E0B'));
+          const stCol = isRunning ? '#22C55E' : (isError ? '#F43F5E' : (isDisabled ? '#64748B' : '#38BDF8'));
+          const stAcc = isRunning ? '#34D399' : (isError ? '#FB7185' : (isDisabled ? '#475569' : '#7DD3FC'));
           const dotOpacity = isDisabled ? '0.45' : '1';
           const isAct = hudActiveAgent === a.name;
           const avSvg = (typeof studioAvatarSvg === 'function') ? studioAvatarSvg(a, 20) : '';
@@ -81,9 +84,9 @@
         const curProj = (currentTabObj()?.project || 'Genel Stüdyo').toLowerCase();
         bdBox.innerHTML = trelloBoards.map(b => {
           const isSel = curProj === (b.shortName || '').toLowerCase();
-          return `<button type="button" class="hud-drawer-item ${isSel ? 'active' : ''}" style="--bd-col:${b.accent || '#38BDF8'}" onclick="selectChatProject('${esc(b.shortName)}');renderHudDrawer()">
+          return `<button type="button" class="hud-drawer-item ${isSel ? 'active' : ''}" style="--bd-col:#38BDF8" onclick="selectChatProject('${esc(b.shortName)}');renderHudDrawer()">
             <span class="hud-drawer-left">
-              <span class="hud-drawer-dot" style="background:${b.accent};box-shadow:0 0 8px ${b.accent}"></span>
+              <span class="hud-drawer-dot" style="background:#38BDF8;box-shadow:0 0 8px rgba(56,189,248,0.65)"></span>
               <span class="hud-drawer-name">${esc(b.shortName)}</span>
             </span>
             <span class="hud-drawer-meta" onclick="event.stopPropagation();switchView('${b.id}')" title="Panoyu Aç">%${b.overall ?? 0} ↗</span>
@@ -160,6 +163,7 @@
         renderChat();
       } else if (viewId === 'overview') {
         if (titleEl) titleEl.innerHTML = `METANOVA <span style="color:var(--cyan)">//</span> ${t('tb_overview')}`;
+        if (typeof loadOrchestrationState === 'function') loadOrchestrationState();
         if (subEl) {
           const hwNow = window._lastHw || {};
           const gLabel = hwNow.gpuName ? `${hwNow.gpuName}${hwNow.vramTotalGb ? ` (${hwNow.vramTotalGb} GB VRAM)` : ''}` : 'Yerel Donanım';
@@ -236,15 +240,21 @@
       return list;
     }
 
+    let _vaultLoadedOnce = false;
     async function loadVault() {
       const vv = document.getElementById('vaultView');
-      if (vv && !vaultData.models.length && !vaultData.images.length && !(vaultData.trash || []).length) {
+      if (_vaultLoadedOnce && vv) {
+        renderVault();
+      } else if (vv && !vaultData.models.length && !vaultData.images.length && !(vaultData.trash || []).length) {
         vv.innerHTML = `<div style="color:var(--muted);font-size:13px;padding:16px">Üretim Kasası yükleniyor...</div>`;
       }
       try {
         const r = await fetch('/api/studio/vault');
         const d = await r.json();
-        if (d.ok) vaultData = d;
+        if (d.ok) {
+          vaultData = d;
+          _vaultLoadedOnce = true;
+        }
       } catch {}
       renderVault();
     }
@@ -429,35 +439,137 @@
     window.resetModel3dCamera = resetModel3dCamera;
     window.openCurrentModel3dFolder = openCurrentModel3dFolder;
 
+    let _vaultSelectedPath = null;
+    function _detectVaultApp(it) {
+      const src = String(it?.source || '').toLowerCase();
+      const proj = String(it?.project || '').toLowerCase();
+      const path = String(it?.path || '').toLowerCase();
+      const ext = String(it?.ext || '').toUpperCase();
+      if (src.includes('modly') || proj.includes('modly') || path.includes('\\modly\\')) return 'Modly 3D';
+      if (ext === 'BLEND' || src.includes('blender') || path.includes('blender')) return 'Blender';
+      if (src.includes('fooocus') || proj.includes('fooocus') || path.includes('fooocus')) return 'Fooocus';
+      if (src.includes('generated media') || src.includes('üretim')) return 'MetaNova AI';
+      if (src.includes('audio')) return 'Ses Motoru';
+      if (src.includes('ui')) return 'MetaNova UI';
+      return it?.source || 'MetaNova';
+    }
+    function _findVaultItemByPath(p) {
+      const all = [
+        ...(vaultData.models || []).map(x => ({ ...x, _kind: 'model' })),
+        ...(vaultData.images || []).map(x => ({ ...x, _kind: 'image' })),
+        ...(vaultData.ui || []).map(x => ({ ...x, _kind: 'ui' })),
+        ...(vaultData.audio || []).map(x => ({ ...x, _kind: 'audio' })),
+      ];
+      return all.find(x => x.path === p) || null;
+    }
+    function selectVaultCard(path) {
+      _vaultSelectedPath = (_vaultSelectedPath === path) ? null : path;
+      renderVaultQuickPopup();
+      document.querySelectorAll('#vaultView .vk-card').forEach(el => {
+        el.classList.toggle('is-selected', el.dataset.vpath === _vaultSelectedPath);
+      });
+    }
+    function closeVaultQuickPopup() {
+      _vaultSelectedPath = null;
+      const pop = document.getElementById('vkQuickPopup');
+      if (pop) pop.remove();
+      document.querySelectorAll('#vaultView .vk-card.is-selected').forEach(el => el.classList.remove('is-selected'));
+    }
+    function renderVaultQuickPopup() {
+      const existing = document.getElementById('vkQuickPopup');
+      if (existing) existing.remove();
+      if (!_vaultSelectedPath) return;
+      const it = _findVaultItemByPath(_vaultSelectedPath);
+      if (!it) return;
+      const vv = document.getElementById('vaultView');
+      if (!vv) return;
+      const pEsc = esc(it.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const uEsc = esc(it.url || '').replace(/'/g, "\\'");
+      const nEsc = esc(it.name || '').replace(/'/g, "\\'");
+      const prevEsc = esc(it.previewUrl || it.url || '').replace(/'/g, "\\'");
+      const is3dLive = (it.ext === 'GLB' || it.ext === 'GLTF') && !!it.url;
+      const isHtmlUi = (it.ext === 'HTML' || it.ext === 'HTM') && !!it.url;
+      const appName = _detectVaultApp(it);
+      const previewImg = it.previewUrl || (it._kind === 'image' || (it._kind === 'ui' && it.isImage) ? it.url : '');
+      const pop = document.createElement('aside');
+      pop.id = 'vkQuickPopup';
+      pop.className = 'vk-quick-popup';
+      pop.innerHTML = `
+        <div class="vk-qp-hdr">
+          <div class="vk-qp-title-wrap">
+            <span class="vk-qp-dot"></span>
+            <span class="vk-qp-name" title="${esc(it.name)}">${esc(it.name)}</span>
+          </div>
+          <div class="vk-qp-hdr-right">
+            <span class="vk-qp-app">${esc(appName)}</span>
+            <button type="button" class="vk-qp-close" onclick="closeVaultQuickPopup()" title="Kapat">✕</button>
+          </div>
+        </div>
+        <div class="vk-qp-preview">
+          ${previewImg ? `<img src="${esc(previewImg)}" alt="${esc(it.name)}">` : (isHtmlUi ? `<iframe src="${esc(it.url)}" sandbox="allow-scripts" style="width:200%;height:200%;border:0;transform:scale(0.5);transform-origin:0 0;pointer-events:none;background:#050712"></iframe>` : `<div class="vk-thumb-glyph">${VK_ICO.cube}</div>`)}
+          <span class="vk-ext-badge ${it.isApproved ? 'is-ok' : ''}">${it.isApproved ? '★ ' : ''}${esc(it.ext || 'FILE')}</span>
+        </div>
+        <div class="vk-qp-meta">
+          <div class="vk-qp-meta-left">
+            <span class="vk-qp-meta-lbl">Üreten:</span>
+            <span class="vk-qp-meta-val" title="${esc(it.project)}">${esc(appName)} · ${esc(it.project || 'Genel')}</span>
+          </div>
+          <span class="vk-qp-size">${_vaultFormatSize(it.sizeKb)} · ${esc(it.mtimeStr || '')}</span>
+        </div>
+        <div class="vk-qp-actions">
+          <button type="button" class="vk-btn ${it.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${it.isApproved ? 'true' : 'false'})">${it.isApproved ? VK_ICO.starFill : VK_ICO.star}${it.isApproved ? 'Onaylı' : 'Onayla'}</button>
+          ${is3dLive ? `<button type="button" class="vk-btn primary" onclick="openModel3dViewer('${uEsc}','${nEsc}','${pEsc}','${prevEsc}')">3D</button>` : (isHtmlUi ? `<button type="button" class="vk-btn primary" onclick="openUiPreviewModal('${uEsc}','${nEsc}')">Önizle</button>` : (it.ext === 'BLEND' ? `<button type="button" class="vk-btn primary" onclick="openVaultItem('${pEsc}','blender')">Blender</button>` : (previewImg ? `<button type="button" class="vk-btn primary" onclick="openLightbox('${prevEsc}','${nEsc}')">Büyüt</button>` : '')))}
+          <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
+        </div>
+      `;
+      vv.appendChild(pop);
+    }
+    function openUiPreviewModal(url, title) {
+      const old = document.getElementById('vkUiPreviewModal');
+      if (old) old.remove();
+      const wrap = document.createElement('div');
+      wrap.id = 'vkUiPreviewModal';
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:1200;background:rgba(3,6,16,0.82);backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;padding:20px';
+      wrap.onclick = () => wrap.remove();
+      wrap.innerHTML = `
+        <div onclick="event.stopPropagation()" style="width:min(1120px,94vw);height:min(760px,88vh);display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:#080D1F;border:1px solid rgba(56,189,248,0.45);box-shadow:0 28px 80px rgba(0,0,0,0.75)">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid rgba(148,163,255,0.20);background:rgba(10,16,34,0.95)">
+            <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:#F1F5F9">
+              <span style="width:8px;height:8px;border-radius:50%;background:#38BDF8;box-shadow:0 0 8px #38BDF8"></span>
+              <span>${esc(title || 'UI Önizleme')}</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <a href="${esc(url)}" target="_blank" class="vk-btn" style="flex:0 0 auto;padding:0 12px;height:28px;text-decoration:none;display:inline-flex;align-items:center">Yeni Sekme ↗</a>
+              <button type="button" class="vk-qp-close" onclick="document.getElementById('vkUiPreviewModal')?.remove()">✕</button>
+            </div>
+          </div>
+          <iframe src="${esc(url)}" sandbox="allow-scripts allow-forms" style="flex:1;width:100%;border:0;background:#050712"></iframe>
+        </div>
+      `;
+      document.body.appendChild(wrap);
+    }
+    window.openUiPreviewModal = openUiPreviewModal;
+    window.selectVaultCard = selectVaultCard;
+    window.closeVaultQuickPopup = closeVaultQuickPopup;
+
     function renderVaultModelCard(m) {
       const pEsc = esc(m.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const projEsc = esc(m.project).replace(/'/g, "\\'");
       const is3dLive = (m.ext === 'GLB' || m.ext === 'GLTF') && !!m.url;
-      const uEsc = esc(m.url || '').replace(/'/g, "\\'");
-      const nEsc = esc(m.name || '').replace(/'/g, "\\'");
-      const prevEsc = esc(m.previewUrl || '').replace(/'/g, "\\'");
-      const thumbClick = is3dLive
-        ? `onclick="openModel3dViewer('${uEsc}','${nEsc}','${pEsc}','${prevEsc}')"`
-        : (m.previewUrl ? `onclick="openLightbox('${prevEsc}','${nEsc}')"` : '');
+      const appName = _detectVaultApp(m);
       return `
-        <article class="vk-card ${m.isApproved ? 'approved' : ''}">
-          <div class="vk-thumb ${(is3dLive || m.previewUrl) ? 'clickable' : ''}" ${thumbClick}>
+        <article class="vk-card ${m.isApproved ? 'approved' : ''} ${_vaultSelectedPath === m.path ? 'is-selected' : ''}" data-vpath="${esc(m.path)}" onclick="selectVaultCard('${pEsc}')">
+          <div class="vk-thumb clickable">
             ${m.previewUrl ? `<img src="${esc(m.previewUrl)}" alt="${esc(m.name)}">` : `<div class="vk-thumb-glyph">${VK_ICO.cube}</div>`}
             <span class="vk-ext-badge ${m.isApproved ? 'is-ok' : ''}">${m.isApproved ? '★ ' : ''}${esc(m.ext || '3D')}</span>
-            ${is3dLive ? `<span class="vk-3d-pill">↻ 3D Döndür</span>` : ''}
+            ${is3dLive ? `<span class="vk-3d-pill">↻ 3D</span>` : ''}
             <button type="button" class="vk-trash-btn" onclick="event.stopPropagation();trashVaultItem('${pEsc}','${projEsc}')" title="Çöp Kutusuna At (10 gün saklanır)">${ICO_TRASH}</button>
           </div>
           <div class="vk-body">
             <div class="vk-name" title="${esc(m.name)}">${esc(m.name)}</div>
             <div class="vk-meta">
-              <span class="vk-meta-proj" title="${esc(m.project)}">${esc(m.project)}</span>
-              <span>${_vaultFormatSize(m.sizeKb)} · ${esc(m.mtimeStr || '')}</span>
-            </div>
-            <div class="vk-actions">
-              <button type="button" class="vk-btn ${m.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${m.isApproved ? 'true' : 'false'})">${m.isApproved ? VK_ICO.starFill : VK_ICO.star}${m.isApproved ? 'Onaylı' : 'Onayla'}</button>
-              ${is3dLive ? `<button type="button" class="vk-btn primary" onclick="openModel3dViewer('${uEsc}','${nEsc}','${pEsc}','${prevEsc}')">3D</button>` : ''}
-              ${m.ext === 'BLEND' ? `<button type="button" class="vk-btn primary" onclick="openVaultItem('${pEsc}','blender')">Blender</button>` : ''}
-              <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
+              <span class="vk-meta-proj" title="${esc(appName)} · ${esc(m.project)}">${esc(appName)} · ${esc(m.project)}</span>
+              <span>${_vaultFormatSize(m.sizeKb)}</span>
             </div>
           </div>
         </article>
@@ -864,7 +976,8 @@
       await togglePeerP2p(true);
     }
 
-    function renderWorkspaceBlueprint() {
+    let _lastWorkspaceRenderSig = '';
+    function renderWorkspaceBlueprint(force = false) {
       const wv = document.getElementById('workspaceView');
       if (!wv) return;
       wv.classList.add('tfr-root');
@@ -880,21 +993,30 @@
       const isMember = st.teamRole === 'member';
       const roster = Array.isArray(st.roster) ? st.roster : [];
       const hasTeam = Boolean(team || peers.length > 0 || roster.length > 0);
-      const serverName = st.teamName || (team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'MetaNova Sunucusu'));
+      const serverName = st.teamName || (team ? team.name : (peers[0]?.name || peers[0]?.remoteName || 'STÜDYO SUNUCUSU'));
       const hw = (typeof lastStatusData !== 'undefined' && lastStatusData && lastStatusData.hardware) ? lastStatusData.hardware : {};
-      const vramPct = Number(hw.vramPct || parseInt(document.getElementById('cp09VramPct')?.textContent || '25', 10) || 25);
+      const gpuName = hw.gpuName || document.getElementById('cp09GpuName')?.textContent || 'GPU Hazır';
       const vramSub = document.getElementById('cp09VramGb')?.textContent || '2.0 / 8.0 GB';
+      const ramSub = document.getElementById('cp09RamGb')?.textContent || '9.8 / 15.9 GB';
+
+      // Skip full innerHTML rebuild when state is unchanged or user is typing in Join input (prevents flicker/glitch)
+      const activeEl = document.activeElement;
+      if (!force && activeEl && wv.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        return;
+      }
+      const wsSig = JSON.stringify([
+        serverName, st.displayName, st.p2pInvite, p2p.status, isMember, hasTeam,
+        myModels.length, sh,
+        peers.map(p => [p.id, p.name, p.online, p.status, p.connected, Array.isArray(p.models) ? p.models.length : p.modelCount]),
+        roster.map(m => [m.id, m.name, m.online, m.role, m.modelCount]),
+        gpuName
+      ]);
+      if (!force && wv.querySelector('.ss-shell') && wsSig === _lastWorkspaceRenderSig) {
+        return;
+      }
+      _lastWorkspaceRenderSig = wsSig;
 
       const selfName = st.displayName || 'Bu Bilgisayar';
-      const selfEntry = {
-        id: 'self',
-        name: selfName,
-        role: isMember ? 'Üye' : 'Sunucu Sahibi',
-        isSelf: true,
-        online: true,
-        modelCount: myModels.length,
-        models: myModels,
-      };
       const remoteMembers = [];
       if (isMember && roster.length) {
         roster.filter(m => !m.isSelf).forEach((m, idx) => {
@@ -902,7 +1024,6 @@
             id: m.id || `roster_${idx}`,
             name: m.name || `Üye ${idx + 1}`,
             role: m.role === 'leader' ? 'Sunucu Sahibi' : 'Üye',
-            isSelf: false,
             online: Boolean(m.online),
             modelCount: Number(m.modelCount || 0),
             models: m.models || [],
@@ -915,282 +1036,125 @@
             id: p.id || `peer_${idx}`,
             name: p.name || p.remoteName || `Üye ${idx + 1}`,
             role: p.role === 'leader' ? 'Sunucu Sahibi' : 'Üye',
-            isSelf: false,
             online: isOn,
             modelCount: Array.isArray(p.models) ? p.models.length : Number(p.modelCount || 0),
             models: Array.isArray(p.models) ? p.models : [],
           });
         });
       }
-      const allMembers = [selfEntry, ...remoteMembers];
-      const onlineCount = allMembers.filter(m => m.online).length;
-      const totalCount = allMembers.length;
+      const onlineCount = 1 + remoteMembers.filter(m => m.online).length;
       const p2pRunning = p2p.status === 'running';
       const p2pBusy = p2p.status === 'starting' || p2p.status === 'downloading';
+      const shortInvite = st.p2pInvite
+        ? (st.p2pInvite.length > 22 ? st.p2pInvite.slice(0, 12) + '…' + st.p2pInvite.slice(-6) : st.p2pInvite)
+        : (p2pBusy ? 'Hazırlanıyor…' : 'Davet Kodu Kopyala');
 
-      const initials = (name) => String(name || 'U').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase() || 'U';
+      const icoPc = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`;
+      const icoHub = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg>`;
+      const icoCopy = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+      const icoPlus = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>`;
 
-      // EMPTY STATE: Server Creation & Join Lobby
-      if (!hasTeam) {
-        wv.innerHTML = `
-          <div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px;overflow-y:auto">
-            <div style="width:100%;max-width:860px;display:flex;flex-direction:column;gap:22px">
-              <div style="text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
-                <div style="width:52px;height:52px;border-radius:14px;background:rgba(15,118,110,0.18);border:1px solid rgba(45,212,191,0.35);display:flex;align-items:center;justify-content:center;color:#5EEAD4">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4.5m0 0-5.2 4.1M12 12l5.2 4.1"/></svg>
-                </div>
-                <h2 style="margin:0;font-size:22px;font-weight:700;color:#F8FAFC;letter-spacing:-0.02em">Stüdyo Sunucusu Kur veya Katıl</h2>
-                <p style="margin:0;font-size:13px;color:#94A3B8;max-width:520px;line-height:1.5">Kendi özel P2P stüdyo sunucunu başlatıp takım arkadaşlarını davet et; bilgisayarları açık olduğunda canlı olarak bağlanıp yerel modelleri ve üretimi paylaşın.</p>
-              </div>
-
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
-                <div style="padding:24px;border-radius:16px;background:rgba(15,23,42,0.82);border:1px solid rgba(45,212,191,0.28);display:flex;flex-direction:column;gap:16px">
-                  <div>
-                    <div style="font-size:11px;font-weight:700;color:#5EEAD4;letter-spacing:0.08em;text-transform:uppercase">Yeni Sunucu</div>
-                    <div style="font-size:17px;font-weight:700;color:#F8FAFC;margin-top:4px">Kendi Sunucunu Başlat</div>
-                    <div style="font-size:12.5px;color:#94A3B8;margin-top:4px">Sunucuya bir isim ver; anında şifreli davet kodu üretip arkadaşlarını içeri al.</div>
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:6px">
-                    <label style="font-size:11.5px;color:#CBD5E1;font-weight:600">Sunucu Adı</label>
-                    <input id="teamNameInp" class="settings-search" style="margin:0;width:100%;padding:10px 12px;font-size:13px;background:#071120!important;border:1px solid rgba(148,163,184,0.22)!important;border-radius:10px;color:#F8FAFC!important" placeholder="Örn: MechForge Stüdyo" onkeydown="if(event.key==='Enter')createStudioTeam()">
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:6px">
-                    <span style="font-size:11.5px;color:#94A3B8">Sunucuda paylaşılacak servisler:</span>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap">
-                      <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),ollama:${sh.ollama === false}}})">Ollama</button>
-                      <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),lmstudio:${sh.lmstudio === false}}})">LM Studio</button>
-                      <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),freellmapi:${!sh.freellmapi}}})">FreeLLMAPI</button>
-                    </div>
-                  </div>
-                  <button type="button" class="btn-prim" style="margin-top:auto;padding:11px 16px;font-size:13px;font-weight:600;border-radius:10px;width:100%" onclick="createStudioTeam()">Sunucuyu Kur</button>
-                </div>
-
-                <div style="padding:24px;border-radius:16px;background:rgba(15,23,42,0.82);border:1px solid rgba(148,163,184,0.18);display:flex;flex-direction:column;gap:16px">
-                  <div>
-                    <div style="font-size:11px;font-weight:700;color:#94A3B8;letter-spacing:0.08em;text-transform:uppercase">Davet ile Bağlan</div>
-                    <div style="font-size:17px;font-weight:700;color:#F8FAFC;margin-top:4px">Mevcut Sunucuya Katıl</div>
-                    <div style="font-size:12.5px;color:#94A3B8;margin-top:4px">Sunucu sahibinden aldığın <code style="color:#5EEAD4">espeer://</code> davet kodunu aşağıya yapıştır.</div>
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:6px">
-                    <label style="font-size:11.5px;color:#CBD5E1;font-weight:600">Davet Kodu</label>
-                    <input id="peerInviteInput" class="settings-search" style="margin:0;width:100%;padding:10px 12px;font-size:12px;font-family:Consolas,monospace;background:#071120!important;border:1px solid rgba(148,163,184,0.22)!important;border-radius:10px;color:#F8FAFC!important" placeholder="espeer://..." onkeydown="if(event.key==='Enter')addPeerFriend(this)">
-                  </div>
-                  <div style="font-size:11.5px;color:#64748B;line-height:1.45;padding:10px 12px;border-radius:10px;background:rgba(7,17,32,0.6);border:1px solid rgba(148,163,184,0.1)">
-                    Bağlandığında sunucudaki tüm üyelerin çevrimiçi durumu ve paylaşılan AI modelleri otomatik olarak senkronize edilir.
-                  </div>
-                  <button type="button" class="btn-ghost" style="margin-top:auto;padding:11px 16px;font-size:13px;font-weight:600;border-radius:10px;width:100%;border-color:rgba(148,163,184,0.3)" onclick="addPeerFriend(this)">Sunucuya Katıl</button>
+      const cards = [];
+      remoteMembers.forEach(m => {
+        cards.push(`
+          <div class="ss-slot-card ${m.online ? 'is-online' : 'is-offline'}">
+            <div class="ss-node-top">
+              <div class="ss-node-id">
+                <div class="ss-node-ico ${m.online ? 'online' : 'offline'}">${icoPc}</div>
+                <div style="min-width:0">
+                  <div class="ss-node-name">${esc(m.name)}</div>
+                  <div class="ss-node-sub ${m.online ? 'online' : ''}">${m.online ? '● Çevrimiçi' : '○ Çevrimdışı'}</div>
                 </div>
               </div>
+              <span class="ss-node-spec">${m.modelCount} model</span>
+            </div>
+            <div class="ss-node-chips">
+              <span class="ss-chip">${esc(m.role)}</span>
+              ${(m.models || []).slice(0, 2).map(mm => `<span class="ss-chip sky">${esc(typeof mm === 'string' ? mm : (mm.name || mm.id || 'AI'))}</span>`).join('')}
             </div>
           </div>
-        `;
-        return;
-      }
-
-      // ACTIVE SERVER LOBBY (Full-width, Industrial Orange & Graphite Gray, High-Craft Density)
-      const totalSharedModels = allMembers.reduce((acc, m) => acc + (m.modelCount || 0), 0);
-      const clockTxt = (document.getElementById('clock')?.textContent || '--:--:--').replace('SYNC ', '');
-      const ramPct = Number(hw.ramPct || parseInt(document.getElementById('cp09RamPct')?.textContent || '62', 10) || 62);
-      const ramSub = document.getElementById('cp09RamGb')?.textContent || '9.8 / 15.9 GB';
-      const allSharedModelRows = [];
-      allMembers.forEach(m => {
-        (m.models || []).forEach(mm => {
-          allSharedModelRows.push({
-            model: typeof mm === 'string' ? mm : (mm.name || mm.id || 'Model'),
-            owner: m.name + (m.isSelf ? ' (Sen)' : ''),
-            online: m.online,
-          });
-        });
+        `);
       });
 
+      const slotTotal = Math.max(8, cards.length);
+      for (let i = cards.length; i < slotTotal; i++) {
+        cards.push(`
+          <button type="button" class="ss-slot-card is-empty" onclick="${!isMember ? 'quickInviteTeamServer()' : 'document.getElementById(\'peerInviteInput\')?.focus()'}" title="Üye davet et veya bağlan">
+            <div class="ss-empty-ico">${icoPlus}</div>
+            <div class="ss-empty-title">İstasyon Slotu #${i + 1}</div>
+            <div class="ss-empty-sub">${!isMember ? 'Davet koduyla üye ekle' : 'Bağlantı bekleniyor'}</div>
+          </button>
+        `);
+      }
+
       wv.innerHTML = `
-        <div style="height:100%;display:flex;flex-direction:column;padding:18px 24px 20px 84px;gap:16px;overflow-y:auto;width:100%;background:radial-gradient(circle at 18% 0%, rgba(249,115,22,0.08), transparent 46%), #111317">
-          <!-- Full-Width Industrial Server Header -->
-          <div style="padding:18px 22px;border-radius:14px;background:linear-gradient(180deg, #1B1E24 0%, #15181D 100%);border:1px solid rgba(249,115,22,0.28);box-shadow:inset 0 1px 0 rgba(255,255,255,0.04);display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
-            <div style="display:flex;align-items:center;gap:14px;min-width:0">
-              <div style="width:48px;height:48px;border-radius:12px;background:rgba(249,115,22,0.16);border:1px solid rgba(249,115,22,0.45);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:#FB923C;flex-shrink:0">
-                ${esc(initials(serverName))}
-              </div>
-              <div style="min-width:0">
-                <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
-                  <h2 style="margin:0;font-size:19px;font-weight:700;color:#F4F4F5;letter-spacing:-0.01em">${esc(serverName)}</h2>
-                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:600;background:${p2pRunning ? 'rgba(249,115,22,0.16)' : 'rgba(113,113,122,0.18)'};color:${p2pRunning ? '#FB923C' : '#D4D4D8'};border:1px solid ${p2pRunning ? 'rgba(249,115,22,0.4)' : 'rgba(113,113,122,0.3)'}">
-                    <span style="width:6px;height:6px;border-radius:50%;background:${p2pRunning ? '#F97316' : (p2pBusy ? '#FBBF24' : '#A1A1AA')}"></span>
-                    ${p2pRunning ? 'SUNUCU AÇIK · P2P ŞİFRELİ' : (p2pBusy ? 'BAŞLATILIYOR...' : 'YEREL HAZIR')}
-                  </span>
-                  <span style="padding:3px 8px;border-radius:6px;font-size:10.5px;font-family:Consolas,monospace;background:#20242B;color:#A1A1AA;border:1px solid rgba(255,255,255,0.06)">IROH QUIC · E2E</span>
-                </div>
-                <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:12px;color:#A1A1AA;margin-top:5px;font-variant-numeric:tabular-nums">
-                  <span><strong style="color:#F4F4F5">${onlineCount}/${totalCount}</strong> Çevrimiçi Üye</span>
-                  <span style="color:#3F3F46">•</span>
-                  <span><strong style="color:#FB923C">${totalSharedModels}</strong> Paylaşılan Model</span>
-                  <span style="color:#3F3F46">•</span>
-                  <span>GPU VRAM <strong style="color:#F4F4F5">${esc(vramSub)}</strong> (${vramPct}%)</span>
-                  <span style="color:#3F3F46">•</span>
-                  <span>RAM <strong style="color:#F4F4F5">${esc(ramSub)}</strong> (${ramPct}%)</span>
-                </div>
-              </div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              ${!isMember ? `
-                <button type="button" style="padding:9px 16px;font-size:12.5px;font-weight:700;border-radius:9px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer" onclick="quickInviteTeamServer()">
-                  ${p2pRunning && st.p2pInvite ? 'Davet Kodunu Kopyala' : '+ Üye Davet Et'}
+        <div class="ss-shell">
+          <div class="ss-wire-frame">
+            <div class="ss-wire-top">
+              <!-- TOP-LEFT: Davet Kodu Kopyalama -->
+              <div class="ss-wire-side">
+                <button type="button" class="ss-wire-pill-btn ${p2pRunning && st.p2pInvite ? 'is-ready' : ''}" onclick="quickInviteTeamServer()" title="Davet Kodunu Kopyala veya P2P Yayını Başlat">
+                  ${icoCopy}
+                  <span class="ss-pill-txt">${esc(shortInvite)}</span>
                 </button>
-              ` : ''}
-              <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;background:#20242B;border-color:rgba(255,255,255,0.1);color:#E4E4E7" onclick="refreshPeersList(this)">↻ Yenile</button>
-              ${!isMember && (p2pRunning || p2pBusy) ? `<button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;color:#FCA5A5;border-color:rgba(248,113,113,0.28)" onclick="togglePeerP2p(false)">Yayını Durdur</button>` : ''}
-              <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:12px;border-radius:9px;color:#FCA5A5;border-color:rgba(248,113,113,0.28)" onclick="dissolveStudioTeam()">${isMember ? 'Sunucudan Ayrıl' : 'Sunucuyu Kapat'}</button>
-            </div>
-          </div>
+              </div>
 
-          <!-- Telemetry Strip (4 balanced KPI tiles) -->
-          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px">
-            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
-              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Aktif Bilgisayarlar</div>
-              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
-                <span style="font-size:20px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${onlineCount} <span style="font-size:12px;color:#71717A">/ ${totalCount}</span></span>
-                <span style="font-size:11px;color:#FB923C;font-weight:600">${onlineCount === totalCount ? 'Tümü Açık' : 'Kısmi'}</span>
-              </div>
-            </div>
-            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
-              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Model Havuzu</div>
-              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
-                <span style="font-size:20px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${totalSharedModels}</span>
-                <span style="font-size:11px;color:#A1A1AA">Erişilebilir</span>
-              </div>
-            </div>
-            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
-              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Tünel Protokolü</div>
-              <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px">
-                <span style="font-size:16px;font-weight:700;color:${p2pRunning ? '#FB923C' : '#D4D4D8'}">${p2pRunning ? 'P2P Aktif' : 'Beklemede'}</span>
-                <span style="font-size:11px;font-family:Consolas,monospace;color:#71717A">QUIC</span>
-              </div>
-            </div>
-            <div style="padding:13px 16px;border-radius:12px;background:#171A20;border:1px solid rgba(255,255,255,0.07)">
-              <div style="font-size:10.5px;font-weight:600;color:#71717A;text-transform:uppercase;letter-spacing:0.06em">Yerel GPU Yükü</div>
-              <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
-                <div style="flex:1;height:6px;border-radius:999px;background:#272B34;overflow:hidden">
-                  <div style="width:${Math.min(100, Math.max(4, vramPct))}%;height:100%;background:linear-gradient(90deg,#EA580C,#FB923C)"></div>
-                </div>
-                <span style="font-size:12px;font-weight:700;color:#F4F4F5;font-variant-numeric:tabular-nums">${vramPct}%</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Main 2-Column Balanced Workspace -->
-          <div style="display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start;flex:1">
-            <!-- Left Column: Members + Shared Model Pool -->
-            <div style="display:flex;flex-direction:column;gap:16px">
-              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:14px">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <div style="font-size:12.5px;font-weight:700;color:#E4E4E7;letter-spacing:0.04em;text-transform:uppercase">Bağlı Üyeler &amp; Bilgisayarlar</div>
-                  <span style="font-size:11px;color:#A1A1AA;font-variant-numeric:tabular-nums">${onlineCount} çevrimiçi · ${totalCount - onlineCount} çevrimdışı</span>
-                </div>
-                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">
-                  ${allMembers.map(m => `
-                    <div style="padding:15px;border-radius:12px;background:#1D2028;border:1px solid ${m.online ? 'rgba(249,115,22,0.34)' : 'rgba(255,255,255,0.07)'};display:flex;flex-direction:column;gap:11px">
-                      <div style="display:flex;align-items:center;gap:11px">
-                        <div style="position:relative;width:40px;height:40px;border-radius:10px;background:${m.isSelf ? 'rgba(249,115,22,0.18)' : '#262A34'};border:1px solid ${m.online ? 'rgba(249,115,22,0.45)' : 'rgba(255,255,255,0.1)'};display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:${m.isSelf ? '#FB923C' : '#E4E4E7'};flex-shrink:0">
-                          ${esc(initials(m.name))}
-                          <span style="position:absolute;right:-3px;bottom:-3px;width:11px;height:11px;border-radius:50%;background:${m.online ? '#F97316' : '#52525B'};border:2px solid #1D2028"></span>
-                        </div>
-                        <div style="min-width:0;flex:1">
-                          <div style="font-size:13.5px;font-weight:700;color:#F4F4F5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}${m.isSelf ? ' (Sen)' : ''}</div>
-                          <div style="font-size:11.5px;color:${m.online ? '#FB923C' : '#71717A'};margin-top:2px">${m.online ? 'Bilgisayar Açık · Bağlı' : 'Çevrimdışı'}</div>
-                        </div>
+              <!-- TOP-CENTER: Wide Hero Card (Sunucu Sahibi / Kontroller) -->
+              <div class="ss-wire-hero">
+                <div class="ss-hero-top">
+                  <div class="ss-hero-id">
+                    <div class="ss-hub-ico sm">${icoHub}</div>
+                    <div style="min-width:0">
+                      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <h2 class="ss-hero-title">${esc(hasTeam ? serverName : selfName)}</h2>
+                        <span class="ss-status-pill ${p2pRunning ? 'online' : 'ready'}">● ${p2pRunning ? 'ÇEVRİMİÇİ · P2P' : (p2pBusy ? 'BAŞLATILIYOR…' : 'YEREL HAZIR')}</span>
                       </div>
-                      <div style="display:flex;align-items:center;justify-content:space-between;padding-top:9px;border-top:1px solid rgba(255,255,255,0.06);font-size:11.5px;color:#A1A1AA">
-                        <span style="padding:2px 8px;border-radius:5px;background:#262A34;color:#D4D4D8;font-size:10.5px;font-weight:600">${esc(m.role)}</span>
-                        <span style="font-family:Consolas,monospace;color:#E4E4E7">${m.modelCount} model</span>
-                      </div>
-                    </div>
-                  `).join('')}
-
-                  ${!isMember ? `
-                    <button type="button" onclick="quickInviteTeamServer()" style="padding:15px;border-radius:12px;background:rgba(249,115,22,0.05);border:1.5px dashed rgba(249,115,22,0.34);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;cursor:pointer;min-height:112px;color:#A1A1AA">
-                      <span style="font-size:20px;color:#FB923C;line-height:1">+</span>
-                      <span style="font-size:13px;font-weight:700;color:#F4F4F5">Yeni Üye Davet Et</span>
-                      <span style="font-size:11px;color:#A1A1AA">${p2pRunning && st.p2pInvite ? 'Davet kodunu kopyala' : 'P2P davet linki oluştur'}</span>
-                    </button>
-                  ` : ''}
-                </div>
-              </div>
-
-              <!-- Shared Models & Live Port Table -->
-              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:12px">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <div style="font-size:12.5px;font-weight:700;color:#E4E4E7;letter-spacing:0.04em;text-transform:uppercase">Sunucudaki Paylaşılan Modeller</div>
-                  <span style="font-size:11px;font-family:Consolas,monospace;color:#71717A">${allSharedModelRows.length} KAYIT</span>
-                </div>
-                ${allSharedModelRows.length ? `
-                  <div style="display:flex;flex-direction:column;gap:6px">
-                    ${allSharedModelRows.slice(0, 8).map(row => `
-                      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:9px;background:#1D2028;border:1px solid rgba(255,255,255,0.05);font-size:12px">
-                        <span style="font-family:Consolas,monospace;color:#F4F4F5;font-weight:600">${esc(row.model)}</span>
-                        <div style="display:flex;align-items:center;gap:10px">
-                          <span style="color:#A1A1AA;font-size:11.5px">${esc(row.owner)}</span>
-                          <span style="padding:2px 7px;border-radius:5px;font-size:10px;font-weight:700;background:${row.online ? 'rgba(249,115,22,0.16)' : 'rgba(113,113,122,0.18)'};color:${row.online ? '#FB923C' : '#A1A1AA'}">${row.online ? 'HAZIR' : 'KAPALI'}</span>
-                        </div>
-                      </div>
-                    `).join('')}
-                  </div>
-                ` : `
-                  <div style="padding:14px;border-radius:10px;background:#1D2028;border:1px solid rgba(255,255,255,0.05);font-size:12px;color:#A1A1AA;display:flex;align-items:center;justify-content:space-between;gap:12px">
-                    <span>Henüz paylaşılan yerel model algılanmadı. Ollama, LM Studio veya FreeLLMAPI açıkken otomatik listelenir.</span>
-                    <button type="button" class="btn-ghost" style="padding:5px 10px;font-size:11px;white-space:nowrap" onclick="refreshPeersList(this)">Tara</button>
-                  </div>
-                `}
-              </div>
-            </div>
-
-            <!-- Right Column: Invite, Share Services & Tunnel Ports -->
-            <div style="display:flex;flex-direction:column;gap:14px">
-              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(249,115,22,0.24);display:flex;flex-direction:column;gap:12px">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <div style="font-size:13px;font-weight:700;color:#F4F4F5">İnsan Davet Et</div>
-                  <span style="font-size:10.5px;font-family:Consolas,monospace;color:#FB923C">espeer://</span>
-                </div>
-                ${!isMember ? `
-                  ${p2p.error ? `<div style="font-size:11.5px;color:#FCA5A5">Hata: ${esc(p2p.error)}</div>` : ''}
-                  ${p2pRunning && st.p2pInvite ? `
-                    <div style="display:flex;flex-direction:column;gap:8px">
-                      <div style="font-size:11.5px;color:#A1A1AA">Bu davet kodunu arkadaşına gönder:</div>
-                      <input class="settings-search" style="margin:0;width:100%;padding:9px 10px;font-size:11px;font-family:Consolas,monospace;background:#111317!important;border:1px solid rgba(249,115,22,0.3)!important;border-radius:8px;color:#FB923C!important" readonly value="${esc(st.p2pInvite)}">
-                      <button type="button" style="padding:9px 12px;font-size:12px;font-weight:700;border-radius:8px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer;width:100%" onclick="copyTextToClipboard('${esc(st.p2pInvite)}','Davet kodu kopyalandı!')">Davet Kodunu Kopyala</button>
-                    </div>
-                  ` : `
-                    <div style="font-size:12px;color:#A1A1AA;line-height:1.45">Arkadaşlarının sunucuna bağlanabilmesi için P2P davet bağlantısını başlat.</div>
-                    <button type="button" style="padding:9px 12px;font-size:12.5px;font-weight:700;border-radius:8px;border:1px solid #FB923C;background:#EA580C;color:#FFF;cursor:pointer;width:100%" onclick="togglePeerP2p(true)">${p2pBusy ? 'Bağlantı Hazırlanıyor...' : 'Davet Kodu Oluştur'}</button>
-                  `}
-                  <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:12px;display:flex;flex-direction:column;gap:8px">
-                    <div style="font-size:11.5px;color:#A1A1AA">Başka bir üyenin kodunu ekle:</div>
-                    <div style="display:flex;gap:6px">
-                      <input id="peerInviteInput" class="settings-search" style="margin:0;flex:1;min-width:0;padding:8px 9px;font-size:11px;font-family:Consolas,monospace;background:#111317!important;border:1px solid rgba(255,255,255,0.12)!important;border-radius:8px;color:#F4F4F5!important" placeholder="espeer://...">
-                      <button type="button" class="btn-ghost" style="padding:8px 12px;font-size:11.5px;border-radius:8px;white-space:nowrap;background:#20242B;color:#F4F4F5" onclick="addPeerFriend(this)">+ Ekle</button>
+                      <div class="ss-hero-sub">${esc(gpuName)} · VRAM ${esc(vramSub)} · RAM ${esc(ramSub)} · <strong>${onlineCount}</strong> Aktif</div>
                     </div>
                   </div>
-                ` : `<div style="font-size:12px;color:#A1A1AA">Bu sunucuya üye olarak bağlısın. Yeni üye davetini yalnızca sunucu sahibi oluşturabilir.</div>`}
+                  <div class="ss-hero-btns">
+                    <button type="button" class="ss-btn-ghost sm" onclick="refreshPeersList(this)" title="Yenile">↻</button>
+                    ${hasTeam && !isMember && (p2pRunning || p2pBusy) ? `<button type="button" class="ss-btn-danger sm" onclick="togglePeerP2p(false)">Durdur</button>` : ''}
+                    ${hasTeam ? `<button type="button" class="ss-btn-danger sm" onclick="dissolveStudioTeam()">${isMember ? 'Ayrıl' : 'Kapat'}</button>` : ''}
+                  </div>
+                </div>
+
+                ${!hasTeam ? `
+                  <div class="ss-hero-create">
+                    <input id="teamNameInp" class="ss-input" placeholder="Yeni sunucu adı (örn: MechForge Stüdyo)" onkeydown="if(event.key==='Enter')createStudioTeam()">
+                    <button type="button" class="ss-btn-primary sm" onclick="createStudioTeam()">Sunucuyu Kur</button>
+                  </div>
+                ` : ''}
+
+                <div class="ss-hero-services">
+                  <button type="button" class="ss-toggle-chip ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})">
+                    <span class="ss-dot"></span><span>Paylaşım</span><span class="ss-sw"><i></i></span>
+                  </button>
+                  <button type="button" class="ss-toggle-chip ${sh.ollama !== false ? 'on' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),ollama:${sh.ollama === false}}})">
+                    <span class="ss-dot"></span><span>Ollama</span><span class="ss-sw"><i></i></span>
+                  </button>
+                  <button type="button" class="ss-toggle-chip ${sh.lmstudio !== false ? 'on' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),lmstudio:${sh.lmstudio === false}}})">
+                    <span class="ss-dot"></span><span>LM Studio</span><span class="ss-sw"><i></i></span>
+                  </button>
+                  <button type="button" class="ss-toggle-chip ${sh.freellmapi ? 'on' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),freellmapi:${!sh.freellmapi}}})">
+                    <span class="ss-dot"></span><span>FreeLLMAPI</span><span class="ss-sw"><i></i></span>
+                  </button>
+                  <span class="ss-port-tag">${myModels.length} model · :4173</span>
+                </div>
               </div>
 
-              <div style="padding:18px;border-radius:14px;background:#171A20;border:1px solid rgba(255,255,255,0.07);display:flex;flex-direction:column;gap:12px">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <div style="font-size:13px;font-weight:700;color:#F4F4F5">Paylaşılan Servisler</div>
-                  <button type="button" class="sw ${st.enabled ? 'on' : ''}" onclick="savePeerShareSettings({enabled:${!st.enabled}})" title="Paylaşımı Aç/Kapat"></button>
-                </div>
-                <div style="font-size:11.5px;color:#A1A1AA">Sunucudaki üyelerin erişebileceği yerel kaynaklar:</div>
-                <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button type="button" class="am-pill ${sh.ollama !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),ollama:${sh.ollama === false}}})">Ollama</button>
-                  <button type="button" class="am-pill ${sh.lmstudio !== false ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),lmstudio:${sh.lmstudio === false}}})">LM Studio</button>
-                  <button type="button" class="am-pill ${sh.freellmapi ? 'active' : ''}" onclick="savePeerShareSettings({shareServices:{...(peerMeshState?.shareServices||{}),freellmapi:${!sh.freellmapi}}})">FreeLLMAPI</button>
-                </div>
-                <div style="border-top:1px solid rgba(255,255,255,0.07);padding-top:10px;display:flex;flex-direction:column;gap:6px;font-size:11.5px">
-                  <div style="color:#71717A;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Yerel Stüdyo Portları</div>
-                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>MetaNova Sunucu</span><span style="font-family:Consolas,monospace;color:#FB923C">:4173</span></div>
-                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>Modly 3D Motoru</span><span style="font-family:Consolas,monospace;color:#A1A1AA">:8766</span></div>
-                  <div style="display:flex;justify-content:space-between;color:#D4D4D8"><span>Blender Köprüsü</span><span style="font-family:Consolas,monospace;color:#A1A1AA">:9876</span></div>
-                  <div style="display:flex;justify-content:space-between;color:#71717A;padding-top:4px"><span>Son Senkron</span><span style="font-family:Consolas,monospace">${esc(clockTxt)}</span></div>
+              <!-- TOP-RIGHT: Katılma Kısmı -->
+              <div class="ss-wire-side">
+                <div class="ss-wire-join-pill">
+                  <input id="peerInviteInput" class="ss-join-inp" placeholder="espeer:// kod..." onkeydown="if(event.key==='Enter')addPeerFriend(this)">
+                  <button type="button" class="ss-join-btn" onclick="addPeerFriend(this)">Katıl</button>
                 </div>
               </div>
+            </div>
+
+            <!-- BOTTOM 4x2 WORKSTATION GRID -->
+            <div class="ss-wire-grid">
+              ${cards.join('')}
             </div>
           </div>
         </div>
@@ -1202,9 +1166,10 @@
     function renderVaultImgCard(im) {
       const pEsc = esc(im.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const projEsc = esc(im.project).replace(/'/g, "\\'");
+      const appName = _detectVaultApp(im);
       return `
-        <article class="vk-card ${im.isApproved ? 'approved' : ''}">
-          <div class="vk-thumb clickable" onclick="openLightbox('${esc(im.url)}','${esc(im.name)}')">
+        <article class="vk-card ${im.isApproved ? 'approved' : ''} ${_vaultSelectedPath === im.path ? 'is-selected' : ''}" data-vpath="${esc(im.path)}" onclick="selectVaultCard('${pEsc}')">
+          <div class="vk-thumb clickable">
             <img src="${esc(im.url)}" alt="${esc(im.name)}">
             <span class="vk-ext-badge ${im.isApproved ? 'is-ok' : ''}">${im.isApproved ? '★ ' : ''}${esc(im.ext || 'IMG')}</span>
             <button type="button" class="vk-trash-btn" onclick="event.stopPropagation();trashVaultItem('${pEsc}','${projEsc}')" title="Çöp Kutusuna At (10 gün saklanır)">${ICO_TRASH}</button>
@@ -1212,12 +1177,8 @@
           <div class="vk-body">
             <div class="vk-name" title="${esc(im.name)}">${esc(im.name)}</div>
             <div class="vk-meta">
-              <span class="vk-meta-proj" title="${esc(im.project)}">${esc(im.project)}</span>
-              <span>${_vaultFormatSize(im.sizeKb)} · ${esc(im.mtimeStr || '')}</span>
-            </div>
-            <div class="vk-actions">
-              <button type="button" class="vk-btn ${im.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${im.isApproved ? 'true' : 'false'})">${im.isApproved ? VK_ICO.starFill : VK_ICO.star}${im.isApproved ? 'Onaylı' : 'Onayla'}</button>
-              <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
+              <span class="vk-meta-proj" title="${esc(appName)} · ${esc(im.project)}">${esc(appName)} · ${esc(im.project)}</span>
+              <span>${_vaultFormatSize(im.sizeKb)}</span>
             </div>
           </div>
         </article>
@@ -1227,22 +1188,20 @@
     function renderVaultUiCard(u) {
       const pEsc = esc(u.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const projEsc = esc(u.project).replace(/'/g, "\\'");
+      const appName = _detectVaultApp(u);
+      const isHtmlUi = (u.ext === 'HTML' || u.ext === 'HTM') && !!u.url;
       return `
-        <article class="vk-card ${u.isApproved ? 'approved' : ''}">
-          <div class="vk-thumb ${u.isImage ? 'clickable' : ''}" ${u.isImage ? `onclick="openLightbox('${esc(u.url)}','${esc(u.name)}')"` : ''}>
-            ${u.isImage ? `<img src="${esc(u.url)}" alt="${esc(u.name)}">` : `<div class="vk-thumb-glyph">${VK_ICO.layout}</div>`}
+        <article class="vk-card ${u.isApproved ? 'approved' : ''} ${_vaultSelectedPath === u.path ? 'is-selected' : ''}" data-vpath="${esc(u.path)}" onclick="selectVaultCard('${pEsc}')">
+          <div class="vk-thumb clickable">
+            ${u.isImage ? `<img src="${esc(u.url)}" alt="${esc(u.name)}">` : (isHtmlUi ? `<iframe src="${esc(u.url)}" sandbox="allow-scripts" style="width:200%;height:200%;border:0;transform:scale(0.5);transform-origin:0 0;pointer-events:none;background:#050712"></iframe>` : `<div class="vk-thumb-glyph">${VK_ICO.layout}</div>`)}
             <span class="vk-ext-badge ${u.isApproved ? 'is-ok' : ''}">${u.isApproved ? '★ ' : ''}${esc(u.ext || 'UI')}</span>
             <button type="button" class="vk-trash-btn" onclick="event.stopPropagation();trashVaultItem('${pEsc}','${projEsc}')" title="Çöp Kutusuna At (10 gün saklanır)">${ICO_TRASH}</button>
           </div>
           <div class="vk-body">
             <div class="vk-name" title="${esc(u.name)}">${esc(u.name)}</div>
             <div class="vk-meta">
-              <span class="vk-meta-proj" title="${esc(u.project)}">${esc(u.project)}</span>
-              <span>${_vaultFormatSize(u.sizeKb)} · ${esc(u.mtimeStr || '')}</span>
-            </div>
-            <div class="vk-actions">
-              <button type="button" class="vk-btn ${u.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${u.isApproved ? 'true' : 'false'})">${u.isApproved ? VK_ICO.starFill : VK_ICO.star}${u.isApproved ? 'Onaylı' : 'Onayla'}</button>
-              <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
+              <span class="vk-meta-proj" title="${esc(appName)} · ${esc(u.project)}">${esc(appName)} · ${esc(u.project)}</span>
+              <span>${_vaultFormatSize(u.sizeKb)}</span>
             </div>
           </div>
         </article>
@@ -1252,8 +1211,9 @@
     function renderVaultAudioCard(a) {
       const pEsc = esc(a.path).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       const projEsc = esc(a.project).replace(/'/g, "\\'");
+      const appName = _detectVaultApp(a);
       return `
-        <article class="vk-card ${a.isApproved ? 'approved' : ''}">
+        <article class="vk-card ${a.isApproved ? 'approved' : ''} ${_vaultSelectedPath === a.path ? 'is-selected' : ''}" data-vpath="${esc(a.path)}" onclick="selectVaultCard('${pEsc}')">
           <div class="vk-thumb" style="aspect-ratio:16/7">
             <div class="vk-thumb-glyph" style="width:40px;height:40px;color:#7DD3FC">${VK_ICO.wave}</div>
             <span class="vk-ext-badge ${a.isApproved ? 'is-ok' : ''}">${a.isApproved ? '★ ' : ''}${esc(a.ext || 'AUDIO')}</span>
@@ -1261,14 +1221,10 @@
           </div>
           <div class="vk-body">
             <div class="vk-name" title="${esc(a.name)}">${esc(a.name)}</div>
-            <audio controls preload="none" src="${esc(a.url)}" class="vk-audio-bar"></audio>
+            <audio controls preload="none" src="${esc(a.url)}" class="vk-audio-bar" onclick="event.stopPropagation()"></audio>
             <div class="vk-meta">
-              <span class="vk-meta-proj" title="${esc(a.project)}">${esc(a.project)}</span>
-              <span>${_vaultFormatSize(a.sizeKb)} · ${esc(a.mtimeStr || '')}</span>
-            </div>
-            <div class="vk-actions">
-              <button type="button" class="vk-btn ${a.isApproved ? 'approve-active' : ''}" onclick="toggleVaultApprove('${pEsc}',${a.isApproved ? 'true' : 'false'})">${a.isApproved ? VK_ICO.starFill : VK_ICO.star}${a.isApproved ? 'Onaylı' : 'Onayla'}</button>
-              <button type="button" class="vk-btn" onclick="openVaultItem('${pEsc}','folder')" title="Klasörde Göster">${VK_ICO.folder}Aç</button>
+              <span class="vk-meta-proj" title="${esc(appName)} · ${esc(a.project)}">${esc(appName)} · ${esc(a.project)}</span>
+              <span>${_vaultFormatSize(a.sizeKb)}</span>
             </div>
           </div>
         </article>
@@ -1442,6 +1398,7 @@
           ].join('') : `<div class="vk-empty">${VK_ICO.vault}<b>Eşleşen dosya bulunamadı</b><span>${q ? `"${esc(vaultSearchQuery)}" aramasına uygun çıktı yok. Filtreleri temizleyebilirsin.` : 'Bu kategoride henüz kayıtlı bir üretim çıktısı bulunmuyor.'}</span></div>`
         ) : ''}
       `;
+      if (_vaultSelectedPath && !showTrashOnly) renderVaultQuickPopup();
     }
 
     function selectTrelloList(idx) {
@@ -1920,12 +1877,12 @@
       const n = String(ag?.name || '').toLowerCase();
       if (n.includes('mimar')) return { role: 'arch', color: '#38BDF8', accent: '#818CF8' };
       if (n.includes('araştır') || n.includes('arastir')) return { role: 'research', color: '#22D3EE', accent: '#34D399' };
-      if (n.includes('3d') || n.includes('konsept')) return { role: 'art3d', color: '#F472B6', accent: '#A855F7' };
+      if (n.includes('3d') || n.includes('konsept')) return { role: 'art3d', color: '#38BDF8', accent: '#7DD3FC' };
       if (n.includes('blender')) return { role: 'blender', color: '#FB923C', accent: '#38BDF8' };
       if (n.includes('motor')) return { role: 'engine', color: '#A78BFA', accent: '#60A5FA' };
       if (n.includes('kod')) return { role: 'code', color: '#4ADE80', accent: '#22D3EE' };
       if (n.includes('roblox')) return { role: 'roblox', color: '#F43F5E', accent: '#FB7185' };
-      if (n.includes('qa') || n.includes('denet')) return { role: 'qa', color: '#FBBF24', accent: '#34D399' };
+      if (n.includes('qa') || n.includes('denet')) return { role: 'qa', color: '#34D399', accent: '#7DD3FC' };
       if (n.includes('ses') || n.includes('ui')) return { role: 'sound', color: '#C084FC', accent: '#F472B6' };
       return { role: 'arch', color: '#38BDF8', accent: '#A78BFA' };
     }
@@ -2330,7 +2287,7 @@
 
     function openAgentManagerModal() {
       mgrEditingAgentId = null;
-      amTab = 'builder';
+      amTab = 'list';
       amPresetId = null;
       amLinkedApps = [];
       _syncBuilderDraft(true);
@@ -2513,148 +2470,42 @@
       const step3Done = amLinkedApps.length > 0;
 
       box.innerHTML = `
-        <div class="am-shell">
+        <div class="am-shell am-simple">
           <div class="settings-modal-hdr">
-            <div style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;font-family:ui-monospace,Consolas,monospace;letter-spacing:0.06em;color:#E2E8F0">
-              ${ed ? `<button type="button" class="btn-ghost" style="padding:4px 10px;font-size:11.5px;font-family:inherit" onclick="mgrEditingAgentId=null;amCustomModel='';amWizardStep=1;amTab='list';renderAgentManagerModal()">← Geri</button>` : ''}
-              <span style="width:7px;height:7px;border-radius:50%;background:#38BDF8;box-shadow:0 0 10px rgba(56,189,248,0.85);display:inline-block"></span>
-              <span>STÜDYO</span><span style="color:#475569">//</span><span style="color:#7DD3FC">AJAN OLUŞTURUCU</span>
+            <div style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;letter-spacing:0.05em;color:#E2E8F0">
+              ${ed ? `<button type="button" class="btn-ghost" style="padding:3px 9px;font-size:11.5px" onclick="mgrEditingAgentId=null;amCustomModel='';amTab='list';renderAgentManagerModal()">← Geri</button>` : ''}
+              <span style="width:7px;height:7px;border-radius:50%;background:#34D399;box-shadow:0 0 10px rgba(52,211,153,0.85);display:inline-block"></span>
+              <span>AJAN YÖNETİMİ</span>
             </div>
-            <button class="ga-hdr-close" onclick="closeAgentManagerModal()" title="Kapat" style="width:28px;height:28px;border-radius:8px;border:1px solid rgba(148,163,255,0.18);background:rgba(15,23,48,0.72);color:#94A3B8;cursor:pointer">✕</button>
+            <button class="ga-hdr-close" onclick="closeAgentManagerModal()" title="Kapat" style="width:28px;height:28px;border-radius:8px;border:1px solid rgba(148,163,255,0.22);background:rgba(12,18,38,0.82);color:#CBD5E1;cursor:pointer">✕</button>
           </div>
           <div class="am-tabs">
-            <button type="button" class="am-tab ${amTab === 'builder' ? 'active' : ''}" onclick="amTab='builder';renderAgentManagerModal()">${ed ? `✎ Düzenle: ${esc(ed.name)}` : '✨ Yeni Ajan'}</button>
-            <button type="button" class="am-tab ${amTab === 'list' ? 'active' : ''}" onclick="amTab='list';renderAgentManagerModal()">Mevcut Ajanlar (${studioAgents.length})</button>
+            <button type="button" class="am-tab ${amTab === 'list' ? 'active' : ''}" onclick="mgrEditingAgentId=null;amTab='list';renderAgentManagerModal()">Ajanlar (${studioAgents.length})</button>
+            <button type="button" class="am-tab ${amTab === 'builder' ? 'active' : ''}" onclick="amTab='builder';renderAgentManagerModal()">${ed ? `Düzenle: ${esc(ed.name)}` : '+ Yeni Ajan'}</button>
             <span id="amMsg" style="margin-left:auto;font-size:11.5px;color:#34D399;font-weight:600">${esc(statusMsg)}</span>
           </div>
           <div class="am-body">
             ${amTab === 'builder' ? `
-              <div class="am-stepper">
-                <button type="button" class="am-step-btn ${amWizardStep === 1 ? 'active' : (step1Done ? 'done' : '')}" onclick="amWizardStep=1;renderAgentManagerModal()">
-                  <span class="sn">${step1Done && amWizardStep !== 1 ? '✓' : '1'}</span>
-                  <span class="st"><b>Kimlik & Şablon</b><span>Ad, rol ve talimat</span></span>
-                </button>
-                <button type="button" class="am-step-btn ${amWizardStep === 2 ? 'active' : (step2Done ? 'done' : '')}" onclick="amWizardStep=2;renderAgentManagerModal()">
-                  <span class="sn">${step2Done && amWizardStep !== 2 ? '✓' : '2'}</span>
-                  <span class="st"><b>Uzmanlık & Motor</b><span>${esc(cat.name)}</span></span>
-                </button>
-                <button type="button" class="am-step-btn ${amWizardStep === 3 ? 'active' : (step3Done ? 'done' : '')}" onclick="amWizardStep=3;renderAgentManagerModal()">
-                  <span class="sn">${step3Done && amWizardStep !== 3 ? '✓' : '3'}</span>
-                  <span class="st"><b>Yerel Uygulamalar</b><span>${amLinkedApps.length} uygulama bağlı</span></span>
-                </button>
-              </div>
-              <div class="am-split">
-                <div class="am-config-col">
-                  ${amWizardStep === 1 ? `
-                    ${!ed ? `
-                      <div class="am-step am-step-preset">
-                        <div class="am-step-hdr">
-                          <span><span class="am-step-num" style="background:rgba(139,92,246,0.22);border-color:rgba(167,139,250,0.42);color:#C4B5FD">⚡</span>Hızlı Şablonlar</span>
-                          <span style="font-size:11px;color:#94A3B8">Tek tıkla doldur</span>
-                        </div>
-                        <div class="am-pills">
-                          ${AGENCY_AGENT_PRESETS.map(p => `<button type="button" class="am-pill ${amPresetId === p.id ? 'active' : ''}" onclick="applyAgencyPreset('${p.id}')" title="${esc(p.title)}">${p.icon} ${esc(p.name)}</button>`).join('')}
-                        </div>
-                      </div>
-                    ` : ''}
-                    <div class="am-step">
-                      <div class="am-step-hdr"><span><span class="am-step-num">1</span>Temel Kimlik</span><span style="font-size:11px;color:#94A3B8">Ad & Rol</span></div>
-                      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-                        <input id="amName" class="settings-search" style="margin:0;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#F1F5F9!important" placeholder="Ajan Adı (örn. Shader Ustası)" value="${esc(amCustomName)}" oninput="amCustomName=this.value;_updateAmLivePreview()">
-                        <input id="amTitle" class="settings-search" style="margin:0;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#F1F5F9!important" placeholder="Rol / Uzmanlık" value="${esc(amCustomTitle)}" oninput="amCustomTitle=this.value;_updateAmLivePreview()">
-                      </div>
-                      <textarea id="amDesc" class="settings-search" style="margin:0;min-height:112px;resize:vertical;font-family:inherit;line-height:1.5;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#E2E8F0!important" placeholder="Bu ajan ne yapsın? Örn: Kısa Türkçe yanıt ver, önce kodu analiz et sonra düzenle..." oninput="amCustomDesc=this.value;_updateAmLivePreview()">${esc(amCustomDesc)}</textarea>
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-                        <span style="font-size:11px;color:#94A3B8">Kullanılacak AI Modeli</span>
-                        <select id="amModel" class="mini-select" style="max-width:290px" onchange="amCustomModel=this.value;_updateAmLivePreview()">
-                          ${agentModelOptionsHtml(defAmModel)}
-                        </select>
-                      </div>
-                    </div>
-                  ` : ''}
-
-                  ${amWizardStep === 2 ? `
-                    <div class="am-step">
-                      <div class="am-step-hdr"><span><span class="am-step-num">2</span>Kategori & Motor</span><span style="font-size:11px;color:#7DD3FC">${esc(cat.name)}</span></div>
-                      <div class="am-pills">
-                        ${AGENT_BUILDER_CATALOG.map(c => `<button type="button" class="am-pill ${amCatId === c.id ? 'active' : ''}" onclick="selectAmCategory('${c.id}')">${c.icon} ${esc(c.name)}</button>`).join('')}
-                      </div>
-                      <div style="height:1px;background:rgba(148,163,255,0.10);margin:3px 0"></div>
-                      <div class="am-pills">
-                        ${cat.programs.map(p => `<button type="button" class="am-pill ${amProgId === p.id ? 'active' : ''}" onclick="selectAmProgram('${p.id}')">${p.icon} ${esc(p.name)}</button>`).join('')}
-                      </div>
-                      <div style="font-size:11px;color:#64748B;margin-top:4px">✓ Bu uzmanlığa ait yetenekler talimata otomatik eklenir.</div>
-                    </div>
-                  ` : ''}
-
-                  ${amWizardStep === 3 ? `
-                    <div class="am-step">
-                      <div class="am-step-hdr">
-                        <span><span class="am-step-num">3</span>${esc(cat.name)} için Yerel Uygulamalar</span>
-                        <span style="font-size:11px;color:#7DD3FC">${amLinkedApps.length} bağlı</span>
-                      </div>
-                      <div style="font-size:11px;color:#A5B4FC;background:rgba(99,102,241,0.10);border:1px solid rgba(129,140,248,0.22);border-radius:8px;padding:7px 10px;margin-bottom:8px;line-height:1.45">
-                        ℹ <b>SKILL.md becerileri yalnızca MetaNova'ya eklenir</b> (Sistem &amp; Araçlar → SKILL.md). MetaNova görev sırasında hangi ajanın hangi beceriyi kullanacağına otomatik karar verir.
-                      </div>
-                      <div class="am-app-toolbar">
-                        <input class="settings-search" style="flex:1;min-width:150px;margin:0;height:32px;font-size:11.5px;background:rgba(8,13,28,0.82)!important;border-color:rgba(148,163,255,0.18)!important;color:#E2E8F0!important" placeholder="Uygulama ara... (örn. blender, comfyui, piper)" value="${esc(amAppSearch)}" oninput="amAppSearch=this.value;renderAgentManagerModal()">
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'recommended' ? 'active' : ''}" onclick="amAppFilter='recommended';renderAgentManagerModal()">★ Önerilen (${recCount})</button>
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'linked' ? 'active' : ''}" onclick="amAppFilter='linked';renderAgentManagerModal()">Bağlı (${amLinkedApps.length})</button>
-                        <button type="button" class="am-filter-pill ${amAppFilter === 'all' ? 'active' : ''}" onclick="amAppFilter='all';renderAgentManagerModal()">Tümü (${nonSkillApps.length})</button>
-                      </div>
-                      <div class="am-app-grid">
-                        ${filteredApps.length ? filteredApps.map(la => {
-                          const isSel = amLinkedApps.includes(la.id);
-                          const isInst = Boolean(la.installed);
-                          const subLabel = la.categoryLabel || 'Yerel Araç';
-                          const badge = isSel
-                            ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(52,211,153,0.20);border:1px solid rgba(52,211,153,0.45);color:#6EE7B7;font-weight:800">BAĞLI</span>'
-                            : (la.running ? '<span style="font-size:9px;padding:2px 6px;border-radius:999px;background:rgba(52,211,153,0.16);color:#6EE7B7;font-weight:700">CANLI</span>' : '');
-                          return `<button type="button" class="am-app-card ${isSel ? 'active' : ''} ${!isInst ? 'dim' : ''}" onclick="toggleAmLinkedApp('${esc(la.id)}')" title="${esc(la.desc || la.name)}">
-                            <span class="aic">${la.icon || '📦'}</span>
-                            <span class="atx"><b>${esc(la.name)}</b><span>${esc(subLabel)}${!isInst ? ' · Kurulu değil' : ''}</span></span>
-                            ${badge}
-                          </button>`;
-                        }).join('') : `<div style="grid-column:1/-1;font-size:11.5px;color:#64748B;padding:12px 4px">Aramayla eşleşen yerel uygulama bulunamadı.</div>`}
-                      </div>
-                    </div>
-                  ` : ''}
-
-                  <div class="am-wizard-nav">
-                    <button type="button" class="btn-ghost" style="padding:7px 14px;font-size:12px;${amWizardStep === 1 ? 'visibility:hidden' : ''}" onclick="amWizardStep=Math.max(1,amWizardStep-1);renderAgentManagerModal()">← Önceki Adım</button>
-                    ${amWizardStep < 3
-                      ? `<button type="button" class="btn-prim" style="padding:8px 18px;font-size:12px" onclick="amWizardStep=Math.min(3,amWizardStep+1);renderAgentManagerModal()">Sonraki Adım →</button>`
-                      : `<span style="font-size:11px;color:#94A3B8">Sağdaki butondan kaydedebilirsin</span>`
-                    }
+              <div class="am-simple-form">
+                ${!ed ? `
+                  <div class="am-pills" style="margin-bottom:10px">
+                    ${AGENCY_AGENT_PRESETS.slice(0, 6).map(p => `<button type="button" class="am-pill ${amPresetId === p.id ? 'active' : ''}" onclick="applyAgencyPreset('${p.id}')" title="${esc(p.title)}">${esc(p.name)}</button>`).join('')}
+                  </div>
+                ` : ''}
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px">
+                  <input id="amName" class="settings-search" style="margin:0" placeholder="Ajan Adı (örn. Shader Ustası)" value="${esc(amCustomName)}" oninput="amCustomName=this.value">
+                  <input id="amTitle" class="settings-search" style="margin:0" placeholder="Rol / Uzmanlık" value="${esc(amCustomTitle)}" oninput="amCustomTitle=this.value">
+                </div>
+                <textarea id="amDesc" class="settings-search" style="margin:0 0 10px 0;min-height:96px;resize:vertical;font-family:inherit;line-height:1.5" placeholder="Bu ajan ne yapsın? Kısa görev talimatı yaz..." oninput="amCustomDesc=this.value">${esc(amCustomDesc)}</textarea>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                  <select id="amModel" class="mini-select" style="flex:1;min-width:200px;max-width:320px;height:34px" onchange="amCustomModel=this.value">
+                    ${agentModelOptionsHtml(defAmModel)}
+                  </select>
+                  <div style="display:flex;gap:8px">
+                    ${ed ? `<button type="button" class="btn-ghost" style="height:34px;padding:0 14px" onclick="mgrEditingAgentId=null;amCustomModel='';amTab='list';renderAgentManagerModal()">İptal</button>` : ''}
+                    <button type="button" class="btn-prim" style="height:34px;padding:0 18px" onclick="submitAgentManagerForm()">${ed ? 'Kaydet' : 'Ajan Oluştur'}</button>
                   </div>
                 </div>
-
-                <aside class="am-preview-card">
-                  <div class="am-pv-tag">
-                    <span>CANLI ÖNİZLEME</span>
-                    <span style="color:${step1Done ? '#34D399' : '#FBBF24'}">● ${step1Done ? 'HAZIR' : 'EKSİK VAR'}</span>
-                  </div>
-                  <div class="am-pv-hero">
-                    <div class="am-pv-av">${studioAvatarSvg({ name: previewName }, 44)}</div>
-                    <div class="am-pv-name" id="amPvName">${esc(previewName)}</div>
-                    <div class="am-pv-role" id="amPvRole">${esc(previewRole)}</div>
-                  </div>
-                  <div class="am-pv-meta">
-                    <div class="am-pv-row"><span>Model</span><b id="amPvModel">${esc(defAmModel.split('/').pop())}</b></div>
-                    <div class="am-pv-row"><span>Uzmanlık</span><b>${esc(cat.name)}</b></div>
-                    <div class="am-pv-row"><span>Bağlı Uygulama</span><b>${amLinkedApps.length} bağlı</b></div>
-                  </div>
-                  <div class="am-pv-prompt" id="amPvPrompt">${esc(previewDesc || 'Sistem talimatı yazıldığında burada önizlenir...')}</div>
-                  <div class="am-pv-checks">
-                    <span id="amChkName" class="am-chk ${(amCustomName || '').trim() ? 'ok' : ''}">✓ Ad</span>
-                    <span id="amChkRole" class="am-chk ${(amCustomTitle || '').trim() ? 'ok' : ''}">✓ Rol</span>
-                    <span id="amChkDesc" class="am-chk ${(amCustomDesc || '').trim().length > 8 ? 'ok' : ''}">✓ Talimat</span>
-                  </div>
-                  <div style="display:flex;flex-direction:column;gap:7px;margin-top:4px">
-                    <button type="button" class="btn-prim" style="width:100%;padding:10px 14px;font-size:13px" onclick="submitAgentManagerForm()">${ed ? '💾 Değişiklikleri Kaydet' : '✨ AI Ajanını Oluştur'}</button>
-                    ${ed ? `<button type="button" class="btn-ghost" style="width:100%;padding:7px 12px;font-size:12px" onclick="mgrEditingAgentId=null;amCustomModel='';amWizardStep=1;amTab='list';renderAgentManagerModal()">İptal / Listeye Dön</button>` : ''}
-                  </div>
-                </aside>
               </div>
             ` : `
               <div style="margin-bottom:12px">
@@ -2679,7 +2530,11 @@
                       <button type="button" class="sw ${isOn ? 'on' : ''}" onclick="toggleEnableAgent('${esc(a.id)}')" title="${isOn ? 'Açık (Tıkla: Kapat)' : 'Kapalı (Tıkla: Aç)'}"></button>
                     </div>
                     <div style="font-size:11.5px;color:#94A3B8;line-height:1.42;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(a.description || '')}</div>
-                    ${(Array.isArray(a.linkedApps) && a.linkedApps.length) ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${a.linkedApps.map(lid => { const la = localAppsList.find(x => x.id === lid); return `<span class="lapp-chip" style="${la && !la.installed ? 'opacity:0.45' : 'color:#7DD3FC;border-color:rgba(125,211,252,0.30)'}">${la ? (la.icon + ' ' + esc(la.name)) : esc(lid)}</span>`; }).join('')}</div>` : ''}
+                    ${(() => {
+                      const skillIds = new Set(localAppsList.filter(x => x.kind === 'skill' || x.installType === 'skill').map(x => x.id));
+                      const visibleApps = (Array.isArray(a.linkedApps) ? a.linkedApps : []).filter(lid => !skillIds.has(lid) && !/skill|impeccable|awesome-design|hallmark/i.test(String(lid)));
+                      return visibleApps.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${visibleApps.map(lid => { const la = localAppsList.find(x => x.id === lid); return `<span class="lapp-chip" style="${la && !la.installed ? 'opacity:0.45' : 'color:#7DD3FC;border-color:rgba(125,211,252,0.30)'}">${la ? (la.icon + ' ' + esc(la.name)) : esc(lid)}</span>`; }).join('')}</div>` : '';
+                    })()}
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:auto;padding-top:8px;border-top:1px solid rgba(148,163,255,0.10);flex-wrap:wrap">
                       <select class="mini-select" style="max-width:150px;padding:3px 22px 3px 8px;font-size:11px" onchange="changeAgentCardModel('${esc(a.id)}', this.value)" title="Ajan AI Modeli">
                         ${agentModelOptionsHtml(a.model || studioSettings.agentDefaultModel || 'freellmapi/auto')}
@@ -2781,6 +2636,101 @@
       return formatLayerText(raw);
     }
 
+    let orchState = { mode: 'sequential', requirePhaseApproval: false, runs: [], activeRun: null };
+    async function loadOrchestrationState() {
+      try {
+        const r = await fetch('/api/studio/orchestration?_=' + Date.now());
+        const d = await r.json();
+        if (d && d.ok) {
+          orchState.runs = d.runs || [];
+          orchState.activeRun = d.activeRun || (orchState.runs[0] || null);
+          renderPlanEditor();
+        }
+      } catch {}
+    }
+    function setOrchMode(m) {
+      orchState.mode = m;
+      renderPlanEditor();
+    }
+    function toggleOrchPhaseGate() {
+      orchState.requirePhaseApproval = !orchState.requirePhaseApproval;
+      renderPlanEditor();
+    }
+    async function startOrchestratedPlan() {
+      if (!studioPlan || !Array.isArray(studioPlan.phases)) return;
+      try {
+        const r = await fetch('/api/studio/orchestration/start', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ plan: studioPlan, mode: orchState.mode, requirePhaseApproval: orchState.requirePhaseApproval })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'Orkestrasyon başlatılamadı');
+        orchState.runs = d.runs || [];
+        orchState.activeRun = d.run || d.activeRun || null;
+        renderPlanEditor();
+        if (typeof showToast === 'function') showToast(`✓ Orkestrasyon başlatıldı (${d.run?.modeLabel || orchState.mode})`, 2600, 'ok');
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('✕ ' + (e.message || e), 3400, 'err');
+      }
+    }
+    async function sendOrchAction(runId, action, extra = {}) {
+      try {
+        const r = await fetch('/api/studio/orchestration/action', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ runId, action, ...extra })
+        });
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.error || 'İşlem başarısız');
+        orchState.runs = d.runs || [];
+        orchState.activeRun = d.run || d.activeRun || (orchState.runs[0] || null);
+        renderPlanEditor();
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('✕ ' + (e.message || e), 3200, 'err');
+      }
+    }
+    function _renderOrchControlStrip() {
+      const modes = [
+        ['sequential', 'Sıralı'],
+        ['concurrent', 'Paralel'],
+        ['manager', 'Yönetici'],
+        ['group_chat', 'Grup Sohbet'],
+      ];
+      const ar = orchState.activeRun;
+      const lastHo = ar && Array.isArray(ar.handoffs) && ar.handoffs.length ? ar.handoffs[ar.handoffs.length - 1] : null;
+      const runBar = ar ? `
+        <div class="orch-run-bar">
+          <div class="orch-run-meta">
+            <span class="orch-run-st st-${esc(ar.status || 'paused')}">${esc((ar.status || '').toUpperCase())}</span>
+            <span class="orch-run-cp">Checkpoint ${Number(ar.completedSteps || 0)}/${Number(ar.totalSteps || 0)}</span>
+            <span class="orch-run-mode">${esc(ar.modeLabel || ar.mode || '')}</span>
+            ${lastHo ? `<span class="orch-handoff-chip">Devir: ${esc(lastHo.fromAgent)} → ${esc(lastHo.toAgent)}</span>` : ''}
+          </div>
+          <div class="orch-run-acts">
+            ${ar.status === 'waiting_approval' ? `<button type="button" class="orch-btn ok" onclick="sendOrchAction('${esc(ar.runId)}','approve_gate')">✓ Aşamayı Onayla</button>` : ''}
+            ${(ar.status === 'paused' || ar.status === 'failed') ? `<button type="button" class="orch-btn pri" onclick="sendOrchAction('${esc(ar.runId)}','resume')">▶ Kaldığı Yerden Devam</button>` : ''}
+            ${ar.status === 'running' ? `<button type="button" class="orch-btn" onclick="sendOrchAction('${esc(ar.runId)}','pause')">⏸ Duraklat</button>` : ''}
+            ${ar.status !== 'completed' && ar.status !== 'cancelled' ? `<button type="button" class="orch-btn danger" onclick="sendOrchAction('${esc(ar.runId)}','cancel')">✕</button>` : ''}
+          </div>
+        </div>
+      ` : '';
+      return `
+        <div class="orch-strip">
+          <div class="orch-row">
+            <span class="orch-lbl">ORKESTRASYON</span>
+            <div class="orch-pills">
+              ${modes.map(([id, lbl]) => `<button type="button" class="orch-pill ${orchState.mode === id ? 'active' : ''}" onclick="setOrchMode('${id}')">${lbl}</button>`).join('')}
+            </div>
+            <label class="orch-gate-toggle" onclick="toggleOrchPhaseGate()">
+              <span class="orch-gate-dot ${orchState.requirePhaseApproval ? 'on' : ''}"></span>
+              <span>Aşama Onay Kapısı</span>
+            </label>
+            ${studioPlan && Array.isArray(studioPlan.phases) && studioPlan.phases.length ? `<button type="button" class="orch-btn pri" style="margin-left:auto" onclick="startOrchestratedPlan()">▶ Checkpoint ile Çalıştır</button>` : ''}
+          </div>
+          ${runBar}
+        </div>
+      `;
+    }
+
     function renderPlanEditor() {
       const body = document.getElementById('planEditorBody');
       const tag = document.getElementById('planStatusTag');
@@ -2791,7 +2741,7 @@
       if (!studioPlan || !Array.isArray(studioPlan.phases)) {
         if (tag) { tag.textContent = ''; tag.style.display = 'none'; }
         appRow.style.display = 'none';
-        body.innerHTML = `<div class="empty-flow">
+        body.innerHTML = `${_renderOrchControlStrip()}<div class="empty-flow">
           <div class="empty-steps">
             <span class="empty-pill"><b>1</b> MetaNova ile konuş</span>
             <span style="color:var(--muted)">→</span>
@@ -2812,9 +2762,10 @@
       const agentOpts = studioAgents.map(a => `<option value="${esc(a.name)}">${esc(a.name)}</option>`).join('');
 
       body.innerHTML = `
+        ${_renderOrchControlStrip()}
         <div style="margin-bottom:10px">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-            <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.35);color:#FCD34D">🎮 ${esc(studioPlan.project || 'Genel Stüdyo')}</span>
+            <span style="font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.35);color:#7DD3FC">${esc(studioPlan.project || 'Genel Stüdyo')}</span>
             <span style="font-size:14px;font-weight:700;color:var(--text)">${esc(studioPlan.title)}</span>
           </div>
           ${studioPlan.summary ? `<div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(formatLayerText(studioPlan.summary))}</div>` : ''}
@@ -2940,19 +2891,19 @@
         const isDone = vst === 'done';
         const isErr = vst === 'error';
         const isDis = vst === 'disabled' || a.enabled === false;
-        const stCol = (isRun || isDone) ? '#22C55E' : (isErr ? '#F43F5E' : (isDis ? '#64748B' : '#FBBF24'));
-        const stAcc = (isRun || isDone) ? '#34D399' : (isErr ? '#FB7185' : (isDis ? '#475569' : '#F59E0B'));
+        const stCol = (isRun || isDone) ? '#38BDF8' : (isErr ? '#F43F5E' : (isDis ? '#64748B' : '#7DD3FC'));
+        const stAcc = (isRun || isDone) ? '#BAE6FD' : (isErr ? '#FB7185' : (isDis ? '#475569' : '#38BDF8'));
         const stBadge = isRun
-          ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#22C55E"><i class="agent-dot running" style="width:6.5px;height:6.5px;background:#22C55E;box-shadow:0 0 8px #22C55E"></i>${t('ag_running')}</span>`
+          ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#38BDF8"><i class="agent-dot running" style="width:6.5px;height:6.5px;background:#38BDF8;box-shadow:0 0 8px #38BDF8"></i>${t('ag_running')}</span>`
           : (isDone
-            ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#22C55E"><i class="agent-dot done" style="width:6.5px;height:6.5px;background:#22C55E;box-shadow:0 0 7px #22C55E"></i>${t('ag_done')}</span>`
+            ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#7DD3FC"><i class="agent-dot done" style="width:6.5px;height:6.5px;background:#7DD3FC;box-shadow:0 0 7px #7DD3FC"></i>${t('ag_done')}</span>`
             : (isErr
               ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#F43F5E"><i class="agent-dot" style="width:6.5px;height:6.5px;background:#F43F5E;box-shadow:0 0 7px #F43F5E"></i>${t('ag_error')}</span>`
               : (isDis
                 ? `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:500;color:#94A3B8"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:#64748B"></i>${t('ag_off')}</span>`
-                : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#FBBF24"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:#FBBF24;box-shadow:0 0 7px #FBBF24"></i>${vst === 'waiting' ? t('ag_waiting') : t('ag_ready')}</span>`)));
+                : `<span style="display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#BAE6FD"><i class="agent-dot idle" style="width:6.5px;height:6.5px;background:#7DD3FC;box-shadow:0 0 7px #7DD3FC"></i>${vst === 'waiting' ? t('ag_waiting') : t('ag_ready')}</span>`)));
         return `
-          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}" onclick="focusAgent('${esc(a.name)}')" title="${esc(t('ag_card_tip'))}" style="cursor:pointer;--ag-col:${stCol};--ag-acc:${stAcc}">
+          <div class="ag-card st-${vst} ${focusedAgent === a.name ? 'focused' : ''}" onclick="openAgentDetailPopup('${esc(a.name).replace(/'/g, "\\'")}')" title="Detaylı görev durumunu aç" style="cursor:pointer;--ag-col:${stCol};--ag-acc:${stAcc}">
             <div class="ag-card-head">
               <div class="ag-title">
                 <span class="ag-halo">${studioAvatarSvg(a, 32)}</span>
@@ -2987,12 +2938,77 @@
       }).join('');
     }
 
+    function openAgentDetailPopup(agentName) {
+      const modal = document.getElementById('agentDetailModal');
+      const box = document.getElementById('agentDetailBox');
+      if (!modal || !box) return;
+      const a = studioAgents.find(x => x.name === agentName);
+      if (!a) return;
+      const myTasks = [];
+      if (studioPlan && Array.isArray(studioPlan.phases)) {
+        studioPlan.phases.forEach((ph, pi) => {
+          (ph.tasks || []).forEach(tk => {
+            if (tk.agent === a.name) myTasks.push({ ...tk, phase: formatStepTitle(ph.name, pi) });
+          });
+        });
+      }
+      const vst = getAgentVisualState(a);
+      const roleTag = AGENT_ROLES[a.name] || a.title || t('ag_default_role');
+      const stLabel = vst === 'running' ? 'ÇALIŞIYOR' : (vst === 'done' ? 'TAMAMLANDI' : (vst === 'error' ? 'HATA' : (vst === 'disabled' ? 'KAPALI' : 'HAZIR')));
+      const stColor = (vst === 'running' || vst === 'done') ? '#34D399' : (vst === 'error' ? '#FB7185' : (vst === 'disabled' ? '#94A3B8' : '#7DD3FC'));
+      const modelName = (a.model || studioSettings.agentDefaultModel || 'freellmapi/auto').split('/').pop();
+      box.innerHTML = `
+        <div class="pmem-hdr">
+          <div class="pmem-hdr-left" style="gap:10px">
+            <span class="ag-halo" style="width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;background:rgba(12,18,38,0.88);border:1px solid rgba(148,163,255,0.28)">${studioAvatarSvg(a, 28)}</span>
+            <div style="display:flex;flex-direction:column;gap:2px">
+              <span class="pmem-title" style="font-size:14px">${esc(a.name)}</span>
+              <span style="font-size:11px;color:#94A3B8">${esc(roleTag)} · <span style="color:#7DD3FC">${esc(modelName)}</span></span>
+            </div>
+          </div>
+          <div class="pmem-hdr-right" style="gap:8px">
+            <span class="t6-g2-pill" style="border-color:${stColor}66;color:${stColor}">● ${stLabel}</span>
+            <span class="t6-g2-pill">%${a.pct || 0} (${a.doneTasks || 0}/${a.totalTasks || 0})</span>
+            <button type="button" class="t6-g2-btn" onclick="closeAgentDetailPopup();openAgentManagerModal();editAgentInManager('${esc(a.id)}')">Düzenle</button>
+            <button type="button" class="pmem-close-btn" onclick="closeAgentDetailPopup()" title="Kapat (ESC)">✕</button>
+          </div>
+        </div>
+        <div class="ag-detail-body">
+          ${myTasks.length ? myTasks.map(tk => {
+            const [lbl, cls] = statusLabel(tk.status);
+            const outText = tk.result || tk.detail || 'Bu görev için henüz detaylı çıktı oluşmadı.';
+            return `
+              <div class="ag-detail-task">
+                <div class="ag-detail-task-hdr">
+                  <div>
+                    <div class="ag-detail-phase">${esc(tk.phase || '')}</div>
+                    <div class="ag-detail-task-title">${esc(tk.title || 'Görev')}</div>
+                  </div>
+                  <span class="badge ${cls}">${lbl}</span>
+                </div>
+                <div class="ag-detail-task-out">${esc(outText)}</div>
+              </div>
+            `;
+          }).join('') : `
+            <div class="ag-detail-empty">
+              <div style="font-weight:700;color:#E2E8F0;margin-bottom:6px">Şu an aktif görev atanmamış</div>
+              <div style="color:#94A3B8;font-size:12.5px;line-height:1.55">${esc(a.description || 'MetaNova ana ekranından bir görev planı onayladığında bu ajanın tüm adımları ve canlı çıktıları burada detaylı olarak görünecek.')}</div>
+            </div>
+          `}
+        </div>
+      `;
+      modal.classList.add('open');
+    }
+    function closeAgentDetailPopup() {
+      document.getElementById('agentDetailModal')?.classList.remove('open');
+    }
+
     async function loadAgents() {
       try {
         const res = await fetch('/api/agents?_=' + Date.now());
         const d = await res.json();
         if (!d.ok) return;
-        const sig = JSON.stringify({ agents: d.agents, plan: d.plan });
+        const sig = JSON.stringify({ agents: d.agents, plan: d.plan, style: studioSettings.agentStyle || 'visor' });
         if (sig === lastAgentsSig) return;
         lastAgentsSig = sig;
         studioAgents = d.agents || [];
@@ -3017,7 +3033,7 @@
     const ICO_FLASH = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><path d="M13.2 2.5L5.5 13h5.7l-1.4 8.5L18.5 11h-5.7l.4-8.5z" fill="#38BDF8" fill-opacity="0.22" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
     const ICO_ROUTER = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><circle cx="12" cy="12" r="8.2" stroke="#38BDF8" stroke-width="1.9"/><circle cx="12" cy="12" r="4.2" fill="#38BDF8" fill-opacity="0.28" stroke="#38BDF8" stroke-width="1.5"/></svg>`;
     const ICO_LOCAL = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none"><rect x="6" y="6" width="12" height="12" rx="2.5" stroke="#34D399" stroke-width="1.8"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#34D399" fill-opacity="0.35"/><path d="M9 2.8v2.7M15 2.8v2.7M9 18.5v2.7M15 18.5v2.7M2.8 9h2.7M2.8 15h2.7M18.5 9h2.7M18.5 15h2.7" stroke="#34D399" stroke-width="1.5" stroke-linecap="round"/></svg>`;
-    const ICO_FALLBACK = `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="5" fill="#F59E0B"/></svg>`;
+    const ICO_FALLBACK = `<svg viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="5" fill="#38BDF8"/></svg>`;
 
     const MODEL_FAMILIES = [
       {
@@ -3358,7 +3374,7 @@
           const tokTxt = flm.remainingTokensFmt
             ? `<strong style="color:#FCD34D">${esc(flm.remainingTokensFmt)}</strong> kaldı`
             : `<strong style="color:#FCD34D">${esc(flm.tokensFmt)}</strong> kullanıldı`;
-          chatFlm.innerHTML = `<span style="width:6px;height:6px;border-radius:50%;background:#F59E0B;display:inline-block"></span><span>FreeLLMAPI: <strong style="color:#F5F2ED">${flm.requests}</strong> ist. • ${tokTxt}</span>`;
+          chatFlm.innerHTML = `<span style="width:6px;height:6px;border-radius:50%;background:#38BDF8;display:inline-block"></span><span>FreeLLMAPI: <strong style="color:#F5F2ED">${flm.requests}</strong> ist. • ${tokTxt}</span>`;
         } else if (flm && flm.configured) {
           chatFlm.style.display = 'inline-flex';
           const lbl = flm.authError ? 'FreeLLMAPI: Key Geçersiz' : 'FreeLLMAPI: Çevrimdışı';
@@ -3425,8 +3441,8 @@
       const defTitle = t('chat_tab_default');
       el.innerHTML = chatTabs.map(tab => {
         const hasProj = tab.project && tab.project !== 'Genel Stüdyo';
-        const rawTitle = (tab.title || '').replace(/^Sohbet\s*\d*$/i, defTitle).replace(/^Chat\s*\d*$/i, defTitle);
-        const cleanTitle = rawTitle || defTitle;
+        const rawTitle = (tab.title || '').replace(/^Sohbet\s*\d*$/i, 'Sekme').replace(/^Chat\s*\d*$/i, 'Sekme').replace(/^Durum$/i, 'Sekme');
+        const cleanTitle = rawTitle || 'Sekme';
         const label = hasProj ? `🎮 ${tab.project}` : cleanTitle;
         return `
         <button type="button" role="tab" aria-selected="${tab.id === activeChatTab ? 'true' : 'false'}" class="chat-tab ${tab.id === activeChatTab ? 'active' : ''}" onclick="selectChatTab('${tab.id}')" title="${esc(cleanTitle)}">
@@ -3605,7 +3621,7 @@
                 <div style="display:flex;flex-direction:column;gap:7px;padding-top:9px;border-top:1px solid rgba(255,255,255,0.08)">
                   ${m.approval.phases.map((ph, pi) => `
                     <div style="background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.06);border-radius:9px;padding:8px 10px;font-size:12px">
-                      <div style="font-weight:700;color:#F59E0B;margin-bottom:4px;font-size:11.5px">${esc(formatStepTitle(ph.name, pi))}</div>
+                      <div style="font-weight:700;color:#7DD3FC;margin-bottom:4px;font-size:11.5px">${esc(formatStepTitle(ph.name, pi))}</div>
                       ${(ph.tasks || []).map((tk, i) => `<div style="color:#E7E4DF;padding-left:6px;line-height:1.5;font-size:12px">${i + 1}. ${esc(tk.title)} <span style="color:var(--muted);font-size:11px">• ${esc(tk.agent)}</span></div>`).join('')}
                     </div>
                   `).join('')}
@@ -3628,7 +3644,7 @@
           displayContent = '';
         }
         const cNoteHtml = m.compactedNote
-          ? `<div style="font-size:11px;color:#FBBF24;background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.2);border-radius:8px;padding:5px 10px;margin-bottom:8px">🗜️ ${esc(m.compactedNote)}</div>`
+          ? `<div style="font-size:11px;color:#7DD3FC;background:rgba(56,189,248,0.10);border:1px solid rgba(56,189,248,0.26);border-radius:8px;padding:5px 10px;margin-bottom:8px">🗜️ ${esc(m.compactedNote)}</div>`
           : '';
         const tsStr = m.ts
           ? new Date(m.ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
@@ -4132,22 +4148,105 @@
     let _chatLiveTimer = null;
     let _chatLiveState = null;
 
+    let _lbpLastSig = '';
+    let _lbpDismissed = false;
+
+    function openLiveBrowserUrl(url, title) {
+      const pane = document.getElementById('liveBrowserPane');
+      const chatView = document.getElementById('chatView');
+      const titleEl = document.getElementById('lbpTitle');
+      const addrEl = document.getElementById('lbpAddrTxt');
+      const extEl = document.getElementById('lbpExtLink');
+      const bodyEl = document.getElementById('lbpBody');
+      if (!pane || !bodyEl || !url) return;
+      _lbpDismissed = false;
+      pane.classList.add('open');
+      if (chatView) chatView.classList.add('browser-pane-open');
+      if (titleEl) titleEl.textContent = title || 'Canlı Tarayıcı';
+      if (addrEl) addrEl.textContent = url;
+      if (extEl) { extEl.href = url; extEl.style.display = 'inline-flex'; }
+      bodyEl.innerHTML = `<iframe class="lbp-iframe" src="/api/studio/browser/preview?url=${encodeURIComponent(url)}" referrerpolicy="no-referrer"></iframe>`;
+    }
+    window.openLiveBrowserUrl = openLiveBrowserUrl;
+
+    function renderLiveBrowserPane(br, forceOpen) {
+      if (!br || !br.active) return;
+      if (_lbpDismissed && !forceOpen) return;
+      const sig = JSON.stringify([br.mode, br.query, br.url, (br.results || []).length, br.screenshot || '']);
+      if (sig === _lbpLastSig && !forceOpen) return;
+      _lbpLastSig = sig;
+      const pane = document.getElementById('liveBrowserPane');
+      const chatView = document.getElementById('chatView');
+      const titleEl = document.getElementById('lbpTitle');
+      const addrEl = document.getElementById('lbpAddrTxt');
+      const extEl = document.getElementById('lbpExtLink');
+      const bodyEl = document.getElementById('lbpBody');
+      if (!pane || !bodyEl) return;
+      pane.classList.add('open');
+      if (chatView) chatView.classList.add('browser-pane-open');
+      if (titleEl) titleEl.textContent = br.title || (br.mode === 'search' ? 'Canlı Web Araştırması' : 'Canlı Tarayıcı');
+      if (addrEl) addrEl.textContent = br.url || (br.query ? `Arama: ${br.query}` : 'Araştırılıyor...');
+      if (extEl) {
+        if (br.url && /^https?:\/\//i.test(br.url)) {
+          extEl.href = br.url;
+          extEl.style.display = 'inline-flex';
+        } else {
+          extEl.style.display = 'none';
+        }
+      }
+      if (br.mode === 'page' && br.url && /^https?:\/\//i.test(br.url)) {
+        if (br.screenshot) {
+          bodyEl.innerHTML = `<img class="lbp-shot" src="${esc(br.screenshot)}" alt="Tarayıcı görüntüsü" /><div class="lbp-results"><div class="lbp-res-snip">${esc(br.snippet || '')}</div></div>`;
+        } else {
+          bodyEl.innerHTML = `<iframe class="lbp-iframe" src="/api/studio/browser/preview?url=${encodeURIComponent(br.url)}" referrerpolicy="no-referrer"></iframe>`;
+        }
+        return;
+      }
+      const results = Array.isArray(br.results) ? br.results : [];
+      if (!results.length) {
+        bodyEl.innerHTML = `<div class="lbp-results"><div class="lbp-res-card"><div class="lbp-res-title">Web'de araştırılıyor...</div><div class="lbp-res-snip">${esc(br.query || 'Kaynaklar taranıyor...')}</div></div></div>`;
+        return;
+      }
+      bodyEl.innerHTML = `<div class="lbp-results">${results.map(r => `
+        <div class="lbp-res-card" onclick="openLiveBrowserUrl('${esc(r.url || '')}','${esc(r.title || '')}')">
+          <div class="lbp-res-title">${esc(r.title || r.url || 'Kaynak')}</div>
+          <div class="lbp-res-url">${esc(r.url || '')}</div>
+          <div class="lbp-res-snip">${esc(r.snippet || '')}</div>
+        </div>
+      `).join('')}</div>`;
+    }
+    window.renderLiveBrowserPane = renderLiveBrowserPane;
+
+    function closeLiveBrowserPane() {
+      _lbpDismissed = true;
+      const pane = document.getElementById('liveBrowserPane');
+      const chatView = document.getElementById('chatView');
+      if (pane) pane.classList.remove('open');
+      if (chatView) chatView.classList.remove('browser-pane-open');
+    }
+    window.closeLiveBrowserPane = closeLiveBrowserPane;
+
     function _buildChatLiveHtml(st) {
       const steps = Array.isArray(st?.steps) ? st.steps : [];
-      const phase = st?.phase || 'Düşünüyor...';
+      const phase = st?.phase || 'İnceleniyor · Düşünüyor...';
+      const elap = Math.floor(Number(st?.elapsedSec || 0));
+      const stillHint = elap >= 5 ? `<span class="chat-live-still">Hâlâ çalışıyor · ${elap}s</span>` : (elap > 0 ? `<span class="chat-live-still">${elap}s</span>` : '');
+      const brBtn = st?.browser?.active
+        ? `<button type="button" class="chat-live-browser-btn" onclick="renderLiveBrowserPane(_chatLiveState?.browser, true)">🌐 Canlı Tarayıcıyı Gör</button>`
+        : '';
       if (!steps.length) {
-        return `<div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>`;
+        return `<div class="chat-live-card"><div class="chat-live-head-row"><div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>${stillHint}</div>${brBtn}</div>`;
       }
       const rows = steps.map(s => {
         const cls = s.status === 'done' ? 'done' : (s.status === 'error' ? 'error' : 'running');
         const ico = s.status === 'done'
-          ? '<span style="color:#34D399">✓</span>'
+          ? '<span style="color:#7DD3FC">✓</span>'
           : (s.status === 'error' ? '<span style="color:#F87171">×</span>' : '<span class="chat-live-spin"></span>');
         const det = s.detail ? `<span class="chat-live-det" title="${esc(s.detail)}">${esc(s.detail)}</span>` : '';
         const sum = s.summary ? `<span class="chat-live-sum">${esc(s.summary)}</span>` : '';
         return `<div class="chat-live-step ${cls}"><span class="chat-live-ico">${ico}</span><span class="chat-live-lbl">${esc(s.label || s.tool)}</span>${det}${sum}</div>`;
       }).join('');
-      return `<div class="chat-live-steps">${rows}</div><div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>`;
+      return `<div class="chat-live-card"><div class="chat-live-head-row"><div class="chat-live-phase"><span class="chat-live-spin"></span><span>${esc(phase)}</span></div>${stillHint}</div><div class="chat-live-steps">${rows}</div>${brBtn}</div>`;
     }
 
     function _updateChatLiveDOM(st) {
@@ -4155,9 +4254,10 @@
       const badge = document.getElementById('chatLiveBadge');
       const elap = document.getElementById('chatLiveElapsed');
       const box = document.getElementById('chatHistory');
-      if (badge) badge.textContent = (st?.steps?.length ? 'ÇALIŞIYOR' : 'YAZIYOR');
+      if (badge) badge.textContent = (st?.steps?.length ? 'ÇALIŞIYOR' : 'İNCELENİYOR');
       if (elap) elap.textContent = st?.elapsedSec ? `${Math.floor(st.elapsedSec)}s` : '';
       if (body) body.innerHTML = _buildChatLiveHtml(st);
+      if (st?.browser?.active) renderLiveBrowserPane(st.browser, false);
       if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 140) {
         box.scrollTop = box.scrollHeight;
       }
@@ -4170,7 +4270,9 @@
 
     function _startChatLivePoll(tabId, gen) {
       _stopChatLivePoll();
-      _chatLiveState = { active: true, phase: 'Düşünüyor...', elapsedSec: 0, steps: [] };
+      _lbpDismissed = false;
+      _lbpLastSig = '';
+      _chatLiveState = { active: true, phase: 'İnceleniyor · İstek analiz ediliyor...', elapsedSec: 0, steps: [], browser: null };
       const tick = async () => {
         if (!isChatTyping || gen !== _chatReqGen) { _stopChatLivePoll(); return; }
         try {
@@ -4496,7 +4598,7 @@
       }
       const palettes = {
         ok:   { bg: 'rgba(6,28,22,0.95)',  bd: 'rgba(34,197,94,0.55)',  fg: '#DCFCE7', glow: '0 10px 28px rgba(0,0,0,0.58), 0 0 18px rgba(34,197,94,0.22)', dot: '#22C55E' },
-        warn: { bg: 'rgba(32,22,6,0.95)',  bd: 'rgba(251,191,36,0.55)', fg: '#FEF3C7', glow: '0 10px 28px rgba(0,0,0,0.58), 0 0 18px rgba(251,191,36,0.20)', dot: '#FBBF24' },
+        warn: { bg: 'rgba(10,20,42,0.95)', bd: 'rgba(56,189,248,0.52)', fg: '#E0F2FE', glow: '0 10px 28px rgba(0,0,0,0.58), 0 0 18px rgba(56,189,248,0.20)', dot: '#38BDF8' },
         err:  { bg: 'rgba(36,10,16,0.96)', bd: 'rgba(244,63,94,0.62)',  fg: '#FFE4E6', glow: '0 10px 28px rgba(0,0,0,0.60), 0 0 20px rgba(244,63,94,0.26)', dot: '#F43F5E' },
         info: { bg: 'rgba(10,18,38,0.95)', bd: 'rgba(56,189,248,0.50)', fg: '#E0F2FE', glow: '0 10px 28px rgba(0,0,0,0.58), 0 0 18px rgba(56,189,248,0.20)', dot: '#38BDF8' },
       };
@@ -4623,16 +4725,16 @@
         nav_chat: 'MetaNova', nav_chat_sub: 'AI Orchestrator',
         nav_overview: 'Görev Merkezi', nav_overview_sub: 'Onay & İş Dağıtımı',
         nav_vault: 'Üretim Kasası', nav_vault_sub: '3D, Görsel, UI & Ses',
-        nav_workspace: 'Workspace CAD', nav_workspace_sub: 'CAD Şema & Modül Konsolu',
+        nav_workspace: 'Stüdyo Sunucusu', nav_workspace_sub: 'P2P Takım & Model Ağı',
         nav_trello_boards: 'Trello Panoları', nav_custom_pages: 'Özel Sayfalar', nav_agents: 'AI Ajanlar',
-        tb_overview: 'GÖREV MERKEZİ', tb_vault: 'ÜRETİM KASASI', tb_workspace: 'WORKSPACE CAD', tb_chat: 'METANOVA',
+        tb_overview: 'GÖREV MERKEZİ', tb_vault: 'ÜRETİM KASASI', tb_workspace: 'STÜDYO SUNUCUSU', tb_chat: 'METANOVA',
         tb_trello_connect: 'Trello Bağla', tb_settings: 'Ayarlar', tb_min: 'Küçült', tb_max: 'Büyüt / Geri Yükle', tb_close: 'Kapat',
         dr_agents: 'AI Ajanlar', dr_boards: 'Panolar', dr_manage: '+ Yönet', dr_manage_tip: 'Ajanları Yönet & Yeni Ajan Oluştur',
         dr_hide: 'Gizle', dr_show: 'Çekmece',
         chat_placeholder: "MetaNova'ya yaz...", chat_add_img: 'Görsel Ekle', chat_slash: 'Slash Komutları (/browse, /goal, /grill-me, /compact)',
         chat_send: 'Gönder (Enter)', chat_tab_default: 'Sohbet', chat_new_tab: 'Yeni Sekme', chat_close_tab: 'Sekmeyi kapat',
         chat_compact: 'Compact', chat_compacting: 'Özetleniyor...', chat_compact_tip: 'Eski mesajları silmeden hafızada özetle',
-        chat_handoff: 'Sekme', chat_handoffing: 'Aktarılıyor...', chat_handoff_tip: 'Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye geç (önceki sohbet silinir)',
+        chat_handoff: 'Handoff', chat_handoffing: 'Aktarılıyor...', chat_handoff_tip: 'Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye geç (önceki sohbet silinir)',
         chat_clear: 'Temizle', chat_thinking: 'DÜŞÜNCE',
         chat_clear_ok: '✓ Sohbet temizlendi', chat_new_tab_ok: '✓ Yeni sohbet sekmesi açıldı', chat_close_tab_ok: 'Sekme kapatıldı',
         chat_handoff_ok: '✓ Durum kaydedildi, yeni sohbete geçildi ve önceki sohbet silindi.',
@@ -4696,9 +4798,9 @@
         nav_chat: 'MetaNova', nav_chat_sub: 'AI Orchestrator',
         nav_overview: 'Mission Center', nav_overview_sub: 'Approval & Dispatch',
         nav_vault: 'Asset Vault', nav_vault_sub: '3D, Images, UI & Audio',
-        nav_workspace: 'Workspace CAD', nav_workspace_sub: 'CAD Blueprint & Modules',
+        nav_workspace: 'Studio Server', nav_workspace_sub: 'P2P Team & Model Mesh',
         nav_trello_boards: 'Trello Boards', nav_custom_pages: 'Custom Pages', nav_agents: 'AI Agents',
-        tb_overview: 'MISSION CENTER', tb_vault: 'ASSET VAULT', tb_workspace: 'WORKSPACE CAD', tb_chat: 'METANOVA',
+        tb_overview: 'MISSION CENTER', tb_vault: 'ASSET VAULT', tb_workspace: 'STUDIO SERVER', tb_chat: 'METANOVA',
         tb_trello_connect: 'Connect Trello', tb_settings: 'Settings', tb_min: 'Minimize', tb_max: 'Maximize / Restore', tb_close: 'Close',
         dr_agents: 'AI Agents', dr_boards: 'Boards', dr_manage: '+ Manage', dr_manage_tip: 'Manage Agents & Create New Agent',
         dr_hide: 'Hide', dr_show: 'Drawer',
@@ -5504,6 +5606,12 @@
           if (typeof syncHudAgentMemoryBtn === 'function') syncHudAgentMemoryBtn();
           if (typeof applyStudioLanguage === 'function') applyStudioLanguage(studioSettings.language || 'tr');
           applyStudioTheme(studioSettings.theme);
+          if (typeof renderSidebarAgents === 'function') renderSidebarAgents();
+          if (typeof renderHudDrawer === 'function') renderHudDrawer();
+          if (typeof renderAgentProgressGrid === 'function' && Array.isArray(studioAgents) && studioAgents.length) {
+            lastAgentsSig = '';
+            renderAgentProgressGrid();
+          }
           if (studioSettings.defaultView && activeView === 'overview') {
             switchView(studioSettings.defaultView);
           }
@@ -5673,7 +5781,7 @@
     }
     window.syncHudAgentMemoryBtn = syncHudAgentMemoryBtn;
 
-    async function onHudAgentMemoryClick(ev) {
+    function onHudAgentMemoryClick(ev) {
       if (ev) ev.stopPropagation();
       const wrap = document.getElementById('hudAgentMemWrap');
       if (!wrap) return;
@@ -5684,12 +5792,15 @@
       const bWrap = document.getElementById('hudBoardsWrap');
       if (bWrap) bWrap.classList.remove('open');
       const willOpen = !wrap.classList.contains('open');
-      wrap.classList.toggle('open', willOpen);
       if (willOpen) {
         _editingAgentMemId = null;
-        await loadHudMemoryItems();
-        syncHudAgentMemoryBtn();
-        renderHudAgentMemoryMenu();
+        if (!document.getElementById('hudMemQuickNote')) renderHudAgentMemoryMenu();
+      }
+      wrap.classList.toggle('open', willOpen);
+      if (willOpen) {
+        const ta = document.getElementById('hudMemQuickNote');
+        if (ta) setTimeout(() => ta.focus(), 10);
+        loadHudMemoryItems().then(() => syncHudAgentMemoryBtn()).catch(() => {});
       }
     }
     window.onHudAgentMemoryClick = onHudAgentMemoryClick;
@@ -5777,57 +5888,275 @@
     function renderHudAgentMemoryMenu() {
       const menu = document.getElementById('hudAgentMemMenu');
       if (!menu) return;
-      const autoOn = studioSettings.autoAgentMemory !== false;
-      const listHtml = _hudMemItems.length
-        ? _hudMemItems.map((it) => {
-            const src = it.source === 'auto' ? 'auto' : (it.source === 'ai' ? 'ai' : 'manual');
-            const srcLbl = src === 'auto' ? 'Oto' : (src === 'ai' ? 'AI' : 'Manuel');
-            if (_editingAgentMemId === it.id) {
-              return `<div class="hud-mem-item">
-                <div class="hud-mem-edit-box">
-                  <input id="hudAgEditKey_${_escMem(it.id)}" value="${_escMem(it.key)}" placeholder="Anahtar">
-                  <textarea id="hudAgEditVal_${_escMem(it.id)}" rows="2" placeholder="Değer">${_escMem(it.value)}</textarea>
-                  <div style="display:flex;gap:6px;justify-content:flex-end">
-                    <button type="button" class="hud-mem-item-edit" onclick="cancelHudAgentMemEdit()">Vazgeç</button>
-                    <button type="button" class="hud-mem-save-btn" onclick="saveHudAgentMemEdit('${_escMem(it.id)}','${_escMem(it.category || 'fact')}')">Kaydet</button>
-                  </div>
-                </div>
-              </div>`;
-            }
-            return `<div class="hud-mem-item">
-              <div style="min-width:0;flex:1">
-                <strong>${_escMem(it.key)}</strong><span class="hud-mem-src-badge ${src}">${srcLbl}</span>
-                <div style="opacity:.86;margin-top:2px;word-break:break-word">${_escMem(it.value)}</div>
-              </div>
-              <div class="hud-mem-item-btns">
-                <button type="button" class="hud-mem-item-edit" onclick="editHudAgentMemItem('${_escMem(it.id)}')">Düzenle</button>
-                <button type="button" class="hud-mem-item-del" title="Sil" onclick="delHudAgentMemItem('${_escMem(it.id)}','${_escMem(it.key)}')">×</button>
-              </div>
-            </div>`;
-          }).join('')
-        : '<div style="font-size:11px;color:#7C8594;padding:8px 2px">Henüz ortak ajan belleği yok. Ajanlar görev tamamladıkça otomatik öğrenir veya aşağıdan ekleyebilirsin.</div>';
-
+      menu.style.minHeight = '';
       menu.innerHTML = `
-        <div class="hud-mem-menu-hdr">
-          <span>BELLEK (${_hudMemItems.length})</span>
-          <button type="button" class="hud-mem-auto-pill ${autoOn ? 'on' : ''}" onclick="toggleHudAutoAgentMemory(event)">Oto Öğrenme: ${autoOn ? 'AÇIK' : 'KAPALI'}</button>
-        </div>
-        <div class="hud-mem-lbl">Ana AI ve tüm ajanlar bu belleği ortak kullanır</div>
-        <div class="hud-agent-mem-list">${listHtml}</div>
-        <div class="hud-mem-edit-box" style="margin-top:6px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08)">
-          <div class="hud-mem-lbl" style="margin:0 0 4px">Yeni Bellek / Kalıcı Talimat Ekle</div>
-          <input id="hudAgQuickKey" type="text" placeholder="Başlık / Konu (örn: Oyun Motoru)" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('hudAgQuickVal')?.focus();}">
-          <textarea id="hudAgQuickVal" rows="2" placeholder="Hatırlanacak bilgi veya kural..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();addHudAgentMemItem();}"></textarea>
-          <div style="display:flex;justify-content:flex-end">
-            <button type="button" class="hud-mem-save-btn" onclick="addHudAgentMemItem()">+ Belleğe Ekle</button>
+        <div class="hud-mem-quick-shell">
+          <textarea id="hudMemQuickNote" class="hud-mem-quick-box" placeholder="Kalıcı bellek notu yaz..." onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter'){event.preventDefault();submitQuickPermanentMemory();}"></textarea>
+          <div class="hud-mem-quick-rail">
+            <button type="button" class="hud-mem-rail-icon" onclick="openPermanentMemoryModal(event)" title="Kalıcı Bellekler">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+            <button type="button" class="hud-mem-rail-icon is-send" onclick="submitQuickPermanentMemory()" title="Kalıcı Belleğe Kaydet (Ctrl+Enter)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
           </div>
-        </div>
-        <div class="hud-mem-actions">
-          <button type="button" class="hud-mem-link" onclick="closeHudAgentMemoryMenu(); if(typeof openSistemModal==='function') openSistemModal('memory');">Uzun Süreli Bellek Ekranı →</button>
         </div>
       `;
     }
     window.renderHudAgentMemoryMenu = renderHudAgentMemoryMenu;
+
+    async function submitQuickPermanentMemory() {
+      const ta = document.getElementById('hudMemQuickNote');
+      const raw = (ta ? ta.value : '').trim();
+      if (!raw) {
+        if (typeof showToast === 'function') showToast('Kaydedilecek bellek notu yaz', 'warn');
+        if (ta) ta.focus();
+        return;
+      }
+      let key = '';
+      let value = raw;
+      const colonIdx = raw.indexOf(':');
+      if (colonIdx > 1 && colonIdx <= 42 && !raw.slice(0, colonIdx).includes('\n')) {
+        key = raw.slice(0, colonIdx).trim();
+        value = raw.slice(colonIdx + 1).trim() || raw;
+      } else {
+        const words = raw.replace(/\s+/g, ' ').split(' ').slice(0, 5).join(' ');
+        key = words.length > 36 ? words.slice(0, 36).trim() : words;
+      }
+      try {
+        const r = await fetch('/api/studio/memory/save', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key, value, category: 'fact' })
+        });
+        const d = await r.json();
+        if (!d || !d.ok) throw new Error((d && d.error) || 'Kaydedilemedi');
+        if (ta) ta.value = '';
+        await loadHudMemoryItems();
+        syncHudAgentMemoryBtn();
+        if (document.getElementById('permanentMemoryModal')?.classList.contains('open')) {
+          renderPermanentMemoryModal();
+        }
+        if (typeof showToast === 'function') showToast('Kalıcı belleğe kaydedildi', 'ok');
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('Bellek kaydı başarısız: ' + (e.message || e), 'err');
+      }
+    }
+    window.submitQuickPermanentMemory = submitQuickPermanentMemory;
+
+    let _pmemTab = 'items';
+    let _pmemSearch = '';
+    let _pmemCat = 'all';
+    let _pmemEditId = null;
+
+    const _PMEM_CAT_LABELS = {
+      all: 'Tümü',
+      fact: 'Bilgi',
+      preference: 'Tercih',
+      rule: 'Kural',
+      project: 'Proje',
+    };
+
+    function openPermanentMemoryModal(ev) {
+      if (ev) ev.stopPropagation();
+      closeHudAgentMemoryMenu();
+      const bg = document.getElementById('permanentMemoryModal');
+      if (!bg) return;
+      _pmemEditId = null;
+      renderPermanentMemoryModal();
+      bg.classList.add('open');
+      const prevSig = JSON.stringify(_hudMemItems || []);
+      loadHudMemoryItems().then(() => {
+        syncHudAgentMemoryBtn();
+        if (bg.classList.contains('open') && JSON.stringify(_hudMemItems || []) !== prevSig) {
+          renderPermanentMemoryModal();
+        }
+      }).catch(() => {});
+    }
+    window.openPermanentMemoryModal = openPermanentMemoryModal;
+
+    function closePermanentMemoryModal() {
+      const bg = document.getElementById('permanentMemoryModal');
+      if (bg) bg.classList.remove('open');
+      _pmemEditId = null;
+    }
+    window.closePermanentMemoryModal = closePermanentMemoryModal;
+
+    function switchPermanentMemoryTab(tab) {
+      _pmemTab = tab === 'prompt' ? 'prompt' : 'items';
+      renderPermanentMemoryModal();
+    }
+    window.switchPermanentMemoryTab = switchPermanentMemoryTab;
+
+    async function togglePermanentAutoMemory() {
+      const next = !(studioSettings.autoMemory !== false);
+      await saveSetting({ autoMemory: next, autoAgentMemory: next });
+      syncHudMemoryBtn(next);
+      syncHudAgentMemoryBtn();
+      renderPermanentMemoryModal();
+      if (typeof showToast === 'function') {
+        showToast(next ? 'Otomatik bellek öğrenme açıldı' : 'Otomatik bellek öğrenme kapatıldı', 'ok');
+      }
+    }
+    window.togglePermanentAutoMemory = togglePermanentAutoMemory;
+
+    function setPmemSearch(val) {
+      _pmemSearch = String(val || '');
+      renderPermanentMemoryModal(true);
+    }
+    window.setPmemSearch = setPmemSearch;
+
+    function setPmemCat(cat) {
+      _pmemCat = cat || 'all';
+      renderPermanentMemoryModal();
+    }
+    window.setPmemCat = setPmemCat;
+
+    async function addPermanentMemoryFromModal() {
+      const k = (document.getElementById('pmemAddKey')?.value || '').trim();
+      const v = (document.getElementById('pmemAddVal')?.value || '').trim();
+      const c = (document.getElementById('pmemAddCat')?.value || 'fact').trim();
+      if (!k || !v) {
+        if (typeof showToast === 'function') showToast('Başlık ve içerik gir', 'warn');
+        return;
+      }
+      await fetch('/api/studio/memory/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k, value: v, category: c })
+      });
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderPermanentMemoryModal();
+      if (typeof showToast === 'function') showToast('Kalıcı belleğe eklendi', 'ok');
+    }
+    window.addPermanentMemoryFromModal = addPermanentMemoryFromModal;
+
+    function startEditPermanentMemory(id) {
+      _pmemEditId = id;
+      renderPermanentMemoryModal();
+    }
+    window.startEditPermanentMemory = startEditPermanentMemory;
+
+    function cancelEditPermanentMemory() {
+      _pmemEditId = null;
+      renderPermanentMemoryModal();
+    }
+    window.cancelEditPermanentMemory = cancelEditPermanentMemory;
+
+    async function saveEditPermanentMemory(id, origCat) {
+      const k = (document.getElementById('pmemEditKey_' + id)?.value || '').trim();
+      const v = (document.getElementById('pmemEditVal_' + id)?.value || '').trim();
+      if (!k || !v) {
+        if (typeof showToast === 'function') showToast('Başlık ve içerik boş olamaz', 'warn');
+        return;
+      }
+      await fetch('/api/studio/memory/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: k, value: v, category: origCat || 'fact' })
+      });
+      _pmemEditId = null;
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderPermanentMemoryModal();
+      if (typeof showToast === 'function') showToast('Bellek kaydı güncellendi', 'ok');
+    }
+    window.saveEditPermanentMemory = saveEditPermanentMemory;
+
+    async function deletePermanentMemoryItem(id, key) {
+      await fetch('/api/studio/memory/delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, key })
+      });
+      await loadHudMemoryItems();
+      syncHudAgentMemoryBtn();
+      renderPermanentMemoryModal();
+      if (typeof showToast === 'function') showToast('Bellek kaydı silindi', 'ok');
+    }
+    window.deletePermanentMemoryItem = deletePermanentMemoryItem;
+
+    async function savePermanentPromptFromModal() {
+      const ta = document.getElementById('pmemPromptTa');
+      const val = ta ? ta.value.trim() : '';
+      await saveSetting({ globalMemoryPrompt: val });
+      if (typeof showToast === 'function') showToast('Kalıcı talimat kaydedildi', 'ok');
+    }
+    window.savePermanentPromptFromModal = savePermanentPromptFromModal;
+
+    function renderPermanentMemoryModal(keepSearchFocus) {
+      const body = document.getElementById('pmemBody');
+      const countBadge = document.getElementById('pmemCountBadge');
+      const autoBtn = document.getElementById('pmemAutoBtn');
+      if (!body) return;
+
+      const items = Array.isArray(_hudMemItems) ? _hudMemItems : [];
+      if (countBadge) countBadge.textContent = `${items.length} Kayıt`;
+      const autoOn = studioSettings.autoMemory !== false;
+      if (autoBtn) {
+        autoBtn.classList.toggle('on', autoOn);
+        autoBtn.textContent = `Oto Öğrenme: ${autoOn ? 'AÇIK' : 'KAPALI'}`;
+      }
+
+      const q = _pmemSearch.trim().toLowerCase();
+      const filtered = items.filter((it) => {
+        if (!q) return true;
+        return String(it.key || '').toLowerCase().includes(q) || String(it.value || '').toLowerCase().includes(q);
+      });
+
+      const cardsHtml = filtered.length ? filtered.map((it) => {
+        const id = _escMem(it.id || it.key);
+        const cat = (it.category || 'fact').toLowerCase();
+        const catLbl = _PMEM_CAT_LABELS[cat] || cat;
+        if (_pmemEditId && String(_pmemEditId) === String(it.id || it.key)) {
+          return `
+            <div class="pmem-card">
+              <div class="hud-mem-edit-box">
+                <input id="pmemEditKey_${id}" value="${_escMem(it.key || '')}" placeholder="Başlık" />
+                <textarea id="pmemEditVal_${id}" rows="3" placeholder="İçerik">${_escMem(it.value || '')}</textarea>
+                <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:4px">
+                  <button type="button" class="pmem-cat-btn" onclick="cancelEditPermanentMemory()">İptal</button>
+                  <button type="button" class="pmem-primary-btn" style="height:30px;padding:0 12px" onclick="saveEditPermanentMemory('${id}','${_escMem(cat)}')">Kaydet</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div class="pmem-card">
+            <div class="pmem-card-top">
+              <div class="pmem-card-key" title="${_escMem(it.key || '')}">${_escMem(it.key || 'Not')}</div>
+              <div class="pmem-card-meta">
+                <span class="pmem-cat-badge">${_escMem(catLbl)}</span>
+                <button type="button" class="pmem-card-act" onclick="startEditPermanentMemory('${id}')" title="Düzenle">✎</button>
+                <button type="button" class="pmem-card-act del" onclick="deletePermanentMemoryItem('${id}','${_escMem(it.key || '')}')" title="Sil">✕</button>
+              </div>
+            </div>
+            <div class="pmem-card-val">${_escMem(it.value || '')}</div>
+          </div>
+        `;
+      }).join('') : `<div class="pmem-empty">${items.length ? 'Aramana uygun bellek kaydı bulunamadı.' : 'Henüz kalıcı bellek kaydı yok. Bellek kutusundan ekleyebilirsin.'}</div>`;
+
+      const prevSel = keepSearchFocus ? (document.getElementById('pmemSearchInput')?.selectionStart ?? null) : null;
+      body.innerHTML = `
+        <div class="pmem-toolbar">
+          <input id="pmemSearchInput" class="pmem-search" type="text" value="${_escMem(_pmemSearch)}" placeholder="Belleklerde ara..." oninput="setPmemSearch(this.value)" />
+        </div>
+        <div class="pmem-grid">${cardsHtml}</div>
+      `;
+      if (keepSearchFocus) {
+        const inp = document.getElementById('pmemSearchInput');
+        if (inp) {
+          inp.focus();
+          if (prevSel !== null) inp.setSelectionRange(prevSel, prevSel);
+        }
+      }
+    }
+    window.renderPermanentMemoryModal = renderPermanentMemoryModal;
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const bg = document.getElementById('permanentMemoryModal');
+        if (bg && bg.classList.contains('open')) closePermanentMemoryModal();
+      }
+    });
 
     async function saveSetting(patch) {
       studioSettings = { ...studioSettings, ...patch };
@@ -5872,6 +6201,8 @@
 
     function openSettingsModal() {
       const m = document.getElementById('settingsModal');
+      const sv = document.getElementById('settingsView');
+      if (m && sv && sv.parentElement !== m) m.appendChild(sv);
       if (m) m.classList.add('open');
       renderSettings();
       scanLocalModels();
@@ -7350,11 +7681,11 @@
       const cpuStateEl = document.getElementById('cp09CpuState');
       if (cpuArcEl) {
         cpuArcEl.style.strokeDashoffset = (circ * (1 - cpuPct / 100)).toFixed(2);
-        cpuArcEl.setAttribute('stroke', cpuPct >= 85 ? '#F43F5E' : (cpuPct >= 65 ? '#F59E0B' : 'url(#cp09CpuGrad)'));
+        cpuArcEl.setAttribute('stroke', cpuPct >= 88 ? '#F43F5E' : 'url(#cp09CpuGrad)');
       }
       if (cpuPctEl) {
         cpuPctEl.textContent = `${Math.round(cpuPct)}%`;
-        cpuPctEl.style.color = cpuPct >= 85 ? '#FDA4AF' : (cpuPct >= 65 ? '#FCD34D' : '#7DD3FC');
+        cpuPctEl.style.color = cpuPct >= 88 ? '#FDA4AF' : '#FFFFFF';
       }
       if (cpuCoresEl && cpuCores > 0) cpuCoresEl.textContent = `${cpuCores} ${t('ov_cores')}`;
       if (cpuSubEl && cpuCores > 0) cpuSubEl.textContent = `${cpuCores} Core`;
@@ -7377,39 +7708,55 @@
       if (dGaugeLblEl) dGaugeLblEl.textContent = `${diskDrive} ${t('ov_disk_lbl')}`;
       if (dArcEl) {
         dArcEl.style.strokeDashoffset = (circ * (1 - diskPct / 100)).toFixed(2);
-        dArcEl.setAttribute('stroke', diskPct >= 92 ? '#F43F5E' : (diskPct >= 80 ? '#F59E0B' : 'url(#cp09DiskGrad)'));
+        dArcEl.setAttribute('stroke', diskPct >= 92 ? '#F43F5E' : 'url(#cp09DiskGrad)');
       }
       if (dPctEl) {
         dPctEl.textContent = `${diskPct}%`;
-        dPctEl.style.color = diskPct >= 92 ? '#FDA4AF' : (diskPct >= 80 ? '#FCD34D' : '#6EE7B7');
+        dPctEl.style.color = diskPct >= 92 ? '#FDA4AF' : '#FFFFFF';
       }
       if (dGbEl) dGbEl.textContent = `${Math.round(diskUsedGb)} / ${Math.round(diskTotalGb)} GB`;
       if (dFreeEl) dFreeEl.textContent = `${diskFreeGb.toFixed(1)} GB ${t('ov_free')}`;
 
-      const sparkPointsNet = (arr, maxVal) => {
+      const smoothSparkPaths = (arr, maxVal, w = 420, baseY = 36, spanH = 30) => {
         const vals = arr.length > 1 ? arr : [0, arr[0] || 0];
         const denom = Math.max(maxVal, ...vals, 1);
-        return vals.map((v, i) => {
-          const x = ((i / (vals.length - 1)) * 120).toFixed(1);
-          const y = (33 - Math.min(1, Math.max(0, v / denom)) * 29).toFixed(1);
-          return `${x},${y}`;
-        }).join(' ');
+        const pts = vals.map((v, i) => ({
+          x: (i / (vals.length - 1)) * w,
+          y: baseY - Math.min(1, Math.max(0, v / denom)) * spanH
+        }));
+        let line = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+        for (let i = 1; i < pts.length; i++) {
+          const p0 = pts[i - 1], p1 = pts[i];
+          const mx = ((p0.x + p1.x) / 2).toFixed(1);
+          const my = ((p0.y + p1.y) / 2).toFixed(1);
+          line += ` Q${p0.x.toFixed(1)},${p0.y.toFixed(1)} ${mx},${my}`;
+        }
+        const last = pts[pts.length - 1];
+        line += ` T${last.x.toFixed(1)},${last.y.toFixed(1)}`;
+        const area = `${line} L${w},${baseY + 2} L0,${baseY + 2} Z`;
+        return { line, area };
       };
       const netDown = Math.max(0, Number(hw?.netDownKbps || 0));
       const netUp = Math.max(0, Number(hw?.netUpKbps || 0));
-      pushHist(window._sysHist.down, netDown);
-      pushHist(window._sysHist.up, netUp);
+      pushHist(window._sysHist.down, netDown, 32);
+      pushHist(window._sysHist.up, netUp, 32);
       const netPeak = Math.max(10, ...window._sysHist.down, ...window._sysHist.up);
       const nDownEl = document.getElementById('cp09NetDown');
       const nUpEl = document.getElementById('cp09NetUp');
       const nPeakEl = document.getElementById('cp09NetPeak');
       const nDownLine = document.getElementById('cp09NetDownLine');
       const nUpLine = document.getElementById('cp09NetUpLine');
+      const nDownArea = document.getElementById('cp09NetDownArea');
+      const nUpArea = document.getElementById('cp09NetUpArea');
       if (nDownEl) nDownEl.textContent = fmtRate(netDown);
       if (nUpEl) nUpEl.textContent = fmtRate(netUp);
       if (nPeakEl) nPeakEl.textContent = `${t('ov_net_peak')} ${fmtRate(Math.max(...window._sysHist.down, ...window._sysHist.up))}`;
-      if (nDownLine) nDownLine.setAttribute('points', sparkPointsNet(window._sysHist.down, netPeak));
-      if (nUpLine) nUpLine.setAttribute('points', sparkPointsNet(window._sysHist.up, netPeak));
+      const downSvg = smoothSparkPaths(window._sysHist.down, netPeak);
+      const upSvg = smoothSparkPaths(window._sysHist.up, netPeak);
+      if (nDownLine) nDownLine.setAttribute('d', downSvg.line);
+      if (nDownArea) nDownArea.setAttribute('d', downSvg.area);
+      if (nUpLine) nUpLine.setAttribute('d', upSvg.line);
+      if (nUpArea) nUpArea.setAttribute('d', upSvg.area);
 
       // Render 2x2 Quick Local Tools in Concept 09 Cockpit
       const toolsGrid = document.getElementById('cp09ToolsGrid');
@@ -7458,8 +7805,8 @@
         const st = getAgentVisualState(a);
         const isRun = st === 'running';
         const isErr = st === 'error';
-        const stCol = isRun ? '#22C55E' : (isErr ? '#F43F5E' : '#FBBF24');
-        const stAcc = isRun ? '#34D399' : (isErr ? '#FB7185' : '#F59E0B');
+        const stCol = isRun ? '#22C55E' : (isErr ? '#F43F5E' : '#38BDF8');
+        const stAcc = isRun ? '#34D399' : (isErr ? '#FB7185' : '#7DD3FC');
         const dotStyle = `background:${stCol};box-shadow:0 0 ${isRun ? '12' : '7'}px ${stCol}`;
         return `
           <div class="cp09-agent-card ${isRun ? 'is-running' : ''}" onclick="focusAgent('${esc(a.name)}')" style="cursor:pointer;--ag-col:${stCol};--ag-acc:${stAcc}">
@@ -8145,11 +8492,7 @@
 
 
     function toggleSettingsAcc(catId) {
-      if (activeSettingsCat === catId) {
-        activeSettingsCat = '';
-      } else {
-        activeSettingsCat = catId;
-      }
+      activeSettingsCat = catId || 'general';
       renderSettings();
     }
 
@@ -8157,28 +8500,25 @@
       const sv = document.getElementById('settingsView');
       if (!sv) return;
       const en = (typeof getStudioLang === 'function' && getStudioLang() === 'en');
-      const prevStack = sv.querySelector('.ga-stack');
-      const savedStackScroll = prevStack ? prevStack.scrollTop : 0;
-      const savedSvScroll = sv.scrollTop || 0;
+      const prevBody = sv.querySelector('.setv-main-scroll');
+      const savedBodyScroll = prevBody ? prevBody.scrollTop : 0;
       const prevActive = document.activeElement;
-      const wasSearchFocused = Boolean(prevActive && prevActive.classList && prevActive.classList.contains('ga-search'));
+      const wasSearchFocused = Boolean(prevActive && prevActive.classList && prevActive.classList.contains('setv-search-inp'));
       const searchSelStart = wasSearchFocused ? prevActive.selectionStart : null;
       const searchSelEnd = wasSearchFocused ? prevActive.selectionEnd : null;
-      if (activeSettingsCat === 'advanced') activeSettingsCat = 'general';
+      if (!activeSettingsCat || activeSettingsCat === 'advanced') activeSettingsCat = 'general';
       const q = settingsQuery.trim().toLowerCase();
       const row = (lbl, desc, ctrl, cat) => {
         if (q && !(lbl + ' ' + desc).toLowerCase().includes(q)) return '';
-        return `<div class="settings-row"><div><div class="settings-row-lbl">${lbl}</div><div class="settings-row-desc">${desc}</div></div><div>${ctrl}</div></div>`;
+        return `<div class="setv-card"><div class="setv-card-info"><div class="setv-card-lbl">${lbl}</div><div class="setv-card-desc">${desc}</div></div><div class="setv-card-ctrl">${ctrl}</div></div>`;
       };
-      const chevSvg = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`;
       const catIcons = {
-        general: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>`,
-        api: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`,
-        models: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg>`,
-        localapps: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/></svg>`,
-        mesh: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 19c0-3 2.7-5 6-5s6 2 6 5M15 19c0-2 1.8-3.5 4-3.5"/></svg>`,
-        agents: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 13h.01M15 13h.01"/></svg>`,
-        integrations: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 7v10M16 7v6"/></svg>`
+        general: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>`,
+        api: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>`,
+        models: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/></svg>`,
+        localapps: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/></svg>`,
+        agents: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4M9 13h.01M15 13h.01"/></svg>`,
+        integrations: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>`
       };
 
       const sState = window.lastServicesState || {};
@@ -8186,6 +8526,7 @@
       const connectedProviders = (() => {
         try { return getBuiltInProvidersMeta().filter(p => p.connected).length; } catch { return 0; }
       })();
+      const appVer = document.getElementById('hudBrandVer')?.textContent || 'v1.0.34';
 
       const generalRows = [
         row(t('set_lang_lbl'), t('set_lang_desc'), `
@@ -8327,8 +8668,9 @@
             </select>
             <button class="btn-ghost" type="button" onclick="testVoicePlayback()">${en?'Test':'Sesi Test Et'}</button>
           </div>`, 'agents'),
-        row(en ? 'Speech Recognition (STT)' : 'Konuşma Tanıma (STT)', en ? 'Whisper Small is more accurate for Turkish; Base is faster.' : 'Whisper Small Türkçede daha doğru anlar; Base daha hızlıdır.', `
+        row(en ? 'Speech Recognition (STT)' : 'Konuşma Tanıma (STT)', en ? 'Large-v3-Turbo is best for Turkish; Small is balanced; Base is fastest.' : 'Large-v3-Turbo Türkçede en isabetli yerel modeldir; Small dengeli, Base en hızlıdır.', `
           <select class="mini-select" onchange="setVoiceSttModel(this.value)">
+            <option value="large-v3-turbo" ${(localStorage.getItem('es_voice_stt_model')||'small')==='large-v3-turbo'?'selected':''}>Large-v3-Turbo (${en?'Best TR · GPU':'En İyi TR · Yerel'})</option>
             <option value="small" ${(localStorage.getItem('es_voice_stt_model')||'small')==='small'?'selected':''}>Small (${en?'Accurate TR':'Doğru TR'} · ~1.8s)</option>
             <option value="base" ${(localStorage.getItem('es_voice_stt_model')||'small')==='base'?'selected':''}>Base (${en?'Fast':'Hızlı'} · ~0.6s)</option>
           </select>`, 'agents'),
@@ -8342,13 +8684,13 @@
 
       const integrationsRows = [
         row(t('set_refdir_lbl'), t('set_refdir_desc'), `
-          <div style="display:flex;gap:6px">
-            <input id="refDirInp" class="mini-select" style="width:190px;padding:6px 10px" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.referencesDir || '')}">
+          <div style="display:flex;gap:6px;width:100%">
+            <input id="refDirInp" class="ss-input" style="flex:1;min-width:0" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.referencesDir || '')}">
             <button class="btn-ghost" onclick="saveSetting({referencesDir:document.getElementById('refDirInp').value})">${t('set_save')}</button>
           </div>`, 'integrations'),
         row(t('set_moddir_lbl'), t('set_moddir_desc'), `
-          <div style="display:flex;gap:6px">
-            <input id="modDirInp" class="mini-select" style="width:190px;padding:6px 10px" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.modelsDir || '')}">
+          <div style="display:flex;gap:6px;width:100%">
+            <input id="modDirInp" class="ss-input" style="flex:1;min-width:0" placeholder="Otomatik (bilgisayara göre)" value="${esc(studioSettings.modelsDir || '')}">
             <button class="btn-ghost" onclick="saveSetting({modelsDir:document.getElementById('modDirInp').value})">${t('set_save')}</button>
           </div>`, 'integrations')
       ].filter(Boolean);
@@ -8360,68 +8702,94 @@
           </div>`, 'api');
 
       const sections = [
-        { id: 'general', title: t('set_sec_general'), badge: 'Galaxy', badgeCls: 'cyan', count: `${generalRows.length} ${t('set_cnt_settings')}`, body: generalRows.join('') },
-        { id: 'api', title: t('set_sec_api'), badge: connectedProviders > 0 ? `${connectedProviders} ${t('set_badge_connected')}` : t('set_badge_ready'), badgeCls: connectedProviders > 0 ? 'emerald' : 'indigo', count: t('set_cnt_providers'), special: true, body: (activeSettingsCat === 'api' && !q) ? `${settingsApiRoute !== 'list' ? `<div class="ga-acc-sub-hdr"><button class="btn-ghost" style="padding:4px 10px;font-size:11.5px" onclick="settingsApiRoute='list';renderSettings()">${t('set_back_list')}</button><span>${t('set_provider_hdr')}</span></div>` : ''}${renderApiSettingsPanel()}${settingsApiRoute === 'list' ? `<div style="margin-top:12px;border-top:1px solid rgba(255,255,255,0.08);padding-top:10px">${trelloApiRow}</div>` : ''}` : '' },
-        { id: 'models', title: t('set_sec_models'), badge: t('set_badge_auto'), badgeCls: 'violet', count: `${modelsRows.length} ${t('set_cnt_settings')}`, body: modelsRows.join('') },
-        { id: 'localapps', title: t('set_sec_localapps'), badge: runningLocal > 0 ? `${runningLocal} ${t('set_badge_live')}` : t('set_badge_local'), badgeCls: runningLocal > 0 ? 'emerald' : 'indigo', count: t('set_cnt_services'), special: true, body: (activeSettingsCat === 'localapps' && !q) ? renderLocalAppsPanel() : '' },
-        { id: 'integrations', title: t('set_sec_integrations'), badge: t('set_badge_linked'), badgeCls: 'emerald', count: `${integrationsRows.length} ${t('set_cnt_settings')}`, body: integrationsRows.join('') },
-        { id: 'agents', title: t('set_sec_agents'), badge: `${Number(studioSettings.maxConcurrentAgents) || 1} ${t('set_badge_conc')}`, badgeCls: 'violet', count: `${agentsRows.length} ${t('set_cnt_settings')}`, body: agentsRows.join('') }
+        { id: 'general', title: t('set_sec_general'), badge: 'Vault', badgeCls: 'sky', count: `${generalRows.length} ${t('set_cnt_settings')}`, grid: true, body: generalRows.join('') },
+        { id: 'api', title: t('set_sec_api'), badge: connectedProviders > 0 ? `${connectedProviders} ${t('set_badge_connected')}` : t('set_badge_ready'), badgeCls: connectedProviders > 0 ? 'emerald' : 'sky', count: t('set_cnt_providers'), special: true, body: `${settingsApiRoute !== 'list' ? `<div class="ga-acc-sub-hdr"><button class="btn-ghost" style="padding:4px 10px;font-size:11.5px" onclick="settingsApiRoute='list';renderSettings()">${t('set_back_list')}</button><span>${t('set_provider_hdr')}</span></div>` : ''}${renderApiSettingsPanel()}${settingsApiRoute === 'list' ? `<div style="margin-top:12px">${trelloApiRow}</div>` : ''}` },
+        { id: 'models', title: t('set_sec_models'), badge: t('set_badge_auto'), badgeCls: 'sky', count: `${modelsRows.length} ${t('set_cnt_settings')}`, grid: true, body: modelsRows.join('') },
+        { id: 'localapps', title: t('set_sec_localapps'), badge: runningLocal > 0 ? `${runningLocal} ${t('set_badge_live')}` : t('set_badge_local'), badgeCls: runningLocal > 0 ? 'emerald' : 'sky', count: t('set_cnt_services'), special: true, body: renderLocalAppsPanel() },
+        { id: 'agents', title: t('set_sec_agents'), badge: `${Number(studioSettings.maxConcurrentAgents) || 1} ${t('set_badge_conc')}`, badgeCls: 'sky', count: `${agentsRows.length} ${t('set_cnt_settings')}`, grid: true, body: agentsRows.join('') },
+        { id: 'integrations', title: t('set_sec_integrations'), badge: t('set_badge_linked'), badgeCls: 'emerald', count: `${integrationsRows.length} ${t('set_cnt_settings')}`, grid: true, body: integrationsRows.join('') }
       ];
 
-      const visibleSections = q
-        ? sections.filter(s => !s.special && s.body.length > 0)
-        : sections;
+      const curSec = sections.find(s => s.id === activeSettingsCat) || sections[0];
+      const searchHits = q ? sections.filter(s => !s.special && s.body.length > 0) : [];
 
+      sv.classList.add('setv-modal');
       sv.innerHTML = `
-        <div class="settings-modal-hdr">
-          <div class="ga-crumb">
-            <span class="ga-crumb-dot"></span>
-            <span>${t('set_studio')}</span>
-            <span class="ga-crumb-sep">//</span>
-            <span class="ga-crumb-cur">${t('set_title')}</span>
-          </div>
-          <button type="button" class="ga-hdr-close" onclick="closeSettingsModal()" title="${esc(t('set_close'))} (Esc)">✕</button>
-        </div>
-        <div class="ga-search-wrap">
-          <input class="ga-search" data-sf="ga" placeholder="${esc(t('set_search'))}" value="${esc(settingsQuery)}" oninput="_keepSearchFocus(this,'[data-sf=ga]',v=>{settingsQuery=v},renderSettings)">
-        </div>
-        <div class="ga-stack">
-          ${visibleSections.length ? visibleSections.map(s => {
-            const isOpen = q ? true : (activeSettingsCat === s.id);
-            return `
-              <div class="ga-acc ${isOpen ? 'open' : ''}">
-                <button type="button" class="ga-acc-hdr" onclick="toggleSettingsAcc('${s.id}')">
-                  <div class="ga-acc-left">
-                    <span class="ga-acc-ico">${catIcons[s.id] || ''}</span>
-                    <span class="ga-acc-title">${esc(s.title)}</span>
-                  </div>
-                  <div class="ga-acc-right">
-                    <span class="ga-badge ${s.badgeCls}"><i></i>${esc(s.badge)}</span>
-                    <span class="ga-acc-cnt">${esc(s.count)}</span>
-                    <span class="ga-chev">${chevSvg}</span>
-                  </div>
-                </button>
-                <div class="ga-acc-body">${isOpen ? s.body : ''}</div>
-              </div>`;
-          }).join('') : `<div style="text-align:center;color:#64748B;font-size:12.5px;padding:28px 0">${t('set_empty')}</div>`}
-        </div>
-        <div class="ob01-footer">
-          <div style="display:flex;align-items:center;gap:12px">
-            <span>${runningLocal} ${t('set_running_svcs')}</span>
-            <span id="settingsSaveMsg" style="font-size:11px;color:#34D399;min-width:72px"></span>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            <button type="button" class="btn-ghost" style="padding:6px 14px;font-size:12px" onclick="closeSettingsModal()">${t('set_close')}</button>
-            <button type="button" class="btn-prim" style="padding:6px 14px;font-size:12px" onclick="saveSetting({localKnobs:{...hwKnobsState}});closeSettingsModal()">${t('set_save_close')}</button>
-          </div>
+        <div class="setv-layout">
+          <aside class="setv-sidebar" aria-label="Ayar Kategorileri">
+            <div class="setv-side-top">
+              <div class="setv-brand">
+                <span class="ss-live-dot emerald"></span>
+                <span>AYARLAR &amp; SİSTEM</span>
+              </div>
+              <div class="setv-search-box">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input class="setv-search-inp" data-sf="ga" placeholder="${esc(t('set_search'))}" value="${esc(settingsQuery)}" oninput="_keepSearchFocus(this,'[data-sf=ga]',v=>{settingsQuery=v},renderSettings)">
+              </div>
+              <nav class="setv-nav">
+                ${sections.map(s => `
+                  <button type="button" class="setv-nav-btn ${!q && curSec.id === s.id ? 'active' : ''}" onclick="settingsQuery='';toggleSettingsAcc('${s.id}')">
+                    <span class="setv-nav-ico">${catIcons[s.id] || ''}</span>
+                    <span class="setv-nav-lbl">${esc(s.title)}</span>
+                    <span class="setv-nav-badge ${s.badgeCls}">${esc(s.badge)}</span>
+                  </button>
+                `).join('')}
+              </nav>
+            </div>
+            <div class="setv-side-foot">
+              <div class="setv-ver-row">
+                <span>MetaNova Suite</span>
+                <span class="mono sky">${esc(appVer)}</span>
+              </div>
+              <div class="setv-sync-row">
+                <span class="ss-live-dot emerald"></span>
+                <span>${runningLocal} aktif servis · ${connectedProviders} sağlayıcı</span>
+              </div>
+            </div>
+          </aside>
+
+          <section class="setv-main">
+            <div class="setv-main-hdr">
+              <div class="setv-main-title-wrap">
+                <span class="setv-main-ico">${catIcons[curSec.id] || ''}</span>
+                <div>
+                  <h2 class="setv-main-title">${q ? `Arama Sonuçları ("${esc(settingsQuery)}")` : esc(curSec.title)}</h2>
+                  <div class="setv-main-sub">${q ? `${searchHits.length} kategoride eşleşme` : `${esc(curSec.count)} · ${esc(curSec.badge)}`}</div>
+                </div>
+              </div>
+              <button type="button" class="ga-hdr-close" onclick="closeSettingsModal()" title="${esc(t('set_close'))} (Esc)">✕</button>
+            </div>
+
+            <div class="setv-main-scroll">
+              ${q ? (
+                searchHits.length
+                  ? searchHits.map(s => `<div class="setv-search-grp"><div class="setv-search-grp-hdr">${esc(s.title)}</div><div class="setv-grid-2">${s.body}</div></div>`).join('')
+                  : `<div style="text-align:center;color:#94A3B8;font-size:13px;padding:40px 0">${t('set_empty')}</div>`
+              ) : (
+                curSec.grid
+                  ? `<div class="setv-grid-2">${curSec.body}</div>`
+                  : `<div class="setv-full-pane">${curSec.body}</div>`
+              )}
+            </div>
+
+            <div class="setv-footer">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span style="font-size:11.5px;color:#94A3B8">${runningLocal} ${t('set_running_svcs')}</span>
+                <span id="settingsSaveMsg" style="font-size:11.5px;color:#34D399;min-width:72px"></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <button type="button" class="ss-btn-ghost" onclick="closeSettingsModal()">${t('set_close')}</button>
+                <button type="button" class="ss-btn-primary" onclick="saveSetting({localKnobs:{...hwKnobsState}});closeSettingsModal()">${t('set_save_close')}</button>
+              </div>
+            </div>
+          </section>
         </div>
       `;
       if (typeof enhanceMiniSelects === 'function') enhanceMiniSelects(sv);
-      const newStack = sv.querySelector('.ga-stack');
-      if (newStack && savedStackScroll > 0) newStack.scrollTop = savedStackScroll;
-      if (savedSvScroll > 0) sv.scrollTop = savedSvScroll;
+      const newBody = sv.querySelector('.setv-main-scroll');
+      if (newBody && savedBodyScroll > 0) newBody.scrollTop = savedBodyScroll;
       if (wasSearchFocused) {
-        const sInp = sv.querySelector('.ga-search');
+        const sInp = sv.querySelector('.setv-search-inp');
         if (sInp) {
           sInp.focus();
           try { if (searchSelStart !== null && searchSelEnd !== null) sInp.setSelectionRange(searchSelStart, searchSelEnd); } catch {}
@@ -8529,14 +8897,30 @@
     let _applyingRemoteSync = false;
 
     applyStudioLanguage(localStorage.getItem('es_lang') || studioSettings.language || 'tr');
-    loadSettings().then(() => { scanLocalModels(); });
-    checkTrelloAuth();
-    loadTrello();
-    loadCustomPages();
-    loadChat();
-    loadAgents();
-    fetchUsageData(true);
-    refresh();
+    (async () => {
+      const bootTasks = Promise.allSettled([
+        loadSettings().then(() => scanLocalModels()),
+        loadHudMemoryItems().then(() => syncHudAgentMemoryBtn()),
+        checkTrelloAuth(),
+        loadTrello(),
+        loadCustomPages(),
+        loadChat(),
+        loadAgents(),
+        loadVault(),
+        fetchUsageData(true),
+        refresh()
+      ]);
+      await Promise.race([bootTasks, new Promise(res => setTimeout(res, 6500))]);
+      try {
+        renderHudAgentMemoryMenu();
+        if (typeof renderHudDrawer === 'function') renderHudDrawer();
+        if (typeof renderModelMenu === 'function') renderModelMenu();
+        if (typeof syncHudVoiceUI === 'function') syncHudVoiceUI();
+      } catch {}
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        try { window.chrome?.webview?.postMessage('app:ready'); } catch {}
+      }));
+    })();
     loadPeerMeshStatus(true).then(() => {
       if (peerMeshState?.peers?.length) {
         fetch('/api/peer/refresh', { method: 'POST', body: '{}' }).then(() => loadPeerMeshStatus(true)).catch(() => {});
@@ -9201,3 +9585,224 @@
         }
       });
     }, { passive: true });
+
+    // Masaüstü uygulaması: tarayıcı native title="" tooltip kutucuklarını tamamen kapat
+    (function disableNativeBrowserTooltips() {
+      const strip = (root) => {
+        if (!root) return;
+        if (root.nodeType === 1 && root.hasAttribute && root.hasAttribute('title')) {
+          root.removeAttribute('title');
+        }
+        if (root.querySelectorAll) {
+          root.querySelectorAll('[title]').forEach(el => el.removeAttribute('title'));
+        }
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => strip(document.body), { once: true });
+      } else {
+        strip(document.body);
+      }
+      document.addEventListener('mouseover', (e) => {
+        let el = e.target;
+        while (el && el.nodeType === 1) {
+          if (el.hasAttribute('title')) el.removeAttribute('title');
+          el = el.parentElement;
+        }
+      }, true);
+      if (typeof MutationObserver !== 'undefined') {
+        const mo = new MutationObserver((muts) => {
+          for (let i = 0; i < muts.length; i++) {
+            const m = muts[i];
+            if (m.type === 'attributes' && m.attributeName === 'title' && m.target?.hasAttribute?.('title')) {
+              m.target.removeAttribute('title');
+            } else if (m.addedNodes && m.addedNodes.length) {
+              for (let j = 0; j < m.addedNodes.length; j++) strip(m.addedNodes[j]);
+            }
+          }
+        });
+        mo.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['title'] });
+      }
+    })();
+
+    // Space HUD FX: GPU-light cursor spotlight on cards + smooth view entrance trigger
+    (function initSpaceHudFx() {
+      const SPOT_SEL = '.t6-g2-card, .g2-tele-tile, .g2-net-bar, #studioView .ag-card, .ss-slot-card, .setv-card';
+      let rafId = 0;
+      let lastEvt = null;
+      document.addEventListener('pointermove', (e) => {
+        lastEvt = e;
+        if (rafId) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = 0;
+          const ev = lastEvt;
+          if (!ev || !ev.target || !ev.target.closest) return;
+          const card = ev.target.closest(SPOT_SEL);
+          if (!card) return;
+          const r = card.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return;
+          card.style.setProperty('--fx-x', (ev.clientX - r.left).toFixed(1) + 'px');
+          card.style.setProperty('--fx-y', (ev.clientY - r.top).toFixed(1) + 'px');
+          // Also update outer .t6-g2-card if pointer is inside a nested telemetry tile/net-bar
+          const parentCard = card.parentElement && card.parentElement.closest ? card.parentElement.closest('.t6-g2-card') : null;
+          if (parentCard && parentCard !== card) {
+            const pr = parentCard.getBoundingClientRect();
+            parentCard.style.setProperty('--fx-x', (ev.clientX - pr.left).toFixed(1) + 'px');
+            parentCard.style.setProperty('--fx-y', (ev.clientY - pr.top).toFixed(1) + 'px');
+          }
+        });
+      }, { passive: true });
+
+      const triggerViewEnter = (el) => {
+        if (!el) return;
+        clearTimeout(el._fxTimer);
+        el.classList.remove('fx-view-enter');
+        void el.offsetWidth;
+        el.classList.add('fx-view-enter');
+        el._fxTimer = setTimeout(() => el.classList.remove('fx-view-enter'), 380);
+      };
+      if (typeof switchView === 'function' && !switchView.__fxWrapped) {
+        const origSwitch = switchView;
+        window.switchView = switchView = function(viewId) {
+          const res = origSwitch.apply(this, arguments);
+          if (viewId === 'overview') triggerViewEnter(document.getElementById('studioView'));
+          else if (viewId === 'vault') triggerViewEnter(document.getElementById('vaultView'));
+          else if (viewId === 'workspace') triggerViewEnter(document.getElementById('workspaceView'));
+          return res;
+        };
+        switchView.__fxWrapped = true;
+      }
+    })();
+
+    // Composer SKILL.md Menu: list active skills + 1-click upload
+    function _getActiveSkillsList() {
+      return (Array.isArray(localAppsList) ? localAppsList : []).filter(
+        x => x.kind === 'skill' || x.installType === 'skill'
+      );
+    }
+    function refreshChatSkillBadge() {
+      const cntEl = document.getElementById('chatSkillCnt');
+      const skills = _getActiveSkillsList();
+      if (cntEl) cntEl.textContent = String(skills.filter(s => s.installed !== false).length);
+    }
+    let _chatSkillCreateOpen = false;
+    function renderChatSkillsMenu() {
+      const menu = document.getElementById('chatSkillMenu');
+      if (!menu) return;
+      const skills = _getActiveSkillsList();
+      refreshChatSkillBadge();
+      menu.innerHTML = `
+        <div class="csm-hdr">
+          <span>MetaNova SKILL.md (${skills.length})</span>
+          <div style="display:flex;gap:5px">
+            <button type="button" class="csm-upload-btn" onclick="_chatSkillCreateOpen=!_chatSkillCreateOpen;renderChatSkillsMenu()">${_chatSkillCreateOpen ? 'Vazgeç' : '+ Oluştur'}</button>
+            <button type="button" class="csm-upload-btn" style="background:rgba(10,16,34,0.88);border-color:rgba(148,163,255,0.28)" onclick="document.getElementById('skillMdUploadInput')?.click()">Yükle</button>
+          </div>
+        </div>
+        ${_chatSkillCreateOpen ? `
+          <div style="padding:10px;border-bottom:1px solid rgba(148,163,255,0.16);display:flex;flex-direction:column;gap:7px;background:rgba(6,10,24,0.92)">
+            <input id="csmNewName" type="text" placeholder="Beceri adı (örn. unity-shader)" style="height:30px;padding:0 10px;border-radius:8px;border:1px solid rgba(148,163,255,0.24);background:rgba(10,16,34,0.92);color:#F1F5F9;font-size:11.5px;outline:none" />
+            <textarea id="csmNewBody" rows="4" placeholder="# Beceri Talimatı&#10;MetaNova bu beceriyi ne zaman ve nasıl kullansın..." style="padding:8px 10px;border-radius:8px;border:1px solid rgba(148,163,255,0.24);background:rgba(10,16,34,0.92);color:#F1F5F9;font-size:11.5px;font-family:inherit;resize:vertical;outline:none"></textarea>
+            <button type="button" class="csm-upload-btn" style="height:30px" onclick="createCustomSkillMd()">✓ SKILL.md Kaydet</button>
+          </div>
+        ` : ''}
+        <div class="csm-list">
+          ${skills.length ? skills.map(s => `
+            <div class="csm-item">
+              <div style="min-width:0">
+                <div class="csm-item-name">${esc(s.name || s.id)}</div>
+                <div class="csm-item-sub">${esc((s.desc || s.categoryLabel || 'MetaNova Becerisi').slice(0, 62))}</div>
+              </div>
+              <span class="csm-badge-on">${s.installed === false ? 'Pasif' : 'Açık'}</span>
+            </div>
+          `).join('') : `<div style="padding:14px;text-align:center;font-size:11.5px;color:#94A3B8">Henüz yüklü SKILL.md yok. Oluşturabilir veya yükleyebilirsin.</div>`}
+        </div>
+      `;
+    }
+    async function createCustomSkillMd() {
+      const name = (document.getElementById('csmNewName')?.value || '').trim();
+      const body = (document.getElementById('csmNewBody')?.value || '').trim();
+      if (!name || !body) {
+        if (typeof showToast === 'function') showToast('✕ Beceri adı ve talimatı boş olamaz', 2800, 'err');
+        return;
+      }
+      const md = body.startsWith('---') ? body : `---\nname: ${name}\ndescription: ${body.split('\n')[0].replace(/^#+\s*/, '').slice(0, 120)}\n---\n\n${body}\n`;
+      try {
+        const r = await fetch('/api/studio/skills/upload', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, content: md })
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Kaydedilemedi');
+        _chatSkillCreateOpen = false;
+        if (typeof loadLocalApps === 'function') await loadLocalApps();
+        renderChatSkillsMenu();
+        if (typeof showToast === 'function') showToast(`✓ SKILL.md oluşturuldu: ${d.slug}`, 2800, 'ok');
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('✕ Oluşturma hatası: ' + (e.message || e), 3400, 'err');
+      }
+    }
+    window.createCustomSkillMd = createCustomSkillMd;
+    function toggleChatSkillsMenu(ev) {
+      if (ev) ev.stopPropagation();
+      const menu = document.getElementById('chatSkillMenu');
+      const btn = document.getElementById('btnChatSkills');
+      if (!menu) return;
+      const willOpen = !menu.classList.contains('open');
+      if (!willOpen) {
+        menu.classList.remove('open');
+        if (btn) btn.classList.remove('open');
+        return;
+      }
+      renderChatSkillsMenu();
+      menu.classList.add('open');
+      if (btn) btn.classList.add('open');
+      if ((!localAppsList || !localAppsList.length) && typeof loadLocalApps === 'function') {
+        loadLocalApps().then(() => {
+          if (menu.classList.contains('open')) renderChatSkillsMenu();
+        }).catch(() => {});
+      }
+    }
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      document.getElementById('chatSkillMenu')?.classList.remove('open');
+      document.getElementById('btnChatSkills')?.classList.remove('open');
+      document.getElementById('vkUiPreviewModal')?.remove();
+      const det = document.getElementById('agentDetailModal') || document.querySelector('.ag-detail-modal.open');
+      if (det) {
+        det.classList.remove('open');
+        if (det.style && det.style.display === 'flex') det.style.display = 'none';
+      }
+      if (typeof closeVaultQuickPopup === 'function' && document.getElementById('vkQuickPopup')) {
+        closeVaultQuickPopup();
+      }
+    });
+    async function onSkillMdFilePick(ev) {
+      const file = ev?.target?.files?.[0];
+      if (!file) return;
+      try {
+        const content = await file.text();
+        const r = await fetch('/api/studio/skills/upload', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: file.name, content })
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || 'Yüklenemedi');
+        if (typeof loadLocalApps === 'function') await loadLocalApps();
+        renderChatSkillsMenu();
+        if (typeof showToast === 'function') showToast(`✓ SKILL.md yüklendi: ${d.slug}`, 2800, 'ok');
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('✕ SKILL.md yükleme hatası: ' + (e.message || e), 3400, 'err');
+      } finally {
+        if (ev && ev.target) ev.target.value = '';
+      }
+    }
+    document.addEventListener('click', (e) => {
+      const wrap = document.getElementById('chatSkillWrap');
+      if (wrap && !wrap.contains(e.target)) {
+        document.getElementById('chatSkillMenu')?.classList.remove('open');
+        document.getElementById('btnChatSkills')?.classList.remove('open');
+      }
+    });
+    setTimeout(refreshChatSkillBadge, 1200);
+    window.toggleChatSkillsMenu = toggleChatSkillsMenu;
+    window.onSkillMdFilePick = onSkillMdFilePick;

@@ -1,6 +1,6 @@
 ; MetaNova - Inno Setup Installer Script
 #define MyAppName "MetaNova"
-#define MyAppVersion "1.0.34"
+#define MyAppVersion "1.0.35"
 #define MyAppPublisher "MetaNova"
 #define MyAppExeName "MetaNova.exe"
 
@@ -41,6 +41,14 @@ Source: "D:\EverythingStudio\studio_bridge.py"; DestDir: "{app}"; Flags: ignorev
 Source: "D:\EverythingStudio\studio_collab.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\studio_governance.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\studio_runtime.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_memory_rag.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_protocols.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_sandbox.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_perf.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_trace.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_security.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\studio_plugins.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "D:\EverythingStudio\plugins\*"; DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "D:\EverythingStudio\peer_mesh.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\updater.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "D:\EverythingStudio\VERSION"; DestDir: "{app}"; Flags: ignoreversion

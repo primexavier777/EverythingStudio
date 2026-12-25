@@ -8,9 +8,9 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/app.css?v=101">
-  <link rel="stylesheet" href="/css/redesign.css?v=91">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/app.css?v=104">
+  <link rel="stylesheet" href="/css/redesign.css?v=115">
   <script type="module" src="/js/vendor/model-viewer.min.js?v=1"></script>
 </head>
 <body>
@@ -30,7 +30,7 @@
         <span class="side-brand">
           <img src="/extreme_logo.png?v=7" alt="MetaNova" style="width:24px;height:24px;object-fit:contain;flex-shrink:0">
           <span style="font-size:11.5px;font-weight:800;letter-spacing:.7px;color:#F5F2ED;white-space:nowrap">METANOVA</span>
-          <span class="app-ver-badge" id="sideVerBadge" style="font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.32);font-family:ui-monospace,Consolas,monospace;line-height:1.3">v1.0.34</span>
+          <span class="app-ver-badge" id="sideVerBadge" style="font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.32);font-family:ui-monospace,Consolas,monospace;line-height:1.3">v1.0.35</span>
         </span>
         <b id="sideToggleIcon">«</b>
       </button>
@@ -87,7 +87,7 @@
       <header class="topbar" id="appTopbar" ondblclick="onTopbarDblClick(event)">
         <div class="topbar-left">
           <h1 id="topbarTitle" style="font-size:13px;font-weight:800;letter-spacing:.6px;white-space:nowrap">METANOVA <span style="color:var(--cyan)">//</span> GÖREV MERKEZİ</h1>
-          <span class="app-ver-badge" id="appVerBadge" style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.34);font-family:ui-monospace,Consolas,monospace;line-height:1.25;white-space:nowrap">v1.0.34</span>
+          <span class="app-ver-badge" id="appVerBadge" style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:#7dd3fc;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.34);font-family:ui-monospace,Consolas,monospace;line-height:1.25;white-space:nowrap">v1.0.35</span>
           <span id="topbarSub" style="display:none !important"></span>
         </div>
         <div class="topbar-right">
@@ -156,6 +156,23 @@
           <div class="chat-box" id="chatHistory"></div>
         </div>
 
+        <aside class="live-browser-pane" id="liveBrowserPane" aria-label="Canlı Araştırma Tarayıcısı">
+          <div class="lbp-hdr">
+            <div class="lbp-hdr-left">
+              <span class="lbp-live-dot" id="lbpLiveDot"></span>
+              <span class="lbp-title" id="lbpTitle">Canlı Tarayıcı</span>
+            </div>
+            <div class="lbp-hdr-actions">
+              <a class="lbp-ico-btn" id="lbpExtLink" href="#" target="_blank" rel="noopener" title="Harici Tarayıcıda Aç" style="display:none">↗</a>
+              <button type="button" class="lbp-ico-btn" onclick="closeLiveBrowserPane()" title="Kapat">✕</button>
+            </div>
+          </div>
+          <div class="lbp-addr-bar">
+            <span class="lbp-addr-txt" id="lbpAddrTxt">Hazır</span>
+          </div>
+          <div class="lbp-body" id="lbpBody"></div>
+        </aside>
+
         <div class="chat-composer-wrap">
           <div class="chat-meta-bar">
             <span id="voiceLivePill"></span>
@@ -167,6 +184,7 @@
             <div class="chat-row">
               <div class="chat-capsule-tools">
                 <input type="file" id="chatImgInput" accept="image/*" multiple style="display:none" onchange="onChatImgPick(event)">
+                <input type="file" id="skillMdUploadInput" accept=".md,text/markdown,text/plain" style="display:none" onchange="onSkillMdFilePick(event)">
                 <button class="btn-ghost chat-ico-btn" onclick="document.getElementById('chatImgInput').click()" title="Görsel Ekle">+</button>
                 <button class="btn-ghost chat-ico-btn" id="btnSlashMenu" onclick="toggleSlashMenu(event)" title="Slash Komutları (/browse, /goal, /grill-me, /compact)" style="font-size:13px;font-weight:700;font-family:ui-monospace,Consolas,monospace">/</button>
               </div>
@@ -205,9 +223,9 @@
         <div class="hud-bottom-dock" aria-label="Sohbet Kontrolleri">
           <div class="chat-tabs" id="chatTabs"></div>
           <div class="hud-dock-sep"></div>
-          <span id="compactBadge" style="display:none;font-size:10.5px;color:#FBBF24;background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.22);padding:2px 8px;border-radius:999px;white-space:nowrap"></span>
+          <span id="compactBadge" style="display:none;font-size:10.5px;color:#7DD3FC;background:rgba(56,189,248,0.12);border:1px solid rgba(56,189,248,0.28);padding:2px 8px;border-radius:999px;white-space:nowrap"></span>
           <button class="btn-ghost" id="btnCompactChat" onclick="compactChat()" title="Eski mesajları silmeden hafızada özetle">Compact</button>
-          <button class="btn-ghost" id="btnHandoffChat" onclick="handoffChat()" title="Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye geç (önceki sohbet silinir)">Sekme</button>
+          <button class="btn-ghost" id="btnHandoffChat" onclick="handoffChat()" title="Mevcut sohbeti ve sesli notları özetleyip yeni sekmeye devret (Handoff)">Handoff</button>
           <button class="btn-ghost" onclick="clearChat()">Temizle</button>
           <div class="hud-dock-sep"></div>
           <div class="hud-think-dial" id="hudThinkDial" onclick="cycleThinkingDial()" onwheel="wheelThinkingDial(event)" onmousedown="startThinkingDialDrag(event)" title="Düşünce Modu (tıkla, sürükle veya tekerlek çevir)">
@@ -246,7 +264,7 @@
             <div class="hud-mem-menu hud-boards-menu" id="hudBoardsMenu" onclick="event.stopPropagation()">
               <div class="hud-mem-menu-hdr">
                 <span>Trello Panoları</span>
-                <span id="hudBoardsCount" style="font-family:Consolas,monospace;color:#F97316">0</span>
+                <span id="hudBoardsCount" style="font-family:Consolas,monospace;color:#38BDF8">0</span>
               </div>
               <div class="hud-drawer-sec-body" id="hudBoardsList"></div>
             </div>
@@ -256,202 +274,183 @@
       </div>
     </section>
 
-    <main class="bento" id="studioView">
-      <!-- CONCEPT 09: Midnight Indigo & Coral Cockpit -->
-      <section class="cp09-row-top">
-        <!-- Hardware Telemetry Card -->
-        <div class="cp09-card">
-          <div class="cp09-card-hdr">
-            <span class="cp09-title">Hardware Telemetry</span>
-            <span class="cp09-badge" id="cp09EngineBadge">● CANLI</span>
-          </div>
-          <div class="cp09-gauges">
-            <div class="cp09-gauge-box">
-              <svg width="124" height="124" viewBox="0 0 124 124">
-                <defs>
-                  <linearGradient id="cp09CoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#38BDF8"/>
-                    <stop offset="100%" stop-color="#818CF8"/>
-                  </linearGradient>
-                </defs>
-                <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="10"/>
-                <circle id="cp09VramArc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09CoralGrad)" stroke-width="10" stroke-linecap="round"
-                  stroke-dasharray="314.16" stroke-dashoffset="220" transform="rotate(-90 62 62)" style="transition:stroke-dashoffset 0.55s ease"/>
-              </svg>
-              <div class="cp09-gauge-center">
-                <span class="cp09-gauge-lbl">GPU / VRAM</span>
-                <span class="cp09-gauge-val" id="cp09VramPct" style="color:#7DD3FC">0%</span>
-                <span class="cp09-gauge-sub" id="cp09VramGb">— / — GB</span>
+    <main class="bento g2-wall" id="studioView">
+      <div class="g2-split">
+        <!-- LEFT 62%: Compact Telemetry + Large Hero Aşamalar & Onay / Dağıtım (>=35% screen) -->
+        <div class="g2-left-col">
+          <!-- Unified T6 Hardware & System Telemetry Strip -->
+          <section class="t6-g2-card g2-tele-card">
+            <div class="t6-g2-hdr">
+              <span class="t6-g2-title"><span class="t6-live-dot"></span> Donanım &amp; Sistem Telemetrisi</span>
+              <div class="g2-hw-pills">
+                <span class="t6-g2-pill" id="cp09GpuName">Algılanıyor...</span>
+                <span style="display:none"><b id="cp09GpuLoad">—</b><b id="cp09GpuTemp">—</b></span>
+                <span style="display:none" id="cp09EngineBadge">● CANLI</span>
+                <span style="display:none" id="cp09ActiveAg">0 / 0</span>
+                <span style="display:none" id="cp09SysDiskBadge">Disk</span>
               </div>
             </div>
-            <div class="cp09-gauge-box">
-              <svg width="124" height="124" viewBox="0 0 124 124">
-                <defs>
-                  <linearGradient id="cp09AmberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#8B5CF6"/>
-                    <stop offset="100%" stop-color="#38BDF8"/>
-                  </linearGradient>
-                </defs>
-                <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="10"/>
-                <circle id="cp09RamArc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09AmberGrad)" stroke-width="10" stroke-linecap="round"
-                  stroke-dasharray="314.16" stroke-dashoffset="220" transform="rotate(-90 62 62)" style="transition:stroke-dashoffset 0.55s ease"/>
-              </svg>
-              <div class="cp09-gauge-center">
-                <span class="cp09-gauge-lbl">SYSTEM RAM</span>
-                <span class="cp09-gauge-val" id="cp09RamPct" style="color:#C4B5FD">0%</span>
-                <span class="cp09-gauge-sub" id="cp09RamGb">— / — GB</span>
-              </div>
-            </div>
-          </div>
-          <div class="cp09-specs">
-            <div class="cp09-spec-row"><span>GPU Model</span><b id="cp09GpuName">Algılanıyor...</b></div>
-            <div class="cp09-spec-row"><span>GPU Load</span><b id="cp09GpuLoad">—</b></div>
-            <div class="cp09-spec-row"><span>GPU Temp</span><b id="cp09GpuTemp">—</b></div>
-            <div class="cp09-spec-row"><span>Aktif Ajan</span><b id="cp09ActiveAg">0 / 0</b></div>
-          </div>
-        </div>
-
-        <!-- Live PC Telemetry Card (CPU / App Disk / Network) -->
-        <div class="cp09-card cp09-sys-card">
-          <div class="cp09-card-hdr">
-            <span class="cp09-title">Sistem Kaynakları <span style="color:#7DD3FC;font-weight:700;text-transform:lowercase;letter-spacing:0">• canlı</span></span>
-            <span class="cp09-badge" id="cp09SysDiskBadge">Disk</span>
-          </div>
-          <div class="cp09-sys-grid" id="cp09SysGrid">
-            <div class="cp09-sys-tile">
-              <div class="cp09-sys-top">
-                <span class="cp09-sys-name">CPU</span>
-                <span class="cp09-sys-sub" id="cp09CpuCores">— çekirdek</span>
-              </div>
-              <div class="cp09-sys-gauge-wrap">
-                <div class="cp09-gauge-box">
-                  <svg width="124" height="124" viewBox="0 0 124 124">
+            <div class="g2-tele-grid">
+              <div class="g2-tele-tile">
+                <div class="g2-ring-wrap">
+                  <svg viewBox="0 0 124 124">
                     <defs>
-                      <linearGradient id="cp09CpuGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#38BDF8"/>
-                        <stop offset="100%" stop-color="#818CF8"/>
+                      <linearGradient id="cp09CoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#0EA5E9"/>
+                        <stop offset="55%" stop-color="#38BDF8"/>
+                        <stop offset="100%" stop-color="#BAE6FD"/>
                       </linearGradient>
                     </defs>
-                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="10"/>
-                    <circle id="cp09CpuArc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09CpuGrad)" stroke-width="10" stroke-linecap="round"
-                      stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 62 62)" style="transition:stroke-dashoffset 0.55s ease, stroke 0.3s ease"/>
+                    <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="1" stroke-dasharray="2 5"/>
+                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.12)" stroke-width="8.5"/>
+                    <circle id="cp09VramArc" class="g2-ring-arc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09CoralGrad)" stroke-width="8.5" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="220" transform="rotate(-90 62 62)"/>
                   </svg>
-                  <div class="cp09-gauge-center">
-                    <span class="cp09-gauge-lbl">CPU LOAD</span>
-                    <span class="cp09-gauge-val" id="cp09CpuPct" style="color:#7DD3FC">0%</span>
-                    <span class="cp09-gauge-sub" id="cp09CpuSub">İşlemci</span>
-                  </div>
+                  <span class="g2-ring-val" id="cp09VramPct">0%</span>
+                </div>
+                <div class="g2-tele-meta">
+                  <span class="g2-tele-lbl">GPU / VRAM</span>
+                  <span class="g2-tele-sub" id="cp09VramGb">— / — GB</span>
                 </div>
               </div>
-              <div class="cp09-sys-meta"><span>İşlemci yükü</span><span id="cp09CpuState">Normal</span></div>
-            </div>
-            <div class="cp09-sys-tile">
-              <div class="cp09-sys-top">
-                <span class="cp09-sys-name" id="cp09DiskLabel" style="color:#34D399">DİSK (D:)</span>
-                <span class="cp09-sys-sub">Uygulama diski</span>
-              </div>
-              <div class="cp09-sys-gauge-wrap">
-                <div class="cp09-gauge-box">
-                  <svg width="124" height="124" viewBox="0 0 124 124">
+              <div class="g2-tele-tile">
+                <div class="g2-ring-wrap">
+                  <svg viewBox="0 0 124 124">
                     <defs>
-                      <linearGradient id="cp09DiskGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stop-color="#10B981"/>
+                      <linearGradient id="cp09AmberGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#38BDF8"/>
                         <stop offset="100%" stop-color="#34D399"/>
                       </linearGradient>
                     </defs>
-                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="10"/>
-                    <circle id="cp09DiskArc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09DiskGrad)" stroke-width="10" stroke-linecap="round"
-                      stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 62 62)" style="transition:stroke-dashoffset 0.55s ease, stroke 0.3s ease"/>
+                    <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="1" stroke-dasharray="2 5"/>
+                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.12)" stroke-width="8.5"/>
+                    <circle id="cp09RamArc" class="g2-ring-arc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09AmberGrad)" stroke-width="8.5" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="220" transform="rotate(-90 62 62)"/>
                   </svg>
-                  <div class="cp09-gauge-center">
-                    <span class="cp09-gauge-lbl" id="cp09DiskGaugeLbl">D: DISK</span>
-                    <span class="cp09-gauge-val" id="cp09DiskPct" style="color:#6EE7B7">0%</span>
-                    <span class="cp09-gauge-sub" id="cp09DiskGb">0 / 0 GB</span>
-                  </div>
+                  <span class="g2-ring-val" id="cp09RamPct">0%</span>
+                </div>
+                <div class="g2-tele-meta">
+                  <span class="g2-tele-lbl">SİSTEM RAM</span>
+                  <span class="g2-tele-sub" id="cp09RamGb">— / — GB</span>
                 </div>
               </div>
-              <div class="cp09-sys-meta"><span>Boş alan</span><span id="cp09DiskFree">0 GB boş</span></div>
+              <div class="g2-tele-tile">
+                <div class="g2-ring-wrap">
+                  <svg viewBox="0 0 124 124">
+                    <defs>
+                      <linearGradient id="cp09CpuGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#2563EB"/>
+                        <stop offset="55%" stop-color="#38BDF8"/>
+                        <stop offset="100%" stop-color="#7DD3FC"/>
+                      </linearGradient>
+                    </defs>
+                    <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="1" stroke-dasharray="2 5"/>
+                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.12)" stroke-width="8.5"/>
+                    <circle id="cp09CpuArc" class="g2-ring-arc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09CpuGrad)" stroke-width="8.5" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 62 62)"/>
+                  </svg>
+                  <span class="g2-ring-val" id="cp09CpuPct">0%</span>
+                </div>
+                <div class="g2-tele-meta">
+                  <span class="g2-tele-lbl">CPU YÜKÜ</span>
+                  <span class="g2-tele-sub" id="cp09CpuCores">— çekirdek</span>
+                  <span style="display:none" id="cp09CpuSub">İşlemci</span>
+                  <span style="display:none" id="cp09CpuState">Normal</span>
+                </div>
+              </div>
+              <div class="g2-tele-tile">
+                <div class="g2-ring-wrap">
+                  <svg viewBox="0 0 124 124">
+                    <defs>
+                      <linearGradient id="cp09DiskGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stop-color="#0284C7"/>
+                        <stop offset="55%" stop-color="#38BDF8"/>
+                        <stop offset="100%" stop-color="#93C5FD"/>
+                      </linearGradient>
+                    </defs>
+                    <circle cx="62" cy="62" r="57" fill="none" stroke="rgba(148,163,255,0.14)" stroke-width="1" stroke-dasharray="2 5"/>
+                    <circle cx="62" cy="62" r="50" fill="none" stroke="rgba(148,163,255,0.12)" stroke-width="8.5"/>
+                    <circle id="cp09DiskArc" class="g2-ring-arc" cx="62" cy="62" r="50" fill="none" stroke="url(#cp09DiskGrad)" stroke-width="8.5" stroke-linecap="round" stroke-dasharray="314.16" stroke-dashoffset="314.16" transform="rotate(-90 62 62)"/>
+                  </svg>
+                  <span class="g2-ring-val" id="cp09DiskPct">0%</span>
+                </div>
+                <div class="g2-tele-meta">
+                  <span class="g2-tele-lbl" id="cp09DiskLabel">DİSK (D:)</span>
+                  <span class="g2-tele-sub" id="cp09DiskFree">0 GB boş</span>
+                  <span style="display:none" id="cp09DiskGaugeLbl">D: DISK</span>
+                  <span style="display:none" id="cp09DiskGb">0 / 0 GB</span>
+                </div>
+              </div>
             </div>
-            <div class="cp09-sys-tile">
-              <div class="cp09-sys-top">
-                <span class="cp09-sys-name" style="color:#C4B5FD">AĞ</span>
-                <span class="cp09-sys-sub" id="cp09NetState">Canlı hız</span>
-              </div>
-              <div class="cp09-sys-net-body">
-                <div class="cp09-sys-net">
-                  <div class="cp09-sys-net-row"><span style="color:#7DD3FC;font-size:11px;font-weight:700">↓ İndirme</span><span id="cp09NetDown" style="color:#E0F2FE">0.0 KB/s</span></div>
-                  <div class="cp09-sys-net-row"><span style="color:#C4B5FD;font-size:11px;font-weight:700">↑ Yükleme</span><span id="cp09NetUp" style="color:#EDE9FE">0.0 KB/s</span></div>
+            <div class="g2-net-bar">
+              <div class="g2-net-info">
+                <span class="g2-net-badge"><span class="g2-net-dot"></span><span class="g2-tele-lbl">METANOVA AĞI</span></span>
+                <div class="g2-net-vals">
+                  <span class="g2-net-chip down">↓ <b id="cp09NetDown">0.0 KB/s</b></span>
+                  <span class="g2-net-chip up">↑ <b id="cp09NetUp">0.0 KB/s</b></span>
                 </div>
-                <svg class="cp09-sys-spark" id="cp09NetSpark" viewBox="0 0 120 36" preserveAspectRatio="none">
-                  <polyline id="cp09NetDownLine" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="0,33 120,33"/>
-                  <polyline id="cp09NetUpLine" fill="none" stroke="#A78BFA" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 2" points="0,33 120,33"/>
-                </svg>
               </div>
-              <div class="cp09-sys-meta"><span>Gerçek zamanlı</span><span id="cp09NetPeak">0 KB/s</span></div>
+              <svg class="g2-net-spark" id="cp09NetSpark" viewBox="0 0 420 40" preserveAspectRatio="none">
+                <defs>
+                  <linearGradient id="cp09NetDownGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.30"/>
+                    <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.00"/>
+                  </linearGradient>
+                  <linearGradient id="cp09NetUpGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#34D399" stop-opacity="0.20"/>
+                    <stop offset="100%" stop-color="#34D399" stop-opacity="0.00"/>
+                  </linearGradient>
+                </defs>
+                <line x1="0" y1="12" x2="420" y2="12" stroke="rgba(148,163,255,0.08)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+                <line x1="0" y1="24" x2="420" y2="24" stroke="rgba(148,163,255,0.08)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+                <line x1="0" y1="36" x2="420" y2="36" stroke="rgba(148,163,255,0.14)" stroke-width="1" vector-effect="non-scaling-stroke"/>
+                <path id="cp09NetUpArea" fill="url(#cp09NetUpGrad)" d="M0,36 L420,36 L420,38 L0,38 Z"/>
+                <path id="cp09NetDownArea" fill="url(#cp09NetDownGrad)" d="M0,36 L420,36 L420,38 L0,38 Z"/>
+                <path id="cp09NetUpLine" fill="none" stroke="#34D399" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="M0,36 L420,36"/>
+                <path id="cp09NetDownLine" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" d="M0,36 L420,36"/>
+              </svg>
+              <span class="g2-net-peak" id="cp09NetPeak">Tepe 0.0 KB/s</span>
+              <span style="display:none" id="cp09NetState">Canlı hız</span>
+            </div>
+          </section>
+
+          <!-- HERO: Aşamalar & Onay / Dağıtım (>= 35% of screen area) -->
+          <section class="t6-g2-card g2-plan-hero">
+            <div class="t6-g2-hdr">
+              <span class="t6-g2-title">Aşamalar &amp; Onay / Dağıtım</span>
+              <div style="display:flex;align-items:center;gap:8px">
+                <span class="t6-g2-pill" id="planStatusTag" style="display:none"></span>
+                <button type="button" class="t6-g2-btn" onclick="resetStudioPlan()" title="Planı Temizle">Temizle</button>
+              </div>
+            </div>
+            <div id="planEditorBody" class="g2-plan-body">
+              <div class="g2-plan-empty">
+                Sol üstteki <b>MetaNova</b> ekranından konuşup netleştir; onayladığında aşamalar ve görevler burada listelenip ajanlara dağıtılacak.
+              </div>
+            </div>
+            <div class="btn-row g2-plan-foot" id="planApproveRow" style="display:none">
+              <button class="t6-g2-btn primary" id="btnApprovePlan" onclick="approveStudioPlan()">✓ Planı Onayla &amp; AI'lara Dağıt</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- RIGHT 38%: Full-Height AI Ajan Filosu & İş Dağılımı -->
+        <section class="t6-g2-card g2-agents-col">
+          <div class="t6-g2-hdr">
+            <span class="t6-g2-title">AI Ajan Filosu &amp; İş Dağılımı</span>
+            <div style="display:flex;align-items:center;gap:7px">
+              <span class="t6-g2-pill" id="overallStudioTag">%0 TAMAMLANDI</span>
+              <button type="button" class="t6-g2-btn" id="btnManageAgentsMain" onclick="openAgentManagerModal()" title="Ajanları Yönet & Yeni Ajan Oluştur">+ Yönet</button>
+              <button class="t6-g2-btn" id="btnClearFocus" style="display:none" onclick="focusAgent(null)">Tümü</button>
             </div>
           </div>
-        </div>
-      </section>
+          <div class="agent-prog-grid g2-agent-stack" id="agentProgGrid"></div>
+        </section>
+      </div>
 
       <!-- Hidden legacy KPI anchors kept for zero-regression JS updates -->
-      <section class="span-12 kpi-strip">
-        <div class="kpi-tile">
-          <span class="kpi-lbl">Aktif Ajanlar</span>
-          <span class="kpi-val" id="kpiAgents" style="color:var(--cyan)">0 / 9</span>
-          <span class="kpi-sub" id="kpiAgentsSub">9 stüdyo ajanı hazır</span>
-          <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiAgentsBar" style="width:0%;background:linear-gradient(90deg,#D97757,#F59E0B,#D97757)"></div></div>
-        </div>
-        <div class="kpi-tile">
-          <span class="kpi-lbl">Görev İlerlemesi</span>
-          <span class="kpi-val" id="kpiProgress" style="color:var(--emerald)">%0</span>
-          <span class="kpi-sub" id="kpiProgressSub">0 / 0 görev tamamlandı</span>
-          <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiProgressBar" style="width:0%;background:linear-gradient(90deg,#059669,#34D399,#059669)"></div></div>
-        </div>
-        <div class="kpi-tile">
-          <span class="kpi-lbl">RAM Kullanımı</span>
-          <span class="kpi-val" id="kpiRam" style="color:var(--violet)">— / — GB</span>
-          <span class="kpi-sub" id="kpiRamSub">%0 Kullanılıyor</span>
-          <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiRamBar" style="width:0%;background:linear-gradient(90deg,var(--violet),var(--cyan))"></div></div>
-        </div>
-        <div class="kpi-tile">
-          <span class="kpi-lbl">Stüdyo Donanım</span>
-          <span class="kpi-val" id="kpiGpuName">Algılanıyor...</span>
-          <span class="kpi-sub" id="kpiVramSub">Canlı Telemetri</span>
-          <div class="kpi-bar"><div class="kpi-bar-fill" id="kpiVramBar" style="width:0%;background:linear-gradient(90deg,var(--cyan),var(--amber))"></div></div>
-        </div>
-      </section>
-
-      <section class="card span-12">
-        <div class="card-head">
-          <span class="card-title">Aşamalar & Onay / Dağıtım</span>
-          <div style="display:flex;align-items:center;gap:8px">
-            <span class="tag" id="planStatusTag" style="display:none"></span>
-            <button type="button" class="plan-clear-btn" onclick="resetStudioPlan()" title="Planı Temizle">
-              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
-              <span>Temizle</span>
-            </button>
-          </div>
-        </div>
-        <div id="planEditorBody" style="max-height:280px;overflow-y:auto;padding-right:4px">
-          <div style="color:var(--muted);font-size:13px;padding:6px 2px">
-            Sol üstteki <b>MetaNova</b> ekranından konuşup netleştir; onayladığında aşamalar ve görevler burada listelenip 9 ajana dağıtılacak.
-          </div>
-        </div>
-        <div class="btn-row" id="planApproveRow" style="display:none;justify-content:flex-end;border-top:1px solid var(--border);padding-top:10px">
-          <button class="btn-approve" id="btnApprovePlan" onclick="approveStudioPlan()">✓ Planı Onayla & AI'lara Dağıt</button>
-        </div>
-      </section>
-
-      <section class="card span-12">
-        <div class="card-head">
-          <span class="card-title">AI Ajan İş Dağılımı & Bitirme Yüzdeleri</span>
-          <div style="display:flex;align-items:center;gap:8px">
-            <button type="button" class="hud-add-agent-btn" id="btnManageAgentsMain" onclick="openAgentManagerModal()" title="Ajanları Yönet & Yeni Ajan Oluştur">+ Ajanları Yönet</button>
-            <span class="tag" id="overallStudioTag">%0 TAMAMLANDI</span>
-            <button class="btn-ghost" id="btnClearFocus" style="display:none;padding:3px 9px;font-size:11px" onclick="focusAgent(null)">Tüm Ajanlar</button>
-          </div>
-        </div>
-        <div class="agent-prog-grid" id="agentProgGrid"></div>
+      <section class="span-12 kpi-strip" style="display:none">
+        <div class="kpi-tile"><span id="kpiAgents">0 / 9</span><span id="kpiAgentsSub"></span><div id="kpiAgentsBar"></div></div>
+        <div class="kpi-tile"><span id="kpiProgress">%0</span><span id="kpiProgressSub"></span><div id="kpiProgressBar"></div></div>
+        <div class="kpi-tile"><span id="kpiRam">—</span><span id="kpiRamSub"></span><div id="kpiRamBar"></div></div>
+        <div class="kpi-tile"><span id="kpiGpuName">—</span><span id="kpiVramSub"></span><div id="kpiVramBar"></div></div>
       </section>
     </main>
 
@@ -468,6 +467,13 @@
       <button type="button" class="hud-rail-btn ring-sky" data-view="workspace" onclick="toggleHudPanel('workspace')" data-tip="Stüdyo Sunucusu" aria-label="Stüdyo Sunucusu"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4.5m0 0-5.2 4.1M12 12l5.2 4.1"/></svg></button>
       <div class="hud-rail-sep"></div>
       <button type="button" class="hud-rail-btn" onclick="openSettingsModal()" data-tip="Ayarlar" aria-label="Ayarlar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <div class="chat-skill-wrap rail-skill-wrap" id="chatSkillWrap">
+        <button type="button" class="hud-rail-btn ring-sky" id="btnChatSkills" onclick="toggleChatSkillsMenu(event)" data-tip="SKILL.md Becerileri" aria-label="SKILL.md Becerileri">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
+          <span class="rail-skill-cnt" id="chatSkillCnt">0</span>
+        </button>
+        <div class="chat-skill-menu rail-skill-menu" id="chatSkillMenu" onclick="event.stopPropagation()"></div>
+      </div>
     </aside>
   </div>
   <div class="settings-modal-bg" id="settingsModal" onclick="if(event.target===this)closeSettingsModal()">
@@ -519,10 +525,29 @@
       <div class="m3d-foot">Sol tık sürükle: Döndür · Scroll: Yakınlaştır · Sağ tık sürükle: Kaydır · ESC: Kapat</div>
     </div>
   </div>
-  <script src="/js/app.js?v=103"></script>
-  <script src="/js/voice.js?v=83"></script>
+
+  <div class="pmem-modal-bg" id="permanentMemoryModal" onclick="if(event.target===this)closePermanentMemoryModal()">
+    <div class="pmem-modal" role="dialog" aria-modal="true" aria-label="Kalıcı Bellekler">
+      <div class="pmem-hdr">
+        <div class="pmem-hdr-left">
+          <span class="pmem-title">Kalıcı Bellekler</span>
+          <span class="pmem-count-pill" id="pmemCountBadge">0 Kayıt</span>
+        </div>
+        <div class="pmem-hdr-right">
+          <button type="button" class="pmem-auto-btn" id="pmemAutoBtn" onclick="togglePermanentAutoMemory()">Oto Öğrenme: AÇIK</button>
+          <button type="button" class="pmem-close-btn" onclick="closePermanentMemoryModal()" title="Kapat (ESC)">✕</button>
+        </div>
+      </div>
+      <div class="pmem-body" id="pmemBody"></div>
+    </div>
+  </div>
+  <div class="pmem-modal-bg" id="agentDetailModal" onclick="if(event.target===this)closeAgentDetailPopup()">
+    <div class="pmem-modal ag-detail-modal" role="dialog" aria-modal="true" aria-label="Ajan Görev Detayı" id="agentDetailBox"></div>
+  </div>
+  <script src="/js/app.js?v=123"></script>
+  <script src="/js/voice.js?v=84"></script>
   <script src="/js/runtime.js?v=80"></script>
   <script src="/js/openbot_ext.js?v=80"></script>
-  <script src="/js/sistem_modal.js?v=88"></script>
+  <script src="/js/sistem_modal.js?v=89"></script>
 </body>
 </html>

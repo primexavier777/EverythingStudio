@@ -1,0 +1,16 @@
+{
+  "id": "hello_metanova",
+  "name": "MetaNova Örnek Eklenti (SDK)",
+  "version": "1.0.0",
+  "description": "Özel araç/otomasyon geliştirmek için resmi MetaNova Python eklenti şablonu.",
+  "entry": "plugin.py",
+  "languages": [
+    "python"
+  ],
+  "tools": [
+    {
+      "name": "ping",
+      "description": "Eklenti sağlık ve sürüm testi döndürür."
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 - #7 Scheduled routines (interval / daily / 5-field cron) dispatching into the queue
 """
 import collections
+import concurrent.futures
 import datetime
 import json
 import os
@@ -19,6 +20,15 @@ PROJECTS_DIR = os.path.join(BASE_DIR, "Projects")
 QUEUE_PATH = os.path.join(PROJECTS_DIR, "studio_task_queue.json")
 ROUTINES_PATH = os.path.join(PROJECTS_DIR, "studio_routines.json")
 APPROVALS_PATH = os.path.join(PROJECTS_DIR, "studio_approvals.json")
+CHECKPOINTS_DIR = os.path.join(PROJECTS_DIR, "checkpoints")
+
+ORCH_MODES = ("sequential", "concurrent", "manager", "group_chat")
+ORCH_MODE_LABELS = {
+    "sequential": "Sıralı",
+    "concurrent": "Paralel",
+    "manager": "Yönetici",
+    "group_chat": "Grup Sohbet",
+}
 
 _LOCK = threading.RLock()
 _SERVICES_STARTED = False
@@ -722,6 +732,391 @@ def _tick_routines():
 
 
 # ---------------------------------------------------------------------------
+# Phase 1: Multi-Pattern Orchestration & Durable Checkpoint Engine
+# ---------------------------------------------------------------------------
+_ORCH_LOCK = threading.RLock()
+_ORCH_ACTIVE_THREADS = {}
+
+
+def _orch_path(run_id):
+    os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+    safe = re.sub(r"[^a-zA-Z0-9_-]", "", str(run_id or ""))
+    return os.path.join(CHECKPOINTS_DIR, f"{safe}.json")
+
+
+def _load_orch_run(run_id):
+    p = _orch_path(run_id)
+    data = _read_json(p, None)
+    return data if isinstance(data, dict) else None
+
+
+def _save_orch_run(run):
+    if not isinstance(run, dict) or not run.get("runId"):
+        return
+    run["updatedAt"] = _now_iso()
+    _write_json_atomic(_orch_path(run["runId"]), run)
+
+
+def list_orchestration_runs(limit=15):
+    with _ORCH_LOCK:
+        os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+        runs = []
+        for fn in os.listdir(CHECKPOINTS_DIR):
+            if not fn.endswith(".json"):
+                continue
+            d = _read_json(os.path.join(CHECKPOINTS_DIR, fn), None)
+            if isinstance(d, dict) and d.get("runId"):
+                runs.append(d)
+        runs.sort(key=lambda x: x.get("updatedAt") or x.get("createdAt") or "", reverse=True)
+        runs = runs[: max(1, int(limit or 15))]
+        active = next((r for r in runs if r.get("status") in ("running", "waiting_approval", "paused")), None)
+        resumable = sum(1 for r in runs if r.get("status") in ("paused", "failed", "waiting_approval"))
+        return {
+            "ok": True,
+            "modes": [{"id": m, "label": ORCH_MODE_LABELS[m]} for m in ORCH_MODES],
+            "runs": runs,
+            "activeRun": active,
+            "resumableCount": resumable,
+        }
+
+
+def get_orchestration_run(run_id):
+    with _ORCH_LOCK:
+        run = _load_orch_run(run_id)
+        if not run:
+            return {"ok": False, "error": "Checkpoint oturumu bulunamadı."}
+        return {"ok": True, "run": run}
+
+
+def recover_interrupted_orchestrations():
+    with _ORCH_LOCK:
+        os.makedirs(CHECKPOINTS_DIR, exist_ok=True)
+        recovered = 0
+        for fn in os.listdir(CHECKPOINTS_DIR):
+            if not fn.endswith(".json"):
+                continue
+            p = os.path.join(CHECKPOINTS_DIR, fn)
+            run = _read_json(p, None)
+            if isinstance(run, dict) and run.get("status") == "running":
+                run["status"] = "paused"
+                run["recoverable"] = True
+                run["lastNote"] = "Sunucu yeniden başlatıldığı için checkpoint noktasında duraklatıldı."
+                for ph in run.get("phases", []):
+                    for t in ph.get("tasks", []):
+                        if t.get("status") == "running":
+                            t["status"] = "pending"
+                _save_orch_run(run)
+                recovered += 1
+        return recovered
+
+
+def _execute_single_orch_step(run, phase_idx, task_idx, handoff_ctx=""):
+    import studio_bridge
+
+    ph = run["phases"][phase_idx]
+    task = ph["tasks"][task_idx]
+    agents = studio_bridge.read_studio_agents()
+    aname = (task.get("agent") or "").strip()
+    agent = next((a for a in agents if (a.get("name") or "").lower() == aname.lower()), None)
+    sys_prompt = (
+        (agent.get("description") if agent else "")
+        or "Sen MetaNova uzman stüdyo ajanısın. Verilen görevi kısa, uygulanabilir ve Türkçe olarak tamamla."
+    )
+    preferred_model = (agent.get("model") if agent else None) or None
+    mode = run.get("mode", "sequential")
+    user_parts = [
+        f"Proje: {run.get('title', 'MetaNova Görevi')}",
+        f"Aşama {phase_idx + 1}: {ph.get('name', '')}",
+        f"Görev: {task.get('title', '')}",
+    ]
+    if task.get("detail"):
+        user_parts.append(f"Detay: {task.get('detail')}")
+    if handoff_ctx:
+        user_parts.append(f"Önceki Ajan Devri (Handoff Bağlamı):\n{handoff_ctx[-2200:]}")
+    if mode == "group_chat":
+        user_parts.append("Not: Grup sohbeti modundasın; önceki ajanların çıktılarını değerlendirip bir sonraki adımı netleştir.")
+    elif mode == "manager":
+        user_parts.append("Not: Yönetici koordinasyon modundasın; sonraki ajana net teslimat özeti bırak.")
+
+    msgs = [
+        {"role": "system", "content": sys_prompt},
+        {"role": "user", "content": "\n\n".join(user_parts)},
+    ]
+    out = studio_bridge.call_planner_agent_loop(
+        msgs,
+        temperature=0.35,
+        max_tokens=1600,
+        preferred_model=preferred_model,
+        max_rounds=5,
+        agent_ctx=agent,
+        conversation_id=f"orch:{run['runId']}:p{phase_idx}:t{task_idx}",
+    )
+    txt = out[0] if isinstance(out, tuple) else str(out)
+    model_used = out[1] if isinstance(out, tuple) and len(out) > 1 else ""
+    return txt, model_used
+
+
+def _spawn_orch_worker(run_id):
+    with _ORCH_LOCK:
+        th = _ORCH_ACTIVE_THREADS.get(run_id)
+        if th and th.is_alive():
+            return
+        t = threading.Thread(target=_run_orchestration_worker, args=(run_id,), name=f"es-orch-{run_id}", daemon=True)
+        _ORCH_ACTIVE_THREADS[run_id] = t
+        t.start()
+
+
+def _run_orchestration_worker(run_id):
+    try:
+        while not _STOP_EVENT.is_set():
+            with _ORCH_LOCK:
+                run = _load_orch_run(run_id)
+                if not run or run.get("status") != "running":
+                    return
+                phases = run.get("phases", [])
+                mode = run.get("mode", "sequential")
+                cur_pi = None
+                for pi, ph in enumerate(phases):
+                    if any(t.get("status") not in ("done", "skipped") for t in ph.get("tasks", [])):
+                        cur_pi = pi
+                        break
+                if cur_pi is None:
+                    run["status"] = "completed"
+                    run["completedAt"] = _now_iso()
+                    run["lastNote"] = "Tüm aşamalar ve checkpoint'ler tamamlandı."
+                    _save_orch_run(run)
+                    return
+
+                # Phase human-in-the-loop gate check
+                if run.get("requirePhaseApproval") and cur_pi > 0 and not phases[cur_pi].get("gateApproved"):
+                    run["status"] = "waiting_approval"
+                    run["currentPhaseIdx"] = cur_pi
+                    run["lastNote"] = f"Aşama {cur_pi + 1} ({phases[cur_pi].get('name', '')}) insan onayı bekliyor."
+                    _save_orch_run(run)
+                    return
+
+                run["currentPhaseIdx"] = cur_pi
+                ph = phases[cur_pi]
+                pending_indices = [ti for ti, t in enumerate(ph.get("tasks", [])) if t.get("status") not in ("done", "skipped")]
+                prev_handoff = run.get("lastHandoffSummary", "")
+                if mode == "concurrent" and len(pending_indices) > 1:
+                    for ti in pending_indices:
+                        ph["tasks"][ti]["status"] = "running"
+                        ph["tasks"][ti]["startedAt"] = _now_iso()
+                    _save_orch_run(run)
+                    run_snap = json.loads(json.dumps(run))
+                else:
+                    ti = pending_indices[0]
+                    ph["tasks"][ti]["status"] = "running"
+                    ph["tasks"][ti]["startedAt"] = _now_iso()
+                    _save_orch_run(run)
+                    run_snap = json.loads(json.dumps(run))
+                    pending_indices = [ti]
+
+            # Execute step(s) outside lock
+            step_results = []
+            if len(pending_indices) > 1:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, len(pending_indices))) as pool:
+                    fut_map = {
+                        pool.submit(_execute_single_orch_step, run_snap, cur_pi, ti, prev_handoff): ti
+                        for ti in pending_indices
+                    }
+                    for fut in concurrent.futures.as_completed(fut_map):
+                        ti = fut_map[fut]
+                        try:
+                            txt, mdl = fut.result()
+                            step_results.append((ti, True, txt, mdl, ""))
+                        except Exception as exc:
+                            step_results.append((ti, False, "", "", str(exc)))
+            else:
+                ti = pending_indices[0]
+                try:
+                    txt, mdl = _execute_single_orch_step(run_snap, cur_pi, ti, prev_handoff)
+                    step_results.append((ti, True, txt, mdl, ""))
+                except Exception as exc:
+                    step_results.append((ti, False, "", "", str(exc)))
+
+            # Persist checkpoint atomically
+            with _ORCH_LOCK:
+                run = _load_orch_run(run_id)
+                if not run:
+                    return
+                any_failed = False
+                for ti, ok, txt, mdl, err in sorted(step_results, key=lambda x: x[0]):
+                    t = run["phases"][cur_pi]["tasks"][ti]
+                    if ok:
+                        t["status"] = "done"
+                        t["output"] = str(txt or "")[:5000]
+                        t["modelUsed"] = mdl
+                        t["error"] = ""
+                        t["finishedAt"] = _now_iso()
+                        run["completedSteps"] = sum(
+                            1 for p in run["phases"] for x in p.get("tasks", []) if x.get("status") == "done"
+                        )
+                        # Record handoff trail
+                        next_agent = ""
+                        if ti + 1 < len(run["phases"][cur_pi]["tasks"]):
+                            next_agent = run["phases"][cur_pi]["tasks"][ti + 1].get("agent", "")
+                        elif cur_pi + 1 < len(run["phases"]) and run["phases"][cur_pi + 1].get("tasks"):
+                            next_agent = run["phases"][cur_pi + 1]["tasks"][0].get("agent", "")
+                        handoff_rec = {
+                            "at": _now_iso(),
+                            "phaseIdx": cur_pi,
+                            "taskIdx": ti,
+                            "fromAgent": t.get("agent") or "MetaNova",
+                            "toAgent": next_agent or "Tamamlandı",
+                            "summary": str(txt or "")[:360],
+                        }
+                        run.setdefault("handoffs", []).append(handoff_rec)
+                        run["handoffs"] = run["handoffs"][-40:]
+                        run["lastHandoffSummary"] = f"[{t.get('agent', 'Ajan')} → {next_agent or 'Sonraki'}]: {str(txt or '')[:900]}"
+                    else:
+                        any_failed = True
+                        t["status"] = "failed"
+                        t["error"] = str(err or "Adım hatası")[:800]
+                        t["finishedAt"] = _now_iso()
+                if any_failed:
+                    run["status"] = "failed"
+                    run["recoverable"] = True
+                    run["lastNote"] = f"Aşama {cur_pi + 1} adımında hata oluştu; checkpoint kaydedildi, kaldığı yerden devam edilebilir."
+                    _save_orch_run(run)
+                    return
+                _save_orch_run(run)
+    finally:
+        with _ORCH_LOCK:
+            _ORCH_ACTIVE_THREADS.pop(run_id, None)
+
+
+def start_orchestration_run(plan, mode="sequential", require_phase_approval=False):
+    if not isinstance(plan, dict) or not isinstance(plan.get("phases"), list) or not plan["phases"]:
+        return {"ok": False, "error": "Başlatılacak geçerli bir aşama planı bulunamadı."}
+    m = str(mode or "sequential").strip().lower()
+    if m not in ORCH_MODES:
+        m = "sequential"
+
+    phases = []
+    total_steps = 0
+    for pi, ph in enumerate(plan.get("phases", [])):
+        tasks = []
+        for ti, t in enumerate(ph.get("tasks", [])):
+            tasks.append({
+                "id": t.get("id") or f"p{pi}_t{ti}",
+                "title": str(t.get("title") or f"Görev {ti + 1}").strip(),
+                "detail": str(t.get("detail") or "").strip(),
+                "agent": str(t.get("agent") or "MetaNova").strip(),
+                "status": "pending",
+                "output": "",
+                "error": "",
+                "modelUsed": "",
+            })
+            total_steps += 1
+        phases.append({
+            "name": str(ph.get("name") or f"Aşama {pi + 1}").strip(),
+            "gateApproved": (pi == 0),
+            "tasks": tasks,
+        })
+    if total_steps == 0:
+        return {"ok": False, "error": "Planda çalıştırılacak görev yok."}
+
+    run_id = f"orch-{uuid.uuid4().hex[:8]}"
+    run = {
+        "runId": run_id,
+        "title": str(plan.get("title") or "Stüdyo Orkestrasyonu").strip(),
+        "project": str(plan.get("project") or "Genel Stüdyo").strip(),
+        "mode": m,
+        "modeLabel": ORCH_MODE_LABELS[m],
+        "requirePhaseApproval": bool(require_phase_approval),
+        "status": "running",
+        "recoverable": False,
+        "currentPhaseIdx": 0,
+        "totalSteps": total_steps,
+        "completedSteps": 0,
+        "phases": phases,
+        "handoffs": [],
+        "lastHandoffSummary": "",
+        "lastNote": f"{ORCH_MODE_LABELS[m]} modda başlatıldı.",
+        "createdAt": _now_iso(),
+        "updatedAt": _now_iso(),
+    }
+    with _ORCH_LOCK:
+        _save_orch_run(run)
+    _spawn_orch_worker(run_id)
+    return {"ok": True, "run": run, **list_orchestration_runs()}
+
+
+def orchestration_action(run_id, action, phase_idx=None, task_idx=None, handoff_to="", note=""):
+    act = str(action or "").strip().lower()
+    with _ORCH_LOCK:
+        run = _load_orch_run(run_id)
+        if not run:
+            return {"ok": False, "error": "Checkpoint oturumu bulunamadı."}
+
+        if act == "pause":
+            if run.get("status") == "running":
+                run["status"] = "paused"
+                run["recoverable"] = True
+                run["lastNote"] = "Kullanıcı tarafından duraklatıldı."
+                _save_orch_run(run)
+        elif act == "cancel":
+            run["status"] = "cancelled"
+            run["recoverable"] = False
+            run["lastNote"] = "İptal edildi."
+            _save_orch_run(run)
+        elif act == "resume":
+            for ph in run.get("phases", []):
+                for t in ph.get("tasks", []):
+                    if t.get("status") in ("failed", "running"):
+                        t["status"] = "pending"
+                        t["error"] = ""
+            run["status"] = "running"
+            run["recoverable"] = False
+            run["lastNote"] = "Checkpoint noktasından devam ediliyor."
+            _save_orch_run(run)
+            _spawn_orch_worker(run_id)
+        elif act == "approve_gate":
+            pi = int(run.get("currentPhaseIdx", 0)) if phase_idx is None else int(phase_idx)
+            if 0 <= pi < len(run.get("phases", [])):
+                run["phases"][pi]["gateApproved"] = True
+            run["status"] = "running"
+            run["lastNote"] = f"Aşama {pi + 1} onaylandı, devam ediliyor."
+            _save_orch_run(run)
+            _spawn_orch_worker(run_id)
+        elif act == "retry_step":
+            pi = int(phase_idx or 0)
+            ti = int(task_idx or 0)
+            if 0 <= pi < len(run["phases"]) and 0 <= ti < len(run["phases"][pi]["tasks"]):
+                t = run["phases"][pi]["tasks"][ti]
+                t["status"] = "pending"
+                t["error"] = ""
+                run["status"] = "running"
+                run["lastNote"] = f"Aşama {pi + 1} · Görev {ti + 1} tekrar deneniyor."
+                _save_orch_run(run)
+                _spawn_orch_worker(run_id)
+        elif act == "handoff":
+            pi = int(phase_idx or run.get("currentPhaseIdx", 0))
+            ti = int(task_idx or 0)
+            if 0 <= pi < len(run["phases"]) and 0 <= ti < len(run["phases"][pi]["tasks"]) and handoff_to:
+                t = run["phases"][pi]["tasks"][ti]
+                prev = t.get("agent", "MetaNova")
+                t["agent"] = str(handoff_to).strip()
+                run.setdefault("handoffs", []).append({
+                    "at": _now_iso(), "phaseIdx": pi, "taskIdx": ti,
+                    "fromAgent": prev, "toAgent": t["agent"],
+                    "summary": str(note or "Manuel görev devri"),
+                })
+                run["lastNote"] = f"Görev devredildi: {prev} → {t['agent']}"
+                _save_orch_run(run)
+        elif act == "delete":
+            p = _orch_path(run_id)
+            if os.path.isfile(p):
+                os.remove(p)
+            return {"ok": True, **list_orchestration_runs()}
+        else:
+            return {"ok": False, "error": f"Geçersiz orkestrasyon eylemi: {act}"}
+        return {"ok": True, "run": run, **list_orchestration_runs()}
+
+
+# ---------------------------------------------------------------------------
 # Background daemon loops
 # ---------------------------------------------------------------------------
 def _queue_worker_loop():
@@ -755,5 +1150,8 @@ def start_background_services():
         rec = recover_interrupted_tasks()
         if rec.get("recovered", 0) > 0:
             print(f"[studio_runtime] Recovered {rec['recovered']} interrupted task(s) -> paused.", flush=True)
+        orch_rec = recover_interrupted_orchestrations()
+        if orch_rec > 0:
+            print(f"[studio_runtime] Recovered {orch_rec} interrupted orchestration checkpoint(s) -> paused.", flush=True)
         threading.Thread(target=_queue_worker_loop, name="es-task-queue", daemon=True).start()
         threading.Thread(target=_routine_scheduler_loop, name="es-routines", daemon=True).start()

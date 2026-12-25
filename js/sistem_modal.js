@@ -446,7 +446,12 @@
       }
       .sm-pane #settingsView .settings-modal-hdr,
       .sm-pane #settingsView .ga-search-wrap,
-      .sm-pane #settingsView .ob01-footer { display: none !important; }
+      .sm-pane #settingsView .ob01-footer,
+      .sm-pane #settingsView .setv-sidebar,
+      .sm-pane #settingsView .setv-main-hdr,
+      .sm-pane #settingsView .setv-footer { display: none !important; }
+      .sm-pane #settingsView.setv-modal { width: 100% !important; height: auto !important; max-height: none !important; border-radius: 0 !important; }
+      .sm-pane #settingsView .setv-main-scroll { padding: 0 !important; overflow: visible !important; }
       .sm-pane #settingsView .ga-stack { gap: 0 !important; overflow: visible !important; max-height: none !important; padding: 0 !important; }
       .sm-pane #settingsView .ga-acc { display: none !important; border: 0 !important; background: transparent !important; }
       .sm-pane #settingsView .ga-acc.open { display: block !important; }
@@ -1729,7 +1734,6 @@
     window.openSistemModal = openSistemModal;
     window.closeSistemModal = closeSistemModal;
     window.refreshSistemModalLang = refreshSistemModalLang;
-    window.openSettingsModal = () => openSistemModal('cfg_general');
     window.openRuntimeModal = (t) => openSistemModal(LEGACY_MAP[t] || 'routines');
     window.openExtModal = (t) => openSistemModal(LEGACY_MAP[t] || 'memory');
   }

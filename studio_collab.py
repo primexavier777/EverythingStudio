@@ -493,11 +493,17 @@ def _load_user_memory():
     return data
 
 
-def list_user_memory(query="", category=""):
+def list_user_memory(query="", category="", scope="", scope_id=""):
     q = str(query or "").strip().lower()
     cat = str(category or "").strip().lower()
+    sc = str(scope or "").strip().lower()
+    sid = str(scope_id or "").strip().lower()
     with _LOCK:
         items = list(_load_user_memory()["items"])
+    if sc in ("user", "project", "agent"):
+        items = [i for i in items if (i.get("scope") or "user").lower() == sc]
+    if sid:
+        items = [i for i in items if (i.get("scopeId") or "").lower() == sid]
     if cat:
         items = [i for i in items if (i.get("category") or "").lower() == cat]
     if q:
@@ -505,10 +511,10 @@ def list_user_memory(query="", category=""):
     return {"ok": True, "items": list(reversed(items))}
 
 
-MAX_USER_MEMORY = 60
+MAX_USER_MEMORY = 120
 
 
-def save_user_memory(key, value, category="preference", source="manual"):
+def save_user_memory(key, value, category="preference", source="manual", scope="user", scope_id=""):
     key = str(key or "").strip()
     value = str(value or "").strip()
     if not key or not value:
@@ -519,12 +525,24 @@ def save_user_memory(key, value, category="preference", source="manual"):
     src = str(source or "manual").strip().lower()
     if src not in ("manual", "auto", "ai"):
         src = "manual"
+    sc = str(scope or "user").strip().lower()
+    if sc not in ("user", "project", "agent"):
+        sc = "user"
+    sid = str(scope_id or "").strip()[:80]
     with _LOCK:
         store = _load_user_memory()
-        existing = next((i for i in store["items"] if (i.get("key") or "").lower() == key.lower()), None)
+        existing = next(
+            (i for i in store["items"]
+             if (i.get("key") or "").lower() == key.lower()
+             and (i.get("scope") or "user").lower() == sc
+             and (i.get("scopeId") or "").lower() == sid.lower()),
+            None,
+        )
         if existing:
             existing["value"] = value[:1200]
             existing["category"] = cat
+            existing["scope"] = sc
+            existing["scopeId"] = sid
             existing["source"] = src if src != "auto" or existing.get("source") != "manual" else "manual"
             existing["updatedAt"] = _now_iso()
             item = existing
@@ -534,6 +552,8 @@ def save_user_memory(key, value, category="preference", source="manual"):
                 "key": key[:80],
                 "value": value[:1200],
                 "category": cat,
+                "scope": sc,
+                "scopeId": sid,
                 "source": src,
                 "createdAt": _now_iso(),
                 "updatedAt": _now_iso(),

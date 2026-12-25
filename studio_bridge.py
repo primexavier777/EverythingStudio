@@ -1641,7 +1641,7 @@ def _summarize_tool_result(tname, res):
     return "Tamam"
 
 
-def _live_start(tab_id, phase="Düşünüyor..."):
+def _live_start(tab_id, phase="İnceleniyor · İstek analiz ediliyor..."):
     tid = str(tab_id or "tab-1")
     with _CHAT_LIVE_LOCK:
         _CHAT_LIVE[tid] = {
@@ -1650,6 +1650,7 @@ def _live_start(tab_id, phase="Düşünüyor..."):
             "startedAt": time.time(),
             "steps": [],
             "seq": 0,
+            "browser": None,
         }
 
 
@@ -1661,6 +1662,28 @@ def _live_set_phase(tab_id, phase):
         st = _CHAT_LIVE.get(tid)
         if st and st.get("active"):
             st["phase"] = phase
+
+
+def _live_set_browser(tab_id, mode="search", query="", url="", title="", results=None, snippet="", screenshot=""):
+    if not tab_id:
+        return
+    tid = str(tab_id)
+    with _CHAT_LIVE_LOCK:
+        st = _CHAT_LIVE.get(tid)
+        if not st:
+            return
+        prev = st.get("browser") or {}
+        st["browser"] = {
+            "active": True,
+            "mode": mode or prev.get("mode") or "search",
+            "query": str(query or prev.get("query") or "")[:200],
+            "url": str(url or prev.get("url") or "")[:500],
+            "title": str(title or prev.get("title") or "")[:160],
+            "results": list(results)[:8] if isinstance(results, list) else (prev.get("results") or []),
+            "snippet": str(snippet or prev.get("snippet") or "")[:1800],
+            "screenshot": str(screenshot or prev.get("screenshot") or ""),
+            "updatedAt": time.time(),
+        }
 
 
 def _live_push_step(tab_id, tname, targs):
@@ -1720,7 +1743,7 @@ def get_chat_live_status(tab_id="tab-1"):
     with _CHAT_LIVE_LOCK:
         st = _CHAT_LIVE.get(tid)
         if not st:
-            return {"ok": True, "active": False, "phase": "", "elapsedSec": 0, "steps": []}
+            return {"ok": True, "active": False, "phase": "", "elapsedSec": 0, "steps": [], "browser": None}
         elapsed = round(max(0.0, time.time() - float(st.get("startedAt") or time.time())), 1)
         return {
             "ok": True,
@@ -1728,6 +1751,7 @@ def get_chat_live_status(tab_id="tab-1"):
             "phase": st.get("phase") or "",
             "elapsedSec": elapsed,
             "steps": [dict(x) for x in (st.get("steps") or [])],
+            "browser": dict(st["browser"]) if isinstance(st.get("browser"), dict) else None,
         }
 
 
@@ -1851,10 +1875,12 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                             _q_web = re.sub(r"^/(?:browse|browser|research)\b\s*", "", last_user_raw, flags=re.I).strip()[:200]
                             if _q_web:
                                 _sid_w = _live_push_step(tab_id, "web_search", {"query": _q_web})
+                                _live_set_browser(tab_id, mode="search", query=_q_web, title=f"Arama: {_q_web}")
                                 try:
                                     _sr = studio_tools.tool_web_search(_q_web, limit=5)
                                     _items = _sr.get("results") or []
                                     _live_finish_step(tab_id, _sid_w, bool(_items), f"{len(_items)} sonuç" if _items else "Sonuç yok")
+                                    _live_set_browser(tab_id, mode="search", query=_q_web, title=f"Arama: {_q_web}", results=_items)
                                     tools_used.append({"name": "web_search", "ok": bool(_items)})
                                     if _items:
                                         _ctx_w = ["CANLI WEB ARAMA SONUÇLARI (Sadece bu gerçek kaynaklara dayan, kesinlikle uydurma!):"]
@@ -1888,6 +1914,12 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         except Exception:
                             targs = {}
                         _sid_g = _live_push_step(tab_id, tname, targs)
+                        if tname == "web_search":
+                            _q0 = str(targs.get("query") or targs.get("q") or "").strip()
+                            _live_set_browser(tab_id, mode="search", query=_q0, title=f"Web Araması: {_q0}")
+                        elif tname in ("web_fetch", "browser_inspect"):
+                            _u0 = str(targs.get("url") or "").strip()
+                            _live_set_browser(tab_id, mode="page", url=_u0, title=_u0 or "Web Sayfası")
                         if agent_ctx is not None:
                             perm = studio_runtime.check_tool_permission(agent_ctx, tname, targs, conversation_id=conversation_id)
                             if not perm.get("allowed"):
@@ -1897,7 +1929,19 @@ def call_planner_agent_loop(messages, temperature=0.35, max_tokens=3200, preferr
                         else:
                             res = studio_tools.execute_tool(tname, targs)
                         _live_finish_step(tab_id, _sid_g, bool(res.get("ok", True)) if isinstance(res, dict) else True, _summarize_tool_result(tname, res))
-                        _live_set_phase(tab_id, "Bulgular değerlendiriliyor...")
+                        if isinstance(res, dict):
+                            if tname == "web_search":
+                                _live_set_browser(tab_id, mode="search", query=str(targs.get("query") or targs.get("q") or ""), results=res.get("results") or [])
+                            elif tname in ("web_fetch", "browser_inspect"):
+                                _live_set_browser(
+                                    tab_id,
+                                    mode="page",
+                                    url=str(res.get("url") or targs.get("url") or ""),
+                                    title=str(res.get("title") or targs.get("url") or "Sayfa"),
+                                    snippet=str(res.get("content") or res.get("text") or res.get("summary") or "")[:1800],
+                                    screenshot=str(res.get("screenshotUrl") or res.get("screenshot") or ""),
+                                )
+                        _live_set_phase(tab_id, "Doğrulanıyor · Bulgular değerlendiriliyor...")
                         tools_used.append({"name": tname, "ok": bool(res.get("ok", True))})
                         if tname in ("trello_create_card", "trello_update_card", "trello_create_list", "trello_sync_and_read") and res.get("ok"):
                             trello_changed = True
@@ -2409,6 +2453,13 @@ def cmd_chat(payload):
     agent_lines = _format_agent_routing_table(agents)
     project_memory = load_project_memory(project, max_chars=2400)
     user_memory = load_user_memory_block(max_chars=2400, include_global_prompt=True)
+    try:
+        import studio_memory_rag as _rag
+        _rag_ctx = _rag.build_rag_context(user_msg, project=project, max_chars=1400)
+        if _rag_ctx:
+            project_memory = (project_memory + "\n\n" + _rag_ctx).strip() if project_memory else _rag_ctx
+    except Exception:
+        pass
     graphify_summary = load_graphify_summary(project, max_chars=1400)
     cfg = studio_tools.load_settings()
     ref_dir = cfg.get("referencesDir") or r"D:\AI Referans"

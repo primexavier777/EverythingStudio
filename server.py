@@ -15,6 +15,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 import urllib.parse
+import urllib.request
+import html
 
 import hmac
 import re
@@ -25,6 +27,13 @@ import studio_bridge
 import studio_runtime
 import studio_collab
 import studio_governance
+import studio_memory_rag
+import studio_perf
+import studio_plugins
+import studio_protocols
+import studio_sandbox
+import studio_security
+import studio_trace
 import studio_tools
 import peer_mesh
 import updater
@@ -301,6 +310,41 @@ def _record_app_net(rx_bytes=0, tx_bytes=0):
             _APP_NET_STATS["rx"] += int(rx_bytes)
         if tx_bytes > 0:
             _APP_NET_STATS["tx"] += int(tx_bytes)
+
+
+def _install_app_net_hooks():
+    """Measure all outbound HTTP/HTTPS traffic made by MetaNova itself (APIs, web search, Trello, peers) without counting other PC apps."""
+    import http.client as _hc
+    if getattr(_hc, "_metanova_net_hooked", False):
+        return
+    _orig_send = _hc.HTTPConnection.send
+    _orig_read = _hc.HTTPResponse.read
+
+    def _wrapped_send(self, data):
+        try:
+            if isinstance(data, (bytes, bytearray, memoryview)):
+                _record_app_net(tx_bytes=len(data))
+            elif isinstance(data, str):
+                _record_app_net(tx_bytes=len(data.encode("utf-8", errors="ignore")))
+        except Exception:
+            pass
+        return _orig_send(self, data)
+
+    def _wrapped_read(self, amt=None):
+        chunk = _orig_read(self, amt)
+        try:
+            if chunk:
+                _record_app_net(rx_bytes=len(chunk))
+        except Exception:
+            pass
+        return chunk
+
+    _hc.HTTPConnection.send = _wrapped_send
+    _hc.HTTPResponse.read = _wrapped_read
+    _hc._metanova_net_hooked = True
+
+
+_install_app_net_hooks()
 
 
 def _read_net_bytes():
@@ -599,6 +643,35 @@ def cleanup_expired_trash():
     return kept
 
 
+def _get_vault_allowed_roots():
+    mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
+    med_root = os.path.abspath(studio_tools.MEDIA_DIR)
+    modly_ws = os.path.abspath(os.path.join(os.environ.get("USERPROFILE", ""), "Documents", "Modly", "workspace"))
+    fooocus_out = os.path.abspath(r"D:\Fooocus\outputs")
+    return [
+        mod_root,
+        med_root,
+        os.path.abspath(os.path.join(BASE_DIR, "Exports")),
+        os.path.abspath(os.path.join(BASE_DIR, "Audio")),
+        os.path.abspath(os.path.join(BASE_DIR, "Projects", "ui")),
+        modly_ws,
+        fooocus_out,
+    ]
+
+
+def _is_allowed_vault_path(target):
+    ap = os.path.abspath(str(target or ""))
+    if not ap:
+        return False
+    for root in _get_vault_allowed_roots():
+        try:
+            if os.path.commonpath([root, ap]) == root:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def build_vault_payload():
     mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
     med_root = os.path.abspath(studio_tools.MEDIA_DIR)
@@ -841,6 +914,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        _record_app_net(rx_bytes=len(self.path.encode("utf-8", errors="ignore")) + 128)
         try:
             if path.startswith("/plush/"):
                 fname = os.path.basename(path)
@@ -957,6 +1031,54 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 qs = urllib.parse.parse_qs(urlparse(self.path).query)
                 tab_id = (qs.get("tabId") or ["tab-1"])[0]
                 self.send_json(studio_bridge.get_chat_live_status(tab_id))
+            elif path == "/api/studio/browser/preview":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                target_url = (qs.get("url") or [""])[0].strip()
+                if not target_url.startswith(("http://", "https://")):
+                    self.send_response(400)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(b"<html><body style='background:#050712;color:#E0F2FE;font-family:sans-serif;padding:24px'>Gecersiz URL</body></html>")
+                    return
+                try:
+                    req = urllib.request.Request(
+                        target_url,
+                        headers={
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                            "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        raw = resp.read(1500000)
+                        ctype = resp.headers.get("Content-Type", "text/html; charset=utf-8")
+                        final_url = resp.geturl() or target_url
+                    if "html" in ctype.lower():
+                        html_txt = raw.decode("utf-8", errors="replace")
+                        base_tag = f'<base href="{html.escape(final_url, quote=True)}" target="_blank">'
+                        if "<head" in html_txt.lower():
+                            html_txt = re.sub(r"(<head[^>]*>)", r"\1" + base_tag, html_txt, count=1, flags=re.I)
+                        else:
+                            html_txt = base_tag + html_txt
+                        out_bytes = html_txt.encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Content-Length", str(len(out_bytes)))
+                        self.end_headers()
+                        self.wfile.write(out_bytes)
+                    else:
+                        self.send_response(200)
+                        self.send_header("Content-Type", ctype)
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
+                except Exception as exc:
+                    err_html = f"<html><body style='background:#050712;color:#E0F2FE;font-family:system-ui,sans-serif;padding:24px'><h3>Sayfa önizlemesi alınamadı</h3><p style='color:#94A3B8'>{html.escape(str(exc))}</p><p><a href='{html.escape(target_url, quote=True)}' target='_blank' style='color:#7DD3FC'>Tarayıcıda aç →</a></p></body></html>".encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(err_html)))
+                    self.end_headers()
+                    self.wfile.write(err_html)
             elif path == "/api/studio/usage":
                 self.send_json(studio_bridge.get_antigravity_usage())
             elif path == "/api/studio/pages":
@@ -969,12 +1091,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(studio_runtime.list_approvals())
             elif path == "/api/studio/queue":
                 self.send_json(studio_runtime.list_queue())
+            elif path == "/api/studio/orchestration":
+                self.send_json(studio_runtime.list_orchestration_runs())
             elif path == "/api/studio/routines":
                 self.send_json(studio_runtime.list_routines())
             elif path == "/api/studio/runtime-summary":
                 q = studio_runtime.list_queue()
                 a = studio_runtime.list_approvals()
                 r = studio_runtime.list_routines()
+                o = studio_runtime.list_orchestration_runs(limit=5)
                 self.send_json({
                     "ok": True,
                     "pendingApprovals": len(a.get("pending", [])),
@@ -982,6 +1107,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     "queuedCount": q.get("counts", {}).get("queued", 0),
                     "runningCount": q.get("counts", {}).get("running", 0),
                     "enabledRoutines": sum(1 for x in r.get("routines", []) if x.get("enabled", True)),
+                    "resumableOrchestrations": o.get("resumableCount", 0),
+                    "activeOrchestration": o.get("activeRun"),
                 })
             elif path == "/manifest.json":
                 mp = os.path.join(ROOT, "manifest.json")
@@ -1003,7 +1130,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(studio_collab.list_proposed_skills())
             elif path == "/api/studio/memory":
                 qs = urllib.parse.parse_qs(urlparse(self.path).query)
-                self.send_json(studio_collab.list_user_memory((qs.get("q") or [""])[0], (qs.get("category") or [""])[0]))
+                self.send_json(studio_collab.list_user_memory(
+                    (qs.get("q") or [""])[0],
+                    (qs.get("category") or [""])[0],
+                    (qs.get("scope") or [""])[0],
+                    (qs.get("scopeId") or [""])[0],
+                ))
+            elif path == "/api/studio/memory/rag":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                self.send_json(studio_memory_rag.search_memory_rag(
+                    query=(qs.get("q") or [""])[0],
+                    scope=(qs.get("scope") or ["all"])[0],
+                    project=(qs.get("project") or [""])[0],
+                    agent_id=(qs.get("agentId") or [""])[0],
+                    top_k=int((qs.get("topK") or ["6"])[0] or 6),
+                ))
+            elif path == "/api/studio/memory/rag/stats":
+                self.send_json(studio_memory_rag.get_rag_stats())
             elif path == "/api/studio/audit":
                 qs = urllib.parse.parse_qs(urlparse(self.path).query)
                 self.send_json(studio_governance.list_audit(
@@ -1023,6 +1166,31 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(studio_governance.check_local_health(auto_repair=False))
             elif path in ("/api/studio/mcp/list", "/api/studio/mcp"):
                 self.send_json(studio_governance.list_mcp_servers())
+            elif path == "/.well-known/agent.json":
+                host = self.headers.get("Host") or "127.0.0.1:4173"
+                self.send_json(studio_protocols.build_a2a_agent_card(f"http://{host}"))
+            elif path == "/api/mcp/tools":
+                self.send_json(studio_protocols.list_exposed_mcp_tools())
+            elif path == "/api/studio/api-docs":
+                host = self.headers.get("Host") or "127.0.0.1:4173"
+                self.send_json(studio_protocols.build_api_docs(f"http://{host}"))
+            elif path == "/api/studio/vram/status":
+                self.send_json(studio_perf.get_vram_queue_status())
+            elif path == "/api/studio/traces":
+                qs = urllib.parse.parse_qs(urlparse(self.path).query)
+                self.send_json(studio_trace.list_traces(
+                    limit=int((qs.get("limit") or ["60"])[0] or 60),
+                    actor=(qs.get("actor") or [""])[0],
+                    run_id=(qs.get("runId") or [""])[0],
+                ))
+            elif path == "/api/studio/rollback/list":
+                self.send_json(studio_trace.list_rollback_snapshots())
+            elif path == "/api/studio/security/status":
+                self.send_json(studio_security.get_permission_matrix())
+            elif path == "/api/studio/templates":
+                self.send_json(studio_plugins.list_workflow_templates())
+            elif path == "/api/studio/plugins":
+                self.send_json(studio_plugins.list_plugins())
             elif path == "/api/studio/cli/list":
                 self.send_json(studio_governance.detect_cli_tools())
             elif path == "/api/studio/providers/lifecycle":
@@ -1226,6 +1394,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/studio/queue/recover":
                 res = studio_runtime.recover_interrupted_tasks()
                 self.send_json({**res, **studio_runtime.list_queue()})
+            elif path == "/api/studio/orchestration/start":
+                body = json.loads(self.read_body() or "{}")
+                plan_obj = body.get("plan") or studio_bridge.load_plan()
+                res = studio_runtime.start_orchestration_run(
+                    plan=plan_obj,
+                    mode=str(body.get("mode") or "sequential"),
+                    require_phase_approval=bool(body.get("requirePhaseApproval")),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/orchestration/action":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_runtime.orchestration_action(
+                    run_id=str(body.get("runId") or ""),
+                    action=str(body.get("action") or ""),
+                    phase_idx=body.get("phaseIdx"),
+                    task_idx=body.get("taskIdx"),
+                    handoff_to=str(body.get("handoffTo") or ""),
+                    note=str(body.get("note") or ""),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/routines/save":
                 body = json.loads(self.read_body() or "{}")
                 res = studio_runtime.save_routine(body)
@@ -1292,8 +1480,82 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/memory/save":
                 body = json.loads(self.read_body() or "{}")
-                res = studio_collab.save_user_memory(body.get("key", ""), body.get("value", ""), body.get("category", "preference"))
+                res = studio_collab.save_user_memory(
+                    body.get("key", ""),
+                    body.get("value", ""),
+                    body.get("category", "preference"),
+                    source=body.get("source", "manual"),
+                    scope=body.get("scope", "user"),
+                    scope_id=body.get("scopeId", ""),
+                )
                 self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/memory/rag/reindex":
+                _ = self.read_body()
+                self.send_json(studio_memory_rag.rebuild_rag_index())
+            elif path == "/api/a2a/task":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_protocols.handle_a2a_task(body)
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/mcp/call":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_protocols.call_exposed_mcp_tool(body.get("name", ""), body.get("arguments"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/sandbox/run":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_sandbox.run_sandboxed_code(
+                    code=body.get("code", ""),
+                    language=body.get("language", "python"),
+                    timeout_sec=body.get("timeoutSec", 12),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/vram/acquire":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_perf.acquire_vram_lease(
+                    owner=body.get("owner", "MetaNova"),
+                    kind=body.get("kind", "gpu"),
+                    est_mb=body.get("estMb", 3200),
+                    ttl_sec=body.get("ttlSec", 300),
+                )
+                self.send_json(res, status=200 if res.get("ok") else 409)
+            elif path == "/api/studio/vram/release":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_perf.release_vram_lease(body.get("leaseId", "")))
+            elif path == "/api/studio/rollback/snapshot":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_trace.create_rollback_snapshot(body.get("filePath", ""), body.get("label", ""), body.get("actor", "MetaNova"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/rollback/restore":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_trace.restore_rollback_snapshot(body.get("id", ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/security/permissions":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_security.save_permission_matrix(body.get("matrix"), body.get("localPrivacyMode")))
+            elif path == "/api/studio/security/guardrails":
+                body = json.loads(self.read_body() or "{}")
+                self.send_json(studio_security.sanitize_outbound_text(body.get("text", "")))
+            elif path == "/api/studio/plugins/toggle":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_plugins.toggle_plugin(body.get("id", ""))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/plugins/run":
+                body = json.loads(self.read_body() or "{}")
+                res = studio_plugins.run_plugin_tool(body.get("id", ""), body.get("tool", "ping"), body.get("args"))
+                self.send_json(res, status=200 if res.get("ok") else 400)
+            elif path == "/api/studio/skills/upload":
+                body = json.loads(self.read_body() or "{}")
+                raw_name = str(body.get("name") or "yeni_beceri").strip()
+                content = str(body.get("content") or "").strip()
+                if not content:
+                    self.send_json({"ok": False, "error": "SKILL.md içeriği boş olamaz."}, status=400)
+                else:
+                    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_name.replace(".md", "").lower()).strip("-") or "custom-skill"
+                    sdir = os.path.join(BASE_DIR, "StudioPack", "skills", slug)
+                    os.makedirs(sdir, exist_ok=True)
+                    sp = os.path.join(sdir, "SKILL.md")
+                    with open(sp, "w", encoding="utf-8") as sf:
+                        sf.write(content)
+                    self.send_json({"ok": True, "slug": slug, "path": sp})
             elif path == "/api/studio/memory/delete":
                 body = json.loads(self.read_body() or "{}")
                 res = studio_collab.delete_user_memory(str(body.get("id") or ""))
@@ -1333,14 +1595,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json(res, status=200 if res.get("ok") else 400)
             elif path == "/api/studio/open-folder":
                 body = json.loads(self.read_body() or "{}")
-                target = os.path.abspath(str(body.get("path") or ""))
-                mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
-                med_root = os.path.abspath(studio_tools.MEDIA_DIR)
-                allowed = any(
-                    os.path.commonpath([root, target]) == root
-                    for root in (mod_root, med_root)
-                )
-                if not (allowed and os.path.exists(target)):
+                target = os.path.normpath(os.path.abspath(str(body.get("path") or "")))
+                if not (_is_allowed_vault_path(target) and os.path.exists(target)):
                     self.send_json({"ok": False, "error": "Geçersiz yol"}, status=400)
                 else:
                     if body.get("mode") == "blender" and target.lower().endswith(".blend"):
@@ -1354,13 +1610,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif path == "/api/studio/vault/approve":
                 body = json.loads(self.read_body() or "{}")
                 target = os.path.abspath(str(body.get("path") or ""))
-                mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
-                med_root = os.path.abspath(studio_tools.MEDIA_DIR)
-                allowed = any(
-                    os.path.commonpath([root, target]) == root
-                    for root in (mod_root, med_root)
-                )
-                if not (allowed and os.path.exists(target)):
+                if not (_is_allowed_vault_path(target) and os.path.exists(target)):
                     self.send_json({"ok": False, "error": "Geçersiz yol"}, status=400)
                 else:
                     app_map = load_vault_approved()
@@ -1379,10 +1629,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 action = body.get("action") or "trash"
                 if action == "trash":
                     target = os.path.abspath(str(body.get("path") or ""))
-                    mod_root = os.path.abspath(studio_tools.load_settings().get("modelsDir") or r"D:\AI Models")
-                    med_root = os.path.abspath(studio_tools.MEDIA_DIR)
-                    allowed = any(os.path.commonpath([root, target]) == root for root in (mod_root, med_root))
-                    if not (allowed and os.path.isfile(target)):
+                    if not (_is_allowed_vault_path(target) and os.path.isfile(target)):
                         self.send_json({"ok": False, "error": "Geçersiz dosya"}, status=400)
                     else:
                         os.makedirs(VAULT_TRASH_DIR, exist_ok=True)

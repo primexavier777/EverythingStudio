@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Drawing.Drawing2D;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -164,7 +165,7 @@ class DockOverlayForm : Form
         // Sohbet kutusu (x: 12..w, tam boy 472px) - cikintinin sagindan dogrudan cikar
         if (w > 16)
         {
-            int cx = 12, cw = w - cx, cr = Math.Min(20, cw / 2);
+            int cx = 12, cw = w - cx, cr = Math.Min(18, cw / 2);
             gp.AddArc(cx, 0, cr * 2, cr * 2, 180, 90);
             gp.AddLine(cx + cr, 0, w, 0);
             gp.AddLine(w, 0, w, FullH);
@@ -266,7 +267,7 @@ static class Program
 
         using var exitEv = new EventWaitHandle(false, EventResetMode.ManualReset, exitEventName);
         ApplicationConfiguration.Initialize();
-        RunStartupSplash();
+        var startupSplash = RunStartupSplash();
 
         var winStatePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -324,11 +325,56 @@ static class Program
             Height = 900,
             WindowState = FormWindowState.Maximized,
             StartPosition = FormStartPosition.CenterScreen,
-            BackColor = Color.FromArgb(10, 8, 7)
+            BackColor = Color.FromArgb(5, 7, 18),
+            Opacity = 0
         };
         RestoreWindowState(form);
-        form.Move += (_, _) => { if (form.Visible) SaveWindowState(form); };
-        form.ResizeEnd += (_, _) => { if (form.Visible) SaveWindowState(form); };
+        form.Move += (_, _) => { if (form.Visible && form.Opacity > 0.5) SaveWindowState(form); };
+        form.ResizeEnd += (_, _) => { if (form.Visible && form.Opacity > 0.5) SaveWindowState(form); };
+
+        bool mainRevealed = false;
+        var splashAnimTimer = new System.Windows.Forms.Timer { Interval = 55 };
+        int splashWaitTicks = 0;
+        void RevealMainWindow()
+        {
+            if (mainRevealed) return;
+            mainRevealed = true;
+            try { splashAnimTimer.Stop(); splashAnimTimer.Dispose(); } catch { }
+            if (startupSplash != null && !startupSplash.IsDisposed)
+            {
+                startupSplash.StatusText = "Hazır!";
+                startupSplash.ProgressPct = 100;
+                startupSplash.Invalidate();
+                startupSplash.Update();
+                Application.DoEvents();
+            }
+            form.Opacity = 1;
+            form.Activate();
+            try
+            {
+                if (startupSplash != null && !startupSplash.IsDisposed)
+                {
+                    startupSplash.Close();
+                    startupSplash.Dispose();
+                }
+            }
+            catch { }
+        }
+        splashAnimTimer.Tick += (_, _) =>
+        {
+            splashWaitTicks++;
+            if (startupSplash != null && !startupSplash.IsDisposed)
+            {
+                startupSplash.OrbitAngle = (startupSplash.OrbitAngle + 10f) % 360f;
+                if (startupSplash.ProgressPct < 96)
+                    startupSplash.ProgressPct = Math.Min(96, 82 + (splashWaitTicks / 4));
+                startupSplash.StatusText = "Arayüz, bellek ve menüler yükleniyor...";
+                startupSplash.Invalidate();
+            }
+            if (splashWaitTicks >= 165) // ~9s safety fallback
+                RevealMainWindow();
+        };
+        splashAnimTimer.Start();
 
         int dark = 1;
         DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int));
@@ -547,6 +593,7 @@ static class Program
             web.CoreWebView2.WebMessageReceived += (_, e) =>
             {
                 var msg = e.TryGetWebMessageAsString();
+                if (msg == "app:ready") { RevealMainWindow(); return; }
                 if (msg == "win:min") form.WindowState = FormWindowState.Minimized;
                 else if (msg == "win:max")
                     form.WindowState = form.WindowState == FormWindowState.Maximized
@@ -751,86 +798,190 @@ static class Program
             || File.Exists(Path.Combine(userProfile, "Desktop", "FreeLLMAPI-Baslat.bat"));
     }
 
-    private static void RunStartupSplash()
+    private sealed class SpaceSplashForm : Form
+    {
+        public string StatusText { get; set; } = "Stüdyo çekirdeği hazırlanıyor...";
+        public int ProgressPct { get; set; } = 0;
+        public float OrbitAngle { get; set; } = 0f;
+
+        public SpaceSplashForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            Width = 500;
+            Height = 204;
+            BackColor = Color.FromArgb(6, 10, 22);
+            ShowInTaskbar = false;
+            TopMost = true;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            Region = new Region(BuildRoundedRectPath(0, 0, Width, Height, 22f));
+        }
+
+        private static GraphicsPath BuildRoundedRectPath(float x, float y, float w, float h, float r)
+        {
+            float d = r * 2f;
+            var p = new GraphicsPath();
+            p.AddArc(x, y, d, d, 180, 90);
+            p.AddArc(x + w - d, y, d, d, 270, 90);
+            p.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            p.AddArc(x, y + h - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        private static GraphicsPath BuildPillPath(RectangleF rect)
+        {
+            float d = rect.Height;
+            var p = new GraphicsPath();
+            if (rect.Width <= d)
+            {
+                p.AddEllipse(rect.X, rect.Y, d, d);
+                return p;
+            }
+            p.AddArc(rect.X, rect.Y, d, d, 90, 180);
+            p.AddArc(rect.Right - d, rect.Y, d, d, 270, 180);
+            p.CloseFigure();
+            return p;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            // Deep space vertical gradient
+            using (var bgBrush = new LinearGradientBrush(ClientRectangle,
+                Color.FromArgb(8, 14, 30), Color.FromArgb(5, 8, 18), 115f))
+            {
+                g.FillRectangle(bgBrush, ClientRectangle);
+            }
+
+            // Soft radial ice-blue nebula glow behind emblem
+            using (var glowPath = new GraphicsPath())
+            {
+                glowPath.AddEllipse(-30, -20, 260, 240);
+                using var pgb = new PathGradientBrush(glowPath)
+                {
+                    CenterColor = Color.FromArgb(46, 56, 189, 248),
+                    SurroundColors = new[] { Color.FromArgb(0, 56, 189, 248) }
+                };
+                g.FillPath(pgb, glowPath);
+            }
+
+            // Subtle starfield dots
+            Point[] stars = { new(170, 26), new(245, 42), new(340, 22), new(425, 58), new(395, 138), new(460, 112), new(195, 174), new(310, 168) };
+            using (var starBrush = new SolidBrush(Color.FromArgb(120, 226, 238, 252)))
+            {
+                foreach (var s in stars) g.FillEllipse(starBrush, s.X, s.Y, 2f, 2f);
+            }
+
+            // Smooth inset frosted ice-glass border (2px inside Region so corners never clip)
+            using (var hull = BuildRoundedRectPath(2.0f, 2.0f, Width - 4f, Height - 4f, 20f))
+            using (var borderPen = new Pen(Color.FromArgb(195, 148, 163, 255), 2.4f))
+            {
+                g.DrawPath(borderPen, hull);
+            }
+            // Top ice-blue accent strip
+            using (var accentPen = new Pen(Color.FromArgb(220, 56, 189, 248), 2.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(accentPen, 34, 2.5f, Width - 34, 2.5f);
+            }
+
+            // Left animated orbital core + MetaNova emblem
+            float cx = 76f, cy = 92f;
+            using (var outerRingPen = new Pen(Color.FromArgb(60, 148, 163, 184), 1.2f))
+                g.DrawEllipse(outerRingPen, cx - 42, cy - 42, 84, 84);
+            using (var arcPen = new Pen(Color.FromArgb(220, 56, 189, 248), 2.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(arcPen, cx - 42, cy - 42, 84, 84, OrbitAngle, 105f);
+            using (var arcPen2 = new Pen(Color.FromArgb(160, 226, 238, 252), 1.6f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                g.DrawArc(arcPen2, cx - 34, cy - 34, 68, 68, -OrbitAngle * 1.4f + 140f, 70f);
+
+            using (var orbPath = new GraphicsPath())
+            {
+                orbPath.AddEllipse(cx - 24, cy - 24, 48, 48);
+                using var orbBrush = new PathGradientBrush(orbPath)
+                {
+                    CenterPoint = new PointF(cx - 7, cy - 7),
+                    CenterColor = Color.FromArgb(255, 125, 211, 252),
+                    SurroundColors = new[] { Color.FromArgb(255, 14, 116, 180) }
+                };
+                g.FillPath(orbBrush, orbPath);
+            }
+            // MetaNova eyes
+            using (var eyeBrush = new SolidBrush(Color.FromArgb(248, 250, 252)))
+            {
+                using var leftEye = BuildPillPath(new RectangleF(cx - 9, cy - 5, 4.5f, 10f));
+                using var rightEye = BuildPillPath(new RectangleF(cx + 4.5f, cy - 5, 4.5f, 10f));
+                g.FillPath(eyeBrush, leftEye);
+                g.FillPath(eyeBrush, rightEye);
+            }
+
+            // Right content: Title, Subtitle, Percentage, Status, Pill Progress Bar
+            using var titleFont = new Font("Segoe UI", 16f, FontStyle.Bold);
+            using var subFont = new Font("Consolas", 8.5f, FontStyle.Bold);
+            using var pctFont = new Font("Consolas", 12f, FontStyle.Bold);
+            using var statusFont = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+            using var hintFont = new Font("Consolas", 8f, FontStyle.Regular);
+
+            using var whiteBrush = new SolidBrush(Color.FromArgb(248, 250, 252));
+            using var skyBrush = new SolidBrush(Color.FromArgb(125, 211, 252));
+            using var slateBrush = new SolidBrush(Color.FromArgb(186, 202, 224));
+            using var mutedBrush = new SolidBrush(Color.FromArgb(115, 134, 160));
+
+            g.DrawString("METANOVA", titleFont, whiteBrush, 142, 34);
+            g.DrawString("SPACE STUDIO ORCHESTRATOR", subFont, skyBrush, 144, 63);
+
+            string pctTxt = $"{ProgressPct}%";
+            var pctSize = g.MeasureString(pctTxt, pctFont);
+            g.DrawString(pctTxt, pctFont, skyBrush, Width - 30 - pctSize.Width, 38);
+
+            g.DrawString(StatusText, statusFont, slateBrush, new RectangleF(144, 96, Width - 174, 24));
+
+            // Pill Progress Track & Fill
+            var trackRect = new RectangleF(144, 128, Width - 174, 8);
+            using (var trackPath = BuildPillPath(trackRect))
+            using (var trackBrush = new SolidBrush(Color.FromArgb(40, 226, 238, 252)))
+            {
+                g.FillPath(trackBrush, trackPath);
+            }
+            float fillW = Math.Max(14f, trackRect.Width * (Math.Clamp(ProgressPct, 0, 100) / 100f));
+            var fillRect = new RectangleF(trackRect.X, trackRect.Y, fillW, trackRect.Height);
+            using (var fillPath = BuildPillPath(fillRect))
+            using (var fillBrush = new LinearGradientBrush(fillRect,
+                Color.FromArgb(2, 132, 199), Color.FromArgb(224, 242, 254), 0f))
+            {
+                g.FillPath(fillBrush, fillPath);
+            }
+
+            string hintTxt = "Yerel Motor · P2P Ağ · WebView2";
+            var hintSize = g.MeasureString(hintTxt, hintFont);
+            g.DrawString(hintTxt, hintFont, mutedBrush, Width - 30 - hintSize.Width, 148);
+        }
+    }
+
+    private static SpaceSplashForm RunStartupSplash()
     {
         bool needFreeLlm = !IsFreeLlmOpen() && HasFreeLlmInstall();
         bool needStudio = !IsPortOpen(4173);
 
-        using var splash = new Form
+        var splash = new SpaceSplashForm
         {
-            FormBorderStyle = FormBorderStyle.None,
-            StartPosition = FormStartPosition.CenterScreen,
-            Width = 420,
-            Height = 148,
-            BackColor = Color.FromArgb(14, 11, 9),
-            ShowInTaskbar = false,
-            TopMost = true
+            StatusText = needFreeLlm ? "API sunucusu başlatılıyor..." : "Stüdyo çekirdeği hazırlanıyor...",
+            ProgressPct = 4
         };
-        try
-        {
-            int dark = 1;
-            DwmSetWindowAttribute(splash.Handle, 20, ref dark, sizeof(int));
-            int round = 2; // DWMWCP_ROUND
-            DwmSetWindowAttribute(splash.Handle, 33, ref round, sizeof(int));
-        }
-        catch { }
-
-        splash.Paint += (_, e) =>
-        {
-            using var pen = new Pen(Color.FromArgb(60, 245, 158, 11), 1f);
-            e.Graphics.DrawRectangle(pen, 0, 0, splash.Width - 1, splash.Height - 1);
-        };
-
-        var titleLbl = new Label
-        {
-            Text = "MetaNova",
-            ForeColor = Color.FromArgb(245, 242, 237),
-            Font = new Font("Segoe UI", 13.5f, FontStyle.Bold),
-            Location = new Point(26, 26),
-            Size = new Size(368, 30),
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-        var statusLbl = new Label
-        {
-            Text = needFreeLlm ? "API anahtarları sunucusu başlatılıyor..." : "Yerel sunucu hazırlanıyor...",
-            ForeColor = Color.FromArgb(168, 159, 149),
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
-            Location = new Point(26, 62),
-            Size = new Size(368, 22),
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-        var barBg = new Panel
-        {
-            Location = new Point(26, 102),
-            Size = new Size(368, 6),
-            BackColor = Color.FromArgb(40, 34, 29)
-        };
-        var barFill = new Panel
-        {
-            Location = new Point(0, 0),
-            Size = new Size(16, 6),
-            BackColor = Color.FromArgb(245, 158, 11)
-        };
-        barBg.Controls.Add(barFill);
-        var hintLbl = new Label
-        {
-            Text = "FreeLLMAPI → MetaNova",
-            ForeColor = Color.FromArgb(115, 108, 100),
-            Font = new Font("Consolas", 8f, FontStyle.Regular),
-            Location = new Point(26, 114),
-            Size = new Size(368, 18),
-            TextAlign = ContentAlignment.MiddleRight
-        };
-
-        splash.Controls.AddRange(new Control[] { titleLbl, statusLbl, barBg, hintLbl });
         splash.Show();
         Application.DoEvents();
 
         void SetProgress(string text, int pct)
         {
             if (splash.IsDisposed) return;
-            statusLbl.Text = text;
-            barFill.Width = Math.Max(12, (int)(barBg.Width * (Math.Clamp(pct, 0, 100) / 100.0)));
+            splash.StatusText = text;
+            splash.ProgressPct = Math.Clamp(pct, 0, 100);
+            splash.OrbitAngle = (splash.OrbitAngle + 14f) % 360f;
+            splash.Invalidate();
+            splash.Update();
             Application.DoEvents();
         }
 
@@ -851,18 +1002,18 @@ static class Program
             while (!startTask.IsCompleted)
             {
                 tick++;
-                int pct = Math.Min(68, 12 + (tick / 2));
+                int pct = Math.Min(58, 12 + (tick / 2));
                 SetProgress("API anahtarları sunucusu başlatılıyor (FreeLLMAPI)...", pct);
                 Thread.Sleep(60);
             }
             bool up = false;
             try { up = startTask.GetAwaiter().GetResult(); } catch { }
-            SetProgress(up ? "API sunucusu hazır. Stüdyo başlatılıyor..." : "API sunucusu zaman aşımına uğradı, devam ediliyor...", 74);
+            SetProgress(up ? "API sunucusu hazır. Stüdyo başlatılıyor..." : "API sunucusu zaman aşımına uğradı, devam ediliyor...", 64);
         }
         else
         {
-            SetProgress(IsFreeLlmOpen() ? "API sunucusu hazır (FreeLLMAPI)..." : "Stüdyo başlatılıyor...", 55);
-            Thread.Sleep(320);
+            SetProgress(IsFreeLlmOpen() ? "API sunucusu hazır (FreeLLMAPI)..." : "Stüdyo başlatılıyor...", 45);
+            Thread.Sleep(180);
         }
 
         if (needStudio)
@@ -872,19 +1023,18 @@ static class Program
             while (!studioTask.IsCompleted)
             {
                 sTick++;
-                SetProgress("MetaNova sunucusu başlatılıyor...", Math.Min(96, 74 + sTick));
+                SetProgress("MetaNova sunucusu başlatılıyor...", Math.Min(80, 64 + sTick));
                 Thread.Sleep(60);
             }
             try { studioTask.GetAwaiter().GetResult(); } catch { }
         }
         else
         {
-            SetProgress("MetaNova bağlantısı doğrulandı...", 88);
-            Thread.Sleep(260);
+            SetProgress("MetaNova bağlantısı doğrulandı...", 78);
+            Thread.Sleep(140);
         }
-        SetProgress("Hazır!", 100);
-        Thread.Sleep(220);
-        splash.Close();
+        SetProgress("Arayüz, bellek ve menüler yükleniyor...", 82);
+        return splash;
     }
 
     private static bool IsPortOpen(int port)
